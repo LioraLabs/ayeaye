@@ -276,6 +276,7 @@ fn settings_on_port(port: u16) -> Settings {
         // history of whoever is running the suite.
         store: None,
         push: None,
+        ramble: Default::default(),
         summaries: Arc::new(Mutex::new(ayeaye::overview::SummaryCache::new())),
         notify_states: ayeaye_core::notify::wanted(ayeaye_core::notify::DEFAULT_STATES),
         satellite: false,

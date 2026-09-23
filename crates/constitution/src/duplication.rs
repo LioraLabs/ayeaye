@@ -231,12 +231,13 @@ impl NormalizedFile {
             .enumerate()
             .filter_map(|(index, line)| {
                 let trimmed = line.trim();
-                trimmed.chars().any(char::is_alphanumeric).then(|| {
-                    NormalizedLine {
+                trimmed
+                    .chars()
+                    .any(char::is_alphanumeric)
+                    .then(|| NormalizedLine {
                         text: trimmed.to_string(),
                         original_line: index + 1,
-                    }
-                })
+                    })
             })
             .collect();
         NormalizedFile {
@@ -325,8 +326,16 @@ mod tests {
     fn a_literal_written_in_two_crates_is_found() {
         let findings = literals(
             &[
-                source("low", "crates/low/src/lib.rs", "const A: &str = \"the decision\";"),
-                source("high", "crates/high/src/lib.rs", "let a = \"the decision\";"),
+                source(
+                    "low",
+                    "crates/low/src/lib.rs",
+                    "const A: &str = \"the decision\";",
+                ),
+                source(
+                    "high",
+                    "crates/high/src/lib.rs",
+                    "let a = \"the decision\";",
+                ),
             ],
             8,
         );
@@ -372,7 +381,11 @@ mod tests {
         let findings = literals(
             &[
                 source("low", "crates/low/src/lib.rs", "let a = \"the decision\";"),
-                source("high", "crates/high/src/lib.rs", "// says \"the decision\"\n"),
+                source(
+                    "high",
+                    "crates/high/src/lib.rs",
+                    "// says \"the decision\"\n",
+                ),
             ],
             8,
         );
@@ -404,7 +417,11 @@ mod tests {
         let before = literals(
             &[
                 source("low", "crates/low/src/lib.rs", "let a = \"the decision\";"),
-                source("high", "crates/high/src/lib.rs", "let a = \"the decision\";"),
+                source(
+                    "high",
+                    "crates/high/src/lib.rs",
+                    "let a = \"the decision\";",
+                ),
             ],
             8,
         );
@@ -415,7 +432,11 @@ mod tests {
                     "crates/low/src/lib.rs",
                     "fn unrelated() {}\nfn also() {}\nlet a = \"the decision\";",
                 ),
-                source("high", "crates/high/src/lib.rs", "let a = \"the decision\";"),
+                source(
+                    "high",
+                    "crates/high/src/lib.rs",
+                    "let a = \"the decision\";",
+                ),
             ],
             8,
         );
@@ -595,9 +616,11 @@ mod tests {
                         "crates/low/benches/bench.rs",
                     ],
                 ),
-                member("constitution", "crates/constitution", &[
-                    "crates/constitution/src/lib.rs",
-                ]),
+                member(
+                    "constitution",
+                    "crates/constitution",
+                    &["crates/constitution/src/lib.rs"],
+                ),
             ],
             root_manifest: String::new(),
         };

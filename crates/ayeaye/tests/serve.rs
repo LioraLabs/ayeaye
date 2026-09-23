@@ -277,6 +277,7 @@ fn settings_with(port: u16, cliban: &str) -> Settings {
         // that proves spawn teaches the picker points this at its own file.
         store: None,
         push: None,
+        ramble: Default::default(),
         summaries: Arc::new(Mutex::new(ayeaye::overview::SummaryCache::new())),
         // The default a fresh sweep fires on with nothing configured — the
         // same default `ayeaye::notify::Config::resolve` falls back to, so

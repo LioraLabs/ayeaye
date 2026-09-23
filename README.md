@@ -196,6 +196,18 @@ clipboard sessions or image backends. macOS supports text and image links;
 direct image clipboard reads require Linux. Restart Butler after upgrading.
 Run the mocked clipboard check with `node crates/ayeaye/tests/butler-clipboard.mjs`.
 
+The **Ramble** button records one long take from the phone. The transcript is
+saved word for word, with no cleanup pass, to `AYEAYE_RAMBLE_DIR` as
+`<date> <time> ramble.md`. If `AYEAYE_RAMBLE_MODEL` names a llama-swap model,
+that model then writes `<date> <time> draft.md` next to it in the background,
+and a Web Push says when the draft is ready. The phone keeps its screen awake
+while recording, because most phones stop a browser recording when the screen
+locks.
+
+Set `AYEAYE_BUTLER_IDEAS` to a Markdown file (absolute path) and the butler
+gets a `blog_idea` tool that appends one dated bullet per idea. It only ever
+appends, so it works from the phone and in scheduled runs.
+
 When a cook-managed homelab checkout is present (`AYEAYE_BUTLER_HOMELAB`,
 default `~/dev/nas-management`), the butler also gets that repo's verb surface:
 fleet or per-service status and logs are free to read, every state-changing

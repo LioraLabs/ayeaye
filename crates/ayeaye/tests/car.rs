@@ -891,8 +891,8 @@ if(spoken.length !== 2 || spoken[1] !== 'sent')
 // prompt: the hold owns the driver's next words, full stop. Delivery for the
 // held entry is proven to resume, unharmed, once the hold settles.
 #[test]
-fn car_flush_defers_the_next_entry_while_a_confirmation_hold_is_pending_from_a_poll_that_landed_mid_delivery(
-) {
+fn car_flush_defers_the_next_entry_while_a_confirmation_hold_is_pending_from_a_poll_that_landed_mid_delivery()
+ {
     let setup = car_queue_setup(
         r#"
 let online = false;
@@ -1905,7 +1905,10 @@ if(spoken.length !== 2) throw new Error('a change within the first 120 code poin
 // Date.now()` included) rather than the wall clock -- tests advance `__now`
 // to drive gaps deterministically instead of actually sleeping.
 fn car_setup_with_fake_clock(start: i64) -> String {
-    format!("let __now = {start}; Date.now = () => __now;\n{}", car_setup())
+    format!(
+        "let __now = {start}; Date.now = () => __now;\n{}",
+        car_setup()
+    )
 }
 
 // A gap that never crosses the freshness bound must stay silent, no matter

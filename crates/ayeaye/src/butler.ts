@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -9,6 +9,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 const exec = promisify(execFile);
 const HOMELAB = process.env.AYEAYE_HOMELAB ?? "";
 const NTFY = process.env.AYEAYE_BUTLER_NTFY ?? "";
+const IDEAS = process.env.AYEAYE_BUTLER_IDEAS ?? "";
 const unit = Type.String({
 	description: "Exact systemd unit name, for example nginx.service",
 	minLength: 1,
@@ -373,6 +374,25 @@ export default function butler(pi: ExtensionAPI) {
 			},
 		});
 
+	}
+
+	// Append-only, so it is safe from the phone and in scheduled runs.
+	if (IDEAS) {
+		pi.registerTool({
+			name: "blog_idea",
+			label: "Record blog idea",
+			description: "Save one blog post idea to the user's blog ideas list. Use whenever the user mentions an idea for a blog post or article. Keep their wording; add nothing.",
+			parameters: Type.Object({ idea: Type.String({ minLength: 1, maxLength: 2000 }) }),
+			async execute(_id, { idea }) {
+				const day = new Date().toLocaleDateString("sv"); // YYYY-MM-DD, local time
+				try {
+					await appendFile(IDEAS, `- ${day} ${idea.trim().replace(/\s*\n\s*/g, " ")}\n`);
+					return { content: [{ type: "text", text: `saved to ${IDEAS}` }], details: { idea } };
+				} catch (error: any) {
+					return { content: [{ type: "text", text: `failed: ${error.message}` }], details: { idea } };
+				}
+			},
+		});
 	}
 
 	if (NTFY) {

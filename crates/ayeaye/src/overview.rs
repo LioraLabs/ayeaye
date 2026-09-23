@@ -65,9 +65,16 @@ pub trait Summaries {
 
 impl Summaries for Swap {
     async fn summarize(&self, model: &str, system: &str, user: &str) -> Result<String, String> {
-        Swap::complete(self, model, system, user, ayeaye_core::summary::MAX_TOKENS)
-            .await
-            .map_err(|why| why.to_string())
+        Swap::complete(
+            self,
+            model,
+            system,
+            user,
+            ayeaye_core::summary::MAX_TOKENS,
+            crate::swap::COMPLETE_LIMIT,
+        )
+        .await
+        .map_err(|why| why.to_string())
     }
 }
 
@@ -204,7 +211,10 @@ pub(crate) async fn fill<B: Summaries + Send + 'static>(
     };
     let settled = ayeaye_core::summary::settle(&card, Some(&candidate));
     let mut cache = cache.lock().unwrap_or_else(|held| held.into_inner());
-    if cache.get(&id).is_some_and(|(cached_key, _)| *cached_key == key) {
+    if cache
+        .get(&id)
+        .is_some_and(|(cached_key, _)| *cached_key == key)
+    {
         cache.insert(id, (key, settled));
     }
 }
@@ -699,7 +709,7 @@ mod summarize_tests {
     use ayeaye_core::summary::template;
     use ayeaye_core::tmux::Pane;
 
-    use super::{SUMMARY_LIMIT, SummaryCache, Summaries, fill, summarize};
+    use super::{SUMMARY_LIMIT, Summaries, SummaryCache, fill, summarize};
 
     /// What one `summarize` call answers with.
     enum Reply {
@@ -799,11 +809,7 @@ mod summarize_tests {
     fn blocked(id: &str, asked: &str) -> Card {
         Card::of(
             pane(id),
-            Some((
-                Kind::Claude,
-                "abcd1234".to_string(),
-                status(State::Working),
-            )),
+            Some((Kind::Claude, "abcd1234".to_string(), status(State::Working))),
             Some(question(asked)),
         )
     }
@@ -813,11 +819,7 @@ mod summarize_tests {
     fn working(id: &str) -> Card {
         Card::of(
             pane(id),
-            Some((
-                Kind::Claude,
-                "abcd1234".to_string(),
-                status(State::Working),
-            )),
+            Some((Kind::Claude, "abcd1234".to_string(), status(State::Working))),
             None,
         )
     }
@@ -951,7 +953,11 @@ mod summarize_tests {
             Some((newer_key, newer_template)),
             "a fill answering a superseded key must not clobber the newer entry"
         );
-        assert_eq!(fake.calls(), 1, "the stale fill still asked the backend once");
+        assert_eq!(
+            fake.calls(),
+            1,
+            "the stale fill still asked the backend once"
+        );
     }
 
     #[tokio::test(start_paused = true)]

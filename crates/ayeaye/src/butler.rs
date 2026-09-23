@@ -129,6 +129,9 @@ The bash tool runs one command at a time, each confirmed by the user; other home
     if let Some(ntfy) = lookup("BUTLER_NTFY") {
         command.env("AYEAYE_BUTLER_NTFY", ntfy);
     }
+    if let Some(ideas) = lookup("BUTLER_IDEAS") {
+        command.env("AYEAYE_BUTLER_IDEAS", ideas);
+    }
     let status = command
         .status()
         .map_err(|why| Error::Pi(format!("{}: {why}", settings.pi)))?;
@@ -301,7 +304,13 @@ fn homelab_context(root: &Path) -> Option<String> {
         .flatten()
         .flatten()
         .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter_map(|name| Some(name.strip_prefix("runbook-")?.strip_suffix(".md")?.to_string()))
+        .filter_map(|name| {
+            Some(
+                name.strip_prefix("runbook-")?
+                    .strip_suffix(".md")?
+                    .to_string(),
+            )
+        })
         .collect();
     runbooks.sort();
     Some(format!(

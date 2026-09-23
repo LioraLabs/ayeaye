@@ -312,7 +312,11 @@ mod tests {
             assert!(!announceable(&card), "{state:?} is not announceable");
         }
 
-        assert!(!announceable(&Card::of(pane("cook", "1", "sh"), None, None)));
+        assert!(!announceable(&Card::of(
+            pane("cook", "1", "sh"),
+            None,
+            None
+        )));
     }
 
     // ------------------------------------------------------------ template
@@ -354,7 +358,11 @@ mod tests {
 
     #[test]
     fn a_pane_is_named_by_its_command_then_agent_when_kind_is_unknown() {
-        let shell = Card::of(pane("work", "3", "sh"), None, Some(question("Overwrite it?")));
+        let shell = Card::of(
+            pane("work", "3", "sh"),
+            None,
+            Some(question("Overwrite it?")),
+        );
         assert_eq!(template(&shell), "sh in work:3 is asking: Overwrite it.");
 
         let bare = Card::of(pane("work", "3", ""), None, Some(question("Overwrite it?")));

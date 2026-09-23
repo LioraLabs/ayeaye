@@ -86,6 +86,8 @@ pub struct Settings {
     pub store: Option<PathBuf>,
     /// Push subscriptions and the VAPID key, shared by the API and watcher.
     pub push: Option<Arc<Mutex<crate::push::Store>>>,
+    /// Where a spoken ramble is kept and which model drafts it.
+    pub ramble: crate::ramble::Settings,
     /// Each announceable pane's cached spoken summary. One cache per process,
     /// like `pane_cache`: the overview poll is the only writer, keyed the way
     /// the notification watcher's own dedup is — a pane plus its state, and
@@ -248,6 +250,7 @@ impl Settings {
                 .map(crate::push::Store::load)
                 .map(Mutex::new)
                 .map(Arc::new),
+            ramble: crate::ramble::Settings::resolve(&env),
             summaries: Arc::new(Mutex::new(SummaryCache::new())),
             notify_states,
             satellite,

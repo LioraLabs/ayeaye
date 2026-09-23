@@ -33,6 +33,7 @@ pub mod probe;
 pub mod process;
 pub mod projects;
 pub mod push;
+pub mod ramble;
 pub mod recorder;
 pub mod server;
 pub mod service;

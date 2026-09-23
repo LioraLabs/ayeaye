@@ -88,10 +88,17 @@ impl Cleanup for Swap {
         // weights were trained with is the server's business now, and it is the
         // one that loaded them.
         let system = policy.system_with(names);
-        let candidate = Swap::complete(self, model, &system, raw, policy.max_new_tokens)
-            .await
-            .inspect_err(|why| eprintln!("ayeaye: the cleanup model said nothing usable: {why}"))
-            .ok();
+        let candidate = Swap::complete(
+            self,
+            model,
+            &system,
+            raw,
+            policy.max_new_tokens,
+            crate::swap::COMPLETE_LIMIT,
+        )
+        .await
+        .inspect_err(|why| eprintln!("ayeaye: the cleanup model said nothing usable: {why}"))
+        .ok();
         settle(policy, raw, candidate.as_deref())
     }
 }
@@ -304,6 +311,19 @@ impl<B: Speech + Cleanup + Lists> Voice<B> {
             &self.policy,
         )
         .await
+    }
+
+    /// A long clip, word for word: no energy gate and no cleanup pass.
+    pub async fn transcribe(&self, clip: &[u8], ext: &str) -> Result<String, String> {
+        let speech = self
+            .settings
+            .speech
+            .as_deref()
+            .ok_or(dictation::NO_SPEECH_MODEL)?;
+        let audio = audio::decode_with(&self.converter, clip, ext)
+            .await
+            .map_err(|why| why.to_string())?;
+        self.backend.transcribe(speech, &audio).await
     }
 
     /// The backend, for whatever needs to talk to it directly.

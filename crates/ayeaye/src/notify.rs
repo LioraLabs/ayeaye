@@ -149,7 +149,7 @@ fn sweep(
 }
 
 /// One message, published, best effort.
-async fn publish(settings: &Settings, message: &notify::Message) {
+pub(crate) async fn publish(settings: &Settings, message: &notify::Message) {
     let Some(store) = &settings.push else {
         return;
     };

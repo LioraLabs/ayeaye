@@ -98,11 +98,12 @@
                  padding:4px 9px;background:var(--panel2);color:var(--blue)}
   #notificationStatus a{color:var(--blue)}
 
-  #spaces{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:8px 14px;
+  #spaces{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:8px 14px;
           border-bottom:1px solid var(--line);background:var(--bg0)}
   #spaces button{min-height:44px;border:0;border-radius:10px;background:transparent;
                  color:var(--muted);font-weight:650}
   #spaces button.sel{background:var(--panel);color:var(--fg)}
+  #spaces #ramble.rec{background:rgba(237,135,150,.2);color:var(--fg)}
   #butlerbar{display:none;align-items:center;gap:10px;padding:2px 14px 10px;
              color:var(--muted);font-size:12px}
   #butlerbar.show{display:flex}
@@ -545,6 +546,7 @@
 <nav id="spaces" aria-label="workspace" role="tablist">
   <button id="spaceAgents" class="sel" role="tab" aria-selected="true">Agents</button>
   <button id="spaceButler" role="tab" aria-selected="false">Butler</button>
+  <button id="ramble" type="button">Ramble</button>
 </nav>
 <div id="butlerbar">
   <span><b>Butler</b> · Qwen via Pi</span>
@@ -2829,6 +2831,42 @@ $('#mTerm').onclick = ()=> setMode('term');
 $('#mTx').onclick   = ()=> setMode('tx');
 $('#spaceAgents').onclick = ()=> setSpace('agents');
 $('#spaceButler').onclick = ()=> setSpace('butler');
+// Ramble: one long recording, kept word for word in the vault, drafted later.
+let rambling = null;
+$('#ramble').onclick = async ()=> {
+  const button = $('#ramble');
+  if(rambling){ rambling.stop(); return; }
+  let stream, lock;
+  try{ stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, noiseSuppression:true}}); }
+  catch(e){ return msg('microphone blocked — needs https and permission', true); }
+  // The screen going dark would stop the recorder on most phones.
+  try{ lock = await navigator.wakeLock?.request('screen'); }catch(e){}
+  const parts = [], mr = new MediaRecorder(stream), started = Date.now();
+  const tick = setInterval(()=> button.textContent = '● ' + Math.floor((Date.now()-started)/60000) + 'm', 5000);
+  mr.ondataavailable = e => { if(e.data.size) parts.push(e.data); };
+  mr.onstop = async ()=> {
+    clearInterval(tick);
+    stream.getTracks().forEach(t=>t.stop());
+    lock?.release();
+    rambling = null;
+    button.classList.remove('rec');
+    button.textContent = 'saving…';
+    button.disabled = true;
+    const blob = new Blob(parts, {type: mr.mimeType || 'audio/webm'});
+    const ext = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'mp4' : 'webm';
+    try{
+      const r = await fetch('/api/ramble?ext='+ext, {method:'POST', body:blob, signal:AbortSignal.timeout(600000)});
+      const d = await r.json();
+      msg(d.error || d.saved, !!d.error);
+    }catch(e){ msg('ramble failed: '+e.message, true); }
+    finally{ button.textContent = 'Ramble'; button.disabled = false; }
+  };
+  mr.start(60000);
+  rambling = mr;
+  button.classList.add('rec');
+  button.textContent = '● 0m';
+  msg('rambling… tap again to stop');
+};
 $('#clearButler').onclick = ()=> {
   if(confirm('Clear Butler context and start a fresh conversation?')) openButler(true);
 };

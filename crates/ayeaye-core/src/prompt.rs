@@ -322,10 +322,7 @@ pub fn object_with_risk(prompt: &Prompt, published_risk: &str) -> String {
             json::string(&choice.label)
         ));
     }
-    out.push_str(&format!(
-        r#"],"risk":{}}}"#,
-        json::string(published_risk)
-    ));
+    out.push_str(&format!(r#"],"risk":{}}}"#, json::string(published_risk)));
     out
 }
 

@@ -344,6 +344,9 @@ async fn handle(
         Route::Api if method == Method::POST && uri.path() == "/api/butler" => {
             answered(crate::butler::start(&settings).await)
         }
+        Route::Api if method == Method::POST && uri.path() == "/api/ramble" => {
+            ramble(Arc::clone(&settings), &query, body).await
+        }
         Route::Api if method == Method::POST && uri.path() == "/api/butler/reset" => {
             answered(crate::butler::reset(&settings).await)
         }
@@ -1199,6 +1202,35 @@ async fn dictate(settings: &Settings, query: &Query, body: Body) -> Response {
     // rewrite is the whole reason `bin/voice-dictate` writes one line each.
     eprintln!("ayeaye: dictation: {}", outcome.why());
     body_of(status_of(&outcome), outcome.body())
+}
+
+/// A long recording kept word for word, then drafted in the background.
+async fn ramble(settings: Arc<Settings>, query: &Query, body: Body) -> Response {
+    let Some(dir) = settings.ramble.dir.clone() else {
+        return refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "set AYEAYE_RAMBLE_DIR to keep rambles",
+        );
+    };
+    let Ok(clip) = axum::body::to_bytes(body, MAX_AUDIO_BODY).await else {
+        return refused(StatusCode::BAD_REQUEST, "bad body");
+    };
+    if clip.is_empty() {
+        return refused(StatusCode::BAD_REQUEST, "no audio");
+    }
+    let ext = query.ext.as_deref().unwrap_or("webm");
+    let raw = match settings.voice.transcribe(&clip, ext).await {
+        Ok(raw) if !raw.trim().is_empty() => raw,
+        Ok(_) => return refused(StatusCode::OK, "heard nothing"),
+        Err(why) => return refused(StatusCode::SERVICE_UNAVAILABLE, &why),
+    };
+    match crate::ramble::keep(settings, &dir, &raw).await {
+        Ok(said) => body_of(
+            StatusCode::OK,
+            format!(r#"{{"saved":{}}}"#, json::string(&said)),
+        ),
+        Err(why) => refused(StatusCode::INTERNAL_SERVER_ERROR, &why),
+    }
 }
 
 /// What a dictation answers with.

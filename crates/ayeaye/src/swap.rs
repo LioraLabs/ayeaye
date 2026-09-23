@@ -262,6 +262,7 @@ impl Swap {
         system: &str,
         user: &str,
         max_tokens: usize,
+        limit: Duration,
     ) -> Result<String, Unreachable> {
         // Neutralised at the wire, both turns. This used to happen inside
         // `chat::Template::render`, and losing it with the template would have
@@ -290,7 +291,7 @@ impl Swap {
             .call(
                 "/v1/chat/completions",
                 Some(("application/json".to_string(), body)),
-                COMPLETE_LIMIT,
+                limit,
             )
             .await?;
         let body: serde_json::Value =

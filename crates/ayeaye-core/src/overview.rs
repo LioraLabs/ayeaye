@@ -69,21 +69,24 @@ impl Card {
                 if !matches!(risk, "voice" | "confirm" | "desk") {
                     return None;
                 }
-                (Some(Prompt {
-                    question: prompt.get("question")?.text()?.to_owned(),
-                    options: match prompt.get("options")? {
-                    json::Value::List(options) => options
-                        .iter()
-                        .map(|choice| {
-                            Some(Choice {
-                                key: choice.get("key")?.text()?.to_owned(),
-                                label: choice.get("label")?.text()?.to_owned(),
-                            })
-                        })
-                        .collect::<Option<Vec<_>>>()?,
-                        _ => return None,
-                    },
-                }), Some(risk.to_owned()))
+                (
+                    Some(Prompt {
+                        question: prompt.get("question")?.text()?.to_owned(),
+                        options: match prompt.get("options")? {
+                            json::Value::List(options) => options
+                                .iter()
+                                .map(|choice| {
+                                    Some(Choice {
+                                        key: choice.get("key")?.text()?.to_owned(),
+                                        label: choice.get("label")?.text()?.to_owned(),
+                                    })
+                                })
+                                .collect::<Option<Vec<_>>>()?,
+                            _ => return None,
+                        },
+                    }),
+                    Some(risk.to_owned()),
+                )
             }
         };
         Some(Card {
@@ -342,10 +345,10 @@ fn card_object(card: &Card) -> String {
         },
         json::string(&card.last),
         match &card.prompt {
-            Some(prompt) => card
-                .risk
-                .as_deref()
-                .map_or_else(|| prompt::object(prompt), |risk| prompt::object_with_risk(prompt, risk)),
+            Some(prompt) => card.risk.as_deref().map_or_else(
+                || prompt::object(prompt),
+                |risk| prompt::object_with_risk(prompt, risk)
+            ),
             None => "null".to_string(),
         },
         named(card.summary.as_deref()),
