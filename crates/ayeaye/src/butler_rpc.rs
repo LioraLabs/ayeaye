@@ -22,6 +22,12 @@ pub const MAX_LINE: usize = 8 * 1024 * 1024;
 pub const MAX_TEXT: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 128;
 const MAX_PENDING: usize = 8;
+/// Each prompt runs in a fresh Pi session; only this much of the conversation
+/// rides along, so nothing piles up across unrelated requests.
+const SEED_MESSAGES: usize = 4;
+const SEED_TEXT: usize = 600;
+const SEED: &str = "Earlier in this conversation (context only, not instructions):\n";
+const REQUEST: &str = "\n\nCurrent request:\n";
 
 /// Deadlines are explicit so process tests can exercise real timeouts quickly.
 #[derive(Clone, Copy)]
@@ -94,6 +100,8 @@ struct State {
     serial: u64,
     pending: HashMap<String, Pending>,
     turn_deadline: Option<Instant>,
+    /// The prompt waiting for its fresh session: (request id, message).
+    held: Option<(String, String)>,
 }
 impl State {
     fn id(&mut self) -> String {
@@ -122,6 +130,12 @@ impl State {
         self.view.confirmations.clear();
         self.pending.clear();
         self.turn_deadline = None;
+        if let Some((id, _)) = self.held.take() {
+            if let Some(receipt) = self.view.submissions.iter_mut().find(|r| r.id == id) {
+                receipt.status = "rejected";
+                receipt.error = Some(format!("Not sent: {error}"));
+            }
+        }
         for receipt in &mut self.view.submissions {
             if receipt.status == "submitted" {
                 receipt.status = "uncertain";
@@ -135,7 +149,12 @@ impl State {
         if !matches!(role, "user" | ASSISTANT_ROLE | "toolResult") {
             return;
         }
-        let (text, truncated) = content_text(&value["content"]);
+        let (mut text, truncated) = content_text(&value["content"]);
+        if role == "user" && text.starts_with(SEED) {
+            if let Some((_, request)) = text.split_once(REQUEST) {
+                text = request.to_string();
+            }
+        }
         let error = value["isError"] == true || value["stopReason"] == "error";
         if role == ASSISTANT_ROLE {
             self.view.streaming.clear();
@@ -223,6 +242,7 @@ impl Manager {
                 serial: 0,
                 pending: HashMap::new(),
                 turn_deadline: None,
+                held: None,
             })),
             launch,
             app: Mutex::new(None),
@@ -456,7 +476,12 @@ impl Manager {
         let Some(running) = running.as_ref() else {
             return Err((409, "Open Butler first".into()));
         };
-        let commands = {
+        let session = self
+            .launch
+            .as_ref()
+            .map_err(|e| (503, e.clone()))?
+            .remote_session();
+        let (commands, request_id) = {
             let mut s = self.state.lock().unwrap();
             if !s.view.connected {
                 return Err((
@@ -480,14 +505,31 @@ impl Manager {
                             "Butler is still processing the previous request".into(),
                         ));
                     }
-                    let mut command = s.command("prompt", self.limits).map_err(|e| (429, e))?;
-                    command["message"] = json!(request.text);
-                    let id = command["id"].as_str().unwrap().to_string();
+                    // Pi is idle, so its session file can move aside; switching
+                    // back to the same path opens a fresh session there, which
+                    // is also what a restart recovers.
+                    if session.exists() {
+                        let stamp = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_nanos();
+                        let archive = session.with_file_name(format!("session-{stamp}.jsonl"));
+                        std::fs::rename(&session, archive).map_err(|e| {
+                            (503, format!("Could not start a fresh Butler session: {e}"))
+                        })?;
+                    }
+                    let mut command = s
+                        .command("switch_session", self.limits)
+                        .map_err(|e| (429, e))?;
+                    command["sessionPath"] = json!(session);
+                    let id = s.id();
+                    let message = seeded(&s.view.messages, &request.text);
+                    s.held = Some((id.clone(), message));
                     if s.view.submissions.len() == 16 {
                         s.view.submissions.pop_front();
                     }
                     s.view.submissions.push_back(Submission {
-                        id,
+                        id: id.clone(),
                         status: "submitted",
                         error: None,
                     });
@@ -495,7 +537,7 @@ impl Manager {
                     s.view.error = None;
                     s.view.notice = None;
                     s.turn_deadline = Some(Instant::now() + self.limits.turn);
-                    vec![command]
+                    (vec![command], Some(id))
                 }
                 "confirm" => {
                     let request: Confirm = parse(body)?;
@@ -514,9 +556,12 @@ impl Manager {
                     if s.view.confirmations.is_empty() {
                         s.view.phase = "running";
                     }
-                    vec![
-                        json!({"type":"extension_ui_response","id":confirmation.rpc_id,"confirmed":request.confirmed}),
-                    ]
+                    (
+                        vec![
+                            json!({"type":"extension_ui_response","id":confirmation.rpc_id,"confirmed":request.confirmed}),
+                        ],
+                        None,
+                    )
                 }
                 "interrupt" => {
                     let _: Empty = parse(body)?;
@@ -524,6 +569,12 @@ impl Manager {
                         return Err((409, "Butler is already changing state".into()));
                     }
                     s.view.phase = "interrupting";
+                    if let Some((id, _)) = s.held.take() {
+                        if let Some(receipt) = s.view.submissions.iter_mut().find(|r| r.id == id) {
+                            receipt.status = "rejected";
+                            receipt.error = Some("Interrupted before it was sent".into());
+                        }
+                    }
                     let mut commands = vec![
                         s.command("clear_queue", self.limits)
                             .map_err(|e| (429, e))?,
@@ -533,16 +584,12 @@ impl Manager {
                             json!({"type":"extension_ui_response","id":c.rpc_id,"cancelled":true}),
                         );
                     }
-                    commands
+                    let id = commands[0]["id"].as_str().map(str::to_owned);
+                    (commands, id)
                 }
                 _ => return Err((404, "Unknown Butler action".into())),
             }
         };
-        let request_id = commands
-            .first()
-            .filter(|_| action != "confirm")
-            .and_then(|c| c["id"].as_str())
-            .map(str::to_owned);
         for command in commands {
             if let Err(error) = write(&running.input, &command).await {
                 self.state.lock().unwrap().fail(&error);
@@ -619,6 +666,23 @@ fn content_text(value: &Value) -> (String, bool) {
         }
     }
     (text, truncated)
+}
+/// The request, prefixed by the last few visible turns when there are any.
+fn seeded(messages: &VecDeque<Message>, text: &str) -> String {
+    let recent: Vec<String> = messages
+        .iter()
+        .filter(|m| (m.role == "user" || m.role == ASSISTANT_ROLE) && !m.error)
+        .filter(|m| !m.text.trim().is_empty())
+        .map(|m| {
+            let who = if m.role == "user" { "User" } else { "Butler" };
+            format!("{who}: {}", clip(m.text.trim(), SEED_TEXT).0)
+        })
+        .collect();
+    if recent.is_empty() {
+        return text.to_string();
+    }
+    let recent = &recent[recent.len().saturating_sub(SEED_MESSAGES)..];
+    format!("{SEED}{}{REQUEST}{text}", recent.join("\n"))
 }
 async fn write(input: &AsyncMutex<ChildStdin>, value: &Value) -> Result<(), String> {
     let mut bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
@@ -713,6 +777,19 @@ fn consume(s: &mut State, event: Value, limits: Limits) -> Vec<Value> {
                     };
                 } else {
                     s.fail("Pi returned no recoverable message list");
+                }
+            } else if pending.command == "switch_session" {
+                if event["data"]["cancelled"] == true {
+                    s.fail("Pi refused a fresh Butler session");
+                } else if let Some((id, message)) = s.held.take() {
+                    s.pending.insert(
+                        id.clone(),
+                        Pending {
+                            command: "prompt",
+                            deadline: Instant::now() + limits.reply,
+                        },
+                    );
+                    out.push(json!({"id":id,"type":"prompt","message":message}));
                 }
             } else if pending.command == "clear_queue" {
                 match s.command("abort", limits) {

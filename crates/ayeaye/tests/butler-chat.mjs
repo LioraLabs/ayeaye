@@ -334,7 +334,7 @@ const toolSource=fs.readFileSync(root+'/crates/ayeaye/src/butler.ts','utf8');
 const typeStub=new Proxy(()=>({}),{get:()=>typeStub});globalThis.appToolType=typeStub;
 const transformed=stripTypeScriptTypes(toolSource.replace('import { Type } from "@earendil-works/pi-ai";','const Type=globalThis.appToolType;'));
 const {default:register}=await import('data:text/javascript;base64,'+Buffer.from(transformed).toString('base64'));
-const tools=new Map();register({registerTool(tool){tools.set(tool.name,tool);}});
+const tools=new Map();register({on(){},registerTool(tool){tools.set(tool.name,tool);}});
 const originalFetch=globalThis.fetch,calls=[];
 process.env.AYEAYE_BUTLER_APP='http://127.0.0.1:18999';process.env.AYEAYE_BUTLER_TOKEN='isolated-test-token';
 let failDelivery=false;

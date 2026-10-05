@@ -194,6 +194,13 @@ fn butler_launches_pi_with_only_ayeayes_tools() {
     )
     .unwrap();
     std::fs::set_permissions(&pi, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let pi_dir = home.join("state/ayeaye/butler/pi");
+    std::fs::create_dir_all(&pi_dir).unwrap();
+    std::fs::write(
+        pi_dir.join("settings.json"),
+        r#"{"lastChangelogVersion":"9.9.9","compaction":{"enabled":true}}"#,
+    )
+    .unwrap();
 
     let output = Command::new(env!("CARGO_BIN_EXE_ayeaye"))
         .args(["butler", "hello machine"])
@@ -228,8 +235,14 @@ fn butler_launches_pi_with_only_ayeayes_tools() {
     assert!(extension.contains("homelab_status"));
     assert!(extension.contains("cook ${service} ${action}"));
     assert!(extension.contains("runbook-${topic}.md"));
-    // bash exists but privileged lines never run without the user confirming.
-    assert!(extension.contains("Run privileged command?"));
+    // No generic shell: a question cannot become an open-ended crawl.
+    assert!(!extension.contains("name: \"bash\""), "{extension}");
+    // An overflow fails instead of compacting into a summary that gets acted on.
+    let pi_settings: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(pi_dir.join("settings.json")).unwrap())
+            .unwrap();
+    assert_eq!(pi_settings["compaction"]["enabled"], false);
+    assert_eq!(pi_settings["lastChangelogVersion"], "9.9.9");
 
     for path in [root.join("pi/models.json"), root.join("butler.ts")] {
         assert_eq!(

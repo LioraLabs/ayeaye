@@ -19,7 +19,7 @@ import json,sys,os,time,pathlib,urllib.request
 session=pathlib.Path(sys.argv[sys.argv.index('--session')+1]);root=session.parent
 def log(data):
  with open(root/'wire.jsonl','a') as f:f.write(json.dumps(data)+'\n')
-log({'launch':sys.argv,'model_dir':os.environ.get('PI_CODING_AGENT_DIR'),'unattended':os.environ.get('AYEAYE_BUTLER_UNATTENDED')})
+log({'launch':sys.argv,'model_dir':os.environ.get('PI_CODING_AGENT_DIR')})
 def emit(data):print(json.dumps(data),flush=True)
 def reply(c,ok=True):emit({'type':'response','id':c['id'],'command':c['type'],'success':ok})
 def message(role,text,**kw):
@@ -33,8 +33,12 @@ for line in sys.stdin:
  if kind=='get_messages':
   messages=[json.loads(x) for x in session.read_text().splitlines()] if session.exists() else []
   emit({'type':'response','id':c['id'],'command':kind,'success':True,'data':{'messages':messages}})
+ elif kind=='switch_session':
+  assert c['sessionPath']==str(session)
+  if (root/'refuse-switch').exists():emit({'type':'response','id':c['id'],'command':kind,'success':False,'error':'switch refused'});continue
+  emit({'type':'response','id':c['id'],'command':kind,'success':True,'data':{'cancelled':False}})
  elif kind=='prompt':
-  text=c['message'];message('user',text)
+  text=c['message'];message('user',text);text=text.split('\n\nCurrent request:\n')[-1]
   if text=='hang':continue
   if text=='huge':sys.stdout.write('x'*(8*1024*1024+1));sys.stdout.flush();time.sleep(5);continue
   if text in ['confirm','unsupported-select','unsupported-input','unsupported-editor','oversized-confirm']:
@@ -455,7 +459,7 @@ async fn interrupt_clears_before_abort_and_restart_recovers_without_resending() 
     assert_eq!(
         f.wire()
             .iter()
-            .filter(|v| v["type"] == "prompt" && v["message"] == "die")
+            .filter(|v| v["type"] == "prompt" && v["message"].as_str().unwrap().ends_with("die"))
             .count(),
         1
     );
@@ -540,5 +544,66 @@ async fn normal_prompt_exposes_intermediate_text_tools_and_final_answer() {
     assert_eq!(done["messages"][1]["text"], "Actual answer");
     assert_eq!(done["messages"][1]["stop_reason"], "stop");
     assert_eq!(done["streaming"], "");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn every_prompt_starts_a_fresh_session_seeded_with_recent_turns() {
+    let f = Fixture::new().await;
+    f.open().await;
+    f.post("send", json!({"text":"hello"})).await;
+    f.wait(|v| v["phase"] == "settled").await;
+    f.post("send", json!({"text":"second"})).await;
+    let done = f
+        .wait(|v| v["phase"] == "settled" && v["messages"].as_array().unwrap().len() == 4)
+        .await;
+    assert_eq!(done["messages"][2]["text"], "second");
+    let wire: Vec<_> = f
+        .wire()
+        .into_iter()
+        .filter(|v| v["type"] == "switch_session" || v["type"] == "prompt")
+        .collect();
+    let kinds: Vec<_> = wire.iter().map(|v| v["type"].as_str().unwrap()).collect();
+    assert_eq!(
+        kinds,
+        ["switch_session", "prompt", "switch_session", "prompt"]
+    );
+    assert!(
+        wire[0]["sessionPath"]
+            .as_str()
+            .unwrap()
+            .ends_with("remote/session.jsonl")
+    );
+    assert_eq!(wire[1]["message"], "hello");
+    let seeded = wire[3]["message"].as_str().unwrap();
+    assert!(
+        seeded.starts_with("Earlier in this conversation"),
+        "{seeded}"
+    );
+    assert!(
+        seeded.contains("User: hello\nButler: Actual answer"),
+        "{seeded}"
+    );
+    assert!(seeded.ends_with("\n\nCurrent request:\nsecond"), "{seeded}");
+    let archived = std::fs::read_dir(f.root.join("butler/remote"))
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("session-"))
+        .count();
+    assert_eq!(archived, 1);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_prompt_held_for_a_refused_switch_is_rejected_not_uncertain() {
+    let f = Fixture::new().await;
+    f.open().await;
+    std::fs::write(f.root.join("butler/remote/refuse-switch"), "").unwrap();
+    f.post("send", json!({"text":"hello"})).await;
+    let v = f.wait(|v| v["phase"] == "offline").await;
+    let last = v["submissions"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["status"], "rejected", "{last}");
+    assert!(last["error"].as_str().unwrap().starts_with("Not sent:"));
+    assert!(f.wire().iter().all(|w| w["type"] != "prompt"));
     f.close().await;
 }

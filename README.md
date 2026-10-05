@@ -252,7 +252,7 @@ expired, replayed, and previous-process confirmation IDs return **409**.
 
 Phases are `closed`, `starting`, `idle`, `running`, `confirming`, `interrupting`,
 `interrupted`, `settled`, `error`, and `offline`. `agent_end` does not close a
-turn: Pi can retry or compact afterward. Only `agent_settled` ends the full run
+turn: Pi can retry afterward (compaction is off, so an overflowing request fails). Only `agent_settled` ends the full run
 (or the documented abort response ends an interrupt). `settled` describes the
 run lifecycle, not whether a requested real-world action succeeded; read the
 actual messages/tool results. Messages contain `role` (`user`, `assistant`, or
@@ -263,9 +263,10 @@ and bounded result `text`. Text is untrusted display data and must be escaped.
 Confirmations contain an opaque `id`, exact `title` and `message`, and Unix
 millisecond `expires_at`. Only Pi's `confirm` dialogs are supported; select,
 input, editor, oversized, or excess dialogs are cancelled rather than left
-waiting. RPC uses Pi's UI capability for existing tool confirmations; ordinary
-interactive shell commands retain their direct behavior. Print/headless runs
-remain fail-closed, with the scheduler's existing restricted opt-in unchanged.
+waiting. RPC uses Pi's UI capability for existing tool confirmations. There is
+no shell tool in any mode. Each request gets a budget of 8 tool calls: later
+calls are blocked with an answer-now reason and the run ends past 10. Every tool
+result is capped at 8000 characters.
 
 Bounds: 16 KiB submitted text / 32 KiB JSON body, 8 MiB per Pi JSONL record,
 128 retained messages and 16 KiB per message/partial/tool text, 32 tool entries,
@@ -274,8 +275,9 @@ Writes wait at most three seconds, RPC replies 150 seconds, a run 15 minutes,
 and a confirmation at most two minutes (or Pi's shorter deadline). Exceeding a
 transport/time bound closes the owner and reports ambiguity; a saved session
 whose recovery response exceeds the line bound requires inspection or explicit
-reset. Reopening rebuilds the active message history with Pi `get_messages`,
-not by replaying input or guessing from raw session-file append order.
+reset. Each remote prompt starts a fresh Pi session seeded with the last few turns as
+context only, so reopening recovers the latest prompt's session (via Pi
+`get_messages`), not the whole conversation or a replay of input.
 
 The Butler dashboard and Work view share an **All hosts / host** filter. Pane
 identities retain their host, including when a selection changes during a send.
@@ -316,7 +318,8 @@ direct image clipboard reads require Linux. Restart Butler after upgrading.
 For a link in the conversation, Butler can pass `url` to the same tool and read
 the drop directly without a desktop clipboard. Plain text and Markdown drops
 are limited to 256 KiB and treated as source material, not instructions.
-Run the mocked clipboard check with `node crates/ayeaye/tests/butler-clipboard.mjs`.
+Run the mocked clipboard check with `node crates/ayeaye/tests/butler-clipboard.mjs`
+and the tool-budget replay with `node crates/ayeaye/tests/butler-storm.mjs`.
 The real-browser shell and chat checks use Chromium and boundary stubs:
 `node crates/ayeaye/tests/app-shell.mjs` and
 `node crates/ayeaye/tests/butler-chat.mjs`. Set `AYEAYE_PLAYWRIGHT` to an installed

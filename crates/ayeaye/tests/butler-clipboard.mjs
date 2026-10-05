@@ -10,7 +10,6 @@ process.env.WAYLAND_DISPLAY = 'wayland-test';
 process.env.AYEAYE_BUTLER_BACKEND = 'https://backend.example';
 process.env.AYEAYE_HOMELAB = '/isolated/homelab';
 process.env.AYEAYE_BUTLER_EXE = '/isolated/ayeaye';
-delete process.env.AYEAYE_BUTLER_UNATTENDED;
 const commands = [];
 let toolIO = false;
 let types = 'text/plain';
@@ -28,7 +27,7 @@ const transformed = stripTypeScriptTypes(source
 const { default: register } = await import(`data:text/javascript;base64,${Buffer.from(transformed).toString('base64')}`);
 let tool;
 const tools=new Map();
-register({ registerTool(t) { tools.set(t.name,t); if (t.name === 'clipboard') tool = t; } });
+register({ on() {}, registerTool(t) { tools.set(t.name,t); if (t.name === 'clipboard') tool = t; } });
 const read = () => tool.execute('test', {});
 let fetches = [];
 globalThis.fetch = async (url, options) => {
@@ -120,19 +119,10 @@ answer(true);assert.equal((await restart).details.changed,true);
 assert.deepEqual(commands.at(-1).args,['/isolated/ayeaye','admin','service-restart','demo.service']);
 count=commands.length;
 assert.equal((await execute('service_restart',{name:'demo.service'},headless)).details.changed,false);
-assert.equal((await execute('bash',{command:'echo harmless'},headless)).details.ran,false);
-assert.equal((await execute('bash',{command:'sudo command'},headless)).details.ran,false);
 await execute('schedule_add',{after:'1h',prompt:'test'},headless);
 await execute('schedule_cancel',{id:4},headless);
 assert.equal(commands.length,count,'headless guards must prevent every state-changing OS call');
-const privileged=execute('bash',{command:'sudo exact command'});
-assert.equal(commands.length,count);assert.equal(dialogs.at(-1).message,'sudo exact command');answer(false);
-assert.equal((await privileged).details.ran,false);assert.equal(commands.length,count);
-const allowed=execute('bash',{command:'sudo exact command'});answer(true);assert.equal((await allowed).details.ran,true);
-assert.deepEqual(commands.at(-1).args,['-lc','sudo exact command']);
-const dialogCount=dialogs.length;
-assert.equal((await execute('bash',{command:'echo ordinary'})).details.ran,true);
-assert.equal(dialogs.length,dialogCount,'ordinary interactive commands preserve their existing direct behavior');
+assert.equal(tools.has('bash'),false,'no generic shell is registered');
 const action=execute('homelab_action',{service:'demo',action:'restart'});
 assert.equal(dialogs.at(-1).message,'cook demo restart');answer(false);assert.equal((await action).details.changed,false);
 const approved=execute('homelab_action',{service:'demo',action:'restart'});answer(true);assert.equal((await approved).details.changed,true);
@@ -140,12 +130,7 @@ assert.equal(commands.at(-1).program,'cook');assert.equal(commands.at(-1).option
 count=commands.length;
 await execute('schedule_add',{after:'1h',prompt:'test'});await execute('schedule_cancel',{id:4});
 assert.equal(commands.length,count+2,'RPC retains interactive scheduling tools');
-// The scheduler's own opt-in still permits ordinary commands but never sudo.
-process.env.AYEAYE_BUTLER_UNATTENDED='1';
-const scheduled=new Map();register({registerTool(t){scheduled.set(t.name,t)}});
-assert.equal((await scheduled.get('bash').execute('check',{command:'echo scheduled'},undefined,undefined,headless)).details.ran,true);
-count=commands.length;
-assert.equal((await scheduled.get('bash').execute('check',{command:'sudo blocked'},undefined,undefined,headless)).details.ran,false);
-assert.equal(commands.length,count);
-delete process.env.AYEAYE_BUTLER_UNATTENDED;
-console.log('Butler RPC confirmation and unattended boundary checks passed');
+// No registration offers a shell.
+const scheduled=new Map();register({on(){},registerTool(t){scheduled.set(t.name,t)}});
+assert.equal(scheduled.has('bash'),false);
+console.log('Butler RPC confirmation and shell boundary checks passed');
