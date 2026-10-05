@@ -94,6 +94,7 @@ try{
   assert.equal(await page.locator('#board .err').count(),0,'recovery clears partial error');
   assert.deepEqual(await page.locator('.iss .key').allTextContents(),['APP-1'],'retry preserves project and milestone filters');
   console.log('PASS: board partial rows, compact safe errors, truthful counts, filters and total failure recovery.');
+  await page.setViewportSize({width:375,height:812});
   await page.goto('http://ayeaye.test/');
   await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
   const input=page.getByLabel('Message Butler',{exact:true});

@@ -409,3 +409,59 @@ AYEAYE_PLAYWRIGHT=/absolute/path/to/playwright/index.mjs \
 `AYEAYE_APP_HTML` can point to a baseline HTML file for a regression flip check.
 
 MIT licensed.
+
+### Butler speech (local George)
+
+Butler's **Voice** button enables speech for new, settled assistant replies.
+**Replay** speaks the latest complete reply; **Play/Pause**, **Stop audio** and
+**End voice** affect phone audio only. The existing **Interrupt** button cancels
+Butler work. Navigation, dictation, new prompts and reconnects invalidate old
+audio. Transcript and sources remain available when audio fails. Mobile browsers
+may require a second **Play** tap after synthesis; no browser voice is substituted.
+Pace lives under **Session** and defaults to native synthesis speed **1.18×**;
+playback stays at 1×. Fenced code, inline code and URLs are omitted from speech.
+
+Run the CPU service on the same machine as the main ayeaye daemon. It does not
+load or evict any GPU model. Python 3.12+ and libsndfile are required:
+
+```sh
+python3 -m venv ~/.local/share/ayeaye/speech/venv
+~/.local/share/ayeaye/speech/venv/bin/pip install kokoro-onnx==0.6.1 onnxruntime==1.30.0 soundfile==0.14.0
+mkdir -p ~/.local/share/ayeaye/speech/models
+curl -fL https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx -o ~/.local/share/ayeaye/speech/models/kokoro-v1.0.onnx
+curl -fL https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin -o ~/.local/share/ayeaye/speech/models/voices-v1.0.bin
+~/.local/share/ayeaye/speech/venv/bin/python scripts/butler-speech.py \
+  --model ~/.local/share/ayeaye/speech/models/kokoro-v1.0.onnx \
+  --voices ~/.local/share/ayeaye/speech/models/voices-v1.0.bin
+```
+
+Set `AYEAYE_SPEECH_URL=http://127.0.0.1:18917/tts` in the ayeaye daemon's
+environment. The service listens only on loopback and accepts no browser origins;
+the authenticated `/api/butler/speech` route applies the usual host/origin/token
+gates. The phone connects only to ayeaye. Satellites need no voice installation:
+briefings retain the selected host scope and explicit qualified pane targets.
+Keep the speech service supervised using your usual local service manager if
+voice should survive logout. This setup does not install or restart a live service.
+
+The endpoint contract is JSON `{"text":"Hello.","speed":1.18}` to a fixed
+server-configured URL, returning `audio/wav` (PCM16, mono, 24 kHz). Text is capped
+at 4,000 UTF-8 bytes, pace at 0.8–1.5, audio at 8 MiB and requests at 45 seconds.
+Only one synthesis request runs at a time; busy/unconfigured/unhealthy providers
+produce explicit errors. Cancelling playback aborts the phone request and discards
+late audio; a CPU synthesis already running may finish on the service. There is
+no cloud fallback. The server does not accept caller-chosen URLs or voices.
+
+The selected service defaults are `bm_george`, `en-gb`, four CPU intra-op threads
+and one inter-op thread. For later voice auditions, the service accepts `--voice`
+and `--lang`; the shipped phone label reflects the current George default. The
+measured service generated a 9.259-second George clip in 1.612 seconds on the
+implementation machine (warm request, speed 1.18). Speed varies by CPU and text.
+Model/voice distribution and licenses are documented by
+[Kokoro ONNX](https://github.com/thewh1teagle/kokoro-onnx).
+
+Reproduce the HTTP and browser checks with `cargo test -p ayeaye --test speech`
+and `node crates/ayeaye/tests/butler-speech.mjs` (set `AYEAYE_PLAYWRIGHT` to an
+installed Playwright module and `AYEAYE_CHROMIUM` if Chromium is elsewhere).
+`AYEAYE_REAL_WAV=/absolute/path/to/a/service-generated.wav` additionally exercises
+that real sample through the shipped UI's audio path; screenshots can be retained
+with `AYEAYE_SCREENSHOTS=/output/directory`.

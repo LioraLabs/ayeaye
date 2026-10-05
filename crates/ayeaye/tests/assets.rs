@@ -321,6 +321,7 @@ function paneLabel(p){return p.session;}
 function paneHost(){return "fixture";}
 function renderKeyboard(){}
 function renderRecordingDock(){}
+let speechStops=0;function stopSpeech(){speechStops++;}
 function renderDropsPage(){}
 function msg(){}
 function loadOut(){}
@@ -469,7 +470,7 @@ globalThis.updateFooter=()=>{};
 let permission,requests=0,stopped=0;
 Object.defineProperty(globalThis,'navigator',{value:{mediaDevices:{getUserMedia:()=>{requests++;return new Promise(resolve=>permission=resolve)}}},configurable:true});
 globalThis.MediaRecorder=class{constructor(){throw new Error('unsupported recording')}};
-const first=startRec(); assert.equal(busy,true,'permission wait reserves the microphone');
+const first=startRec(); assert.equal(speechStops,1,'microphone invalidates speech before permission'); assert.equal(busy,true,'permission wait reserves the microphone');
 await startRec(); assert.equal(requests,1,'double tap cannot open a second recorder');
 permission({getTracks:()=>[{stop(){stopped++}}]});await first;
 assert.equal(stopped,1);assert.equal(busy,false);assert.equal(rec,null);

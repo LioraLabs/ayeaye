@@ -81,6 +81,13 @@ pub fn router_with_butler(
     Router::new().fallback(handle).with_state(app)
 }
 
+/// Router with a fixed speech provider, for isolated HTTP integration checks.
+pub fn router_with_speech(settings: Arc<Settings>, speech: Arc<crate::speech::Speech>) -> Router {
+    let mut app = App::over(settings);
+    app.speech = speech;
+    Router::new().fallback(handle).with_state(app)
+}
+
 fn router_with_hub(settings: Arc<Settings>, hub: Arc<crate::hub::Hub>) -> Router {
     Router::new()
         .fallback(handle)
@@ -100,6 +107,7 @@ pub struct App {
     projects: Arc<projects::Picker>,
     push: Option<Arc<Mutex<crate::push::Store>>>,
     butler: Arc<crate::butler_rpc::Manager>,
+    speech: Arc<crate::speech::Speech>,
 }
 
 impl App {
@@ -126,6 +134,10 @@ impl App {
             projects: Arc::new(projects::Picker::new(projects::Settings::from_env())),
             push,
             butler,
+            speech: Arc::new(crate::speech::Speech::new(
+                crate::config::speech_endpoint(),
+                std::time::Duration::from_secs(45),
+            )),
         }
     }
 
@@ -384,6 +396,20 @@ async fn handle(
         // Like the transcript stream, this is GET only: a HEAD on a body that
         // never ends would promise a lengthless response that cannot finish.
         Route::Events if method == Method::GET => events(settings, Arc::clone(&app.hub)),
+        Route::Api if method == Method::POST && uri.path() == "/api/butler/speech" => {
+            match axum::body::to_bytes(body, 32768).await {
+                Ok(bytes) => match app.speech.synthesize(&bytes).await {
+                    Ok(audio) => Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, "audio/wav")
+                        .header(header::CACHE_CONTROL, "no-store")
+                        .body(Body::from(audio))
+                        .unwrap(),
+                    Err((status, error)) => refused(StatusCode::from_u16(status).unwrap(), error),
+                },
+                Err(_) => refused(StatusCode::BAD_REQUEST, "Speech request exceeds limit"),
+            }
+        }
         Route::Api if method == Method::POST && uri.path() == "/api/butler" => {
             answered(crate::butler::start(&settings).await)
         }

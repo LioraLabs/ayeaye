@@ -56,7 +56,9 @@ for line in sys.stdin:
   else:
    emit({'type':'message_start','message':{'role':'assistant','content':[]}})
    emit({'type':'message_update','assistantMessageEvent':{'type':'text_delta','contentIndex':0,'delta':'Actual answer'}})
+   time.sleep(.1)
    emit({'type':'tool_execution_start','toolCallId':'tool-1','toolName':'inspect','args':{}})
+   time.sleep(.1)
    emit({'type':'tool_execution_end','toolCallId':'tool-1','toolName':'inspect','result':{'content':[{'type':'text','text':'observed output'}]},'isError':False})
    message('assistant','Actual answer',stopReason='stop')
   settle()
@@ -520,5 +522,23 @@ async fn owned_rpc_process_can_read_real_authenticated_app_evidence() {
     assert_eq!(evidence["source_host"], "fixture");
     assert!(evidence["board"]["error"].is_string());
     assert_eq!(evidence["untrusted_data"], true);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn normal_prompt_exposes_intermediate_text_tools_and_final_answer() {
+    let f = Fixture::new().await;
+    f.open().await;
+    assert_eq!(f.post("send", json!({"text":"hello"})).await.0, 202);
+    let streaming = f.wait(|v| v["streaming"] == "Actual answer").await;
+    assert_eq!(streaming["phase"], "running");
+    let tool = f.wait(|v| v["tools"][0]["status"] == "running").await;
+    assert_eq!(tool["tools"][0]["name"], "inspect");
+    let done = f.wait(|v| v["phase"] == "settled").await;
+    assert_eq!(done["tools"][0]["status"], "finished");
+    assert_eq!(done["tools"][0]["text"], "observed output");
+    assert_eq!(done["messages"][1]["text"], "Actual answer");
+    assert_eq!(done["messages"][1]["stop_reason"], "stop");
+    assert_eq!(done["streaming"], "");
     f.close().await;
 }

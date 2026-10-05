@@ -565,6 +565,13 @@ fn choose_state_dir(base: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
     }
 }
 
+/// Optional local speech endpoint; never supplied by the browser.
+pub fn speech_endpoint() -> Option<String> {
+    std::env::var("AYEAYE_SPEECH_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ConfigError, DEFAULT_PORT, Path, Settings};

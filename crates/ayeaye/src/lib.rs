@@ -42,6 +42,7 @@ pub mod server;
 pub mod service;
 pub mod session;
 pub mod setup;
+pub mod speech;
 pub mod swap;
 pub mod tmux;
 pub mod transcript;

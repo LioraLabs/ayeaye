@@ -567,6 +567,9 @@
   #chatOptions summary{width:max-content;border:0;color:var(--blue);padding:0 8px}
   .chat-controls{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
   #chatModel,#chatSource{overflow-wrap:anywhere}
+  #voiceControls{border:1px solid var(--line);border-radius:6px;padding:8px;margin:8px 0}
+  .voice-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.voice-row button,.voice-row select{min-height:44px}.voice-row #speechState{flex:1;color:var(--muted)}
+  #speechContext:empty{display:none}
   #chatHistory{max-height:52vh;overflow:auto;overscroll-behavior:contain}
   #chatHistory .m{margin:8px 0;border-radius:6px;padding:8px 10px}
   #chatHistory pre,#chatConfirmations pre{font:14px/1.5 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
@@ -636,13 +639,19 @@
   <span id="host">…</span>
 </header>
 <main id="butlerHome" class="shell-page">
-  <div class="section-heading"><h1 tabindex="-1">Butler</h1><span id="chatPhase" role="status">Loading…</span><button id="briefWork" class="text-button" type="button">Brief me</button><button id="chatMore" class="text-button" type="button" aria-expanded="false" aria-controls="chatOptions">Session</button></div>
+  <div class="section-heading"><h1 tabindex="-1">Butler</h1><span id="chatPhase" role="status">Loading…</span><button id="briefWork" class="text-button" type="button">Brief me</button><button id="voiceStart" class="text-button" type="button" aria-expanded="false" aria-controls="voiceControls">Voice</button><button id="chatMore" class="text-button" type="button" aria-expanded="false" aria-controls="chatOptions">Session</button></div>
   <form id="chatComposer">
     <textarea id="chatDraft" rows="1" aria-label="Message Butler" aria-describedby="chatDelivery chatError" placeholder="Message Butler…"></textarea>
     <button id="chatMic" type="button" aria-label="Dictate to Butler"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg></button>
     <button id="chatSend" class="primary" type="submit">Send</button>
   </form>
+  <section id="voiceControls" aria-label="Butler voice" hidden>
+    <div class="voice-row"><strong>George</strong><span id="speechState" role="status">Ready</span><button id="voiceEnd" type="button">End voice</button></div>
+    <div class="voice-row"><button id="speechPause" type="button" disabled>Pause</button><button id="speechReplay" type="button">Replay</button><button id="speechStop" type="button">Stop audio</button></div>
+    <p id="speechContext" class="source-meta"></p><p id="speechError" class="chat-error" role="alert" hidden></p>
+  </section>
   <div id="chatOptions" hidden>
+    <label>Pace <select id="speechPace" aria-label="Speech pace"><option value="1">1×</option><option value="1.18" selected>1.18×</option><option value="1.35">1.35×</option></select></label>
     <p id="chatModel"></p>
     <p>Model: <code>AYEAYE_BUTLER_MODEL</code> in daemon configuration.</p>
     <details><summary>Selected work</summary><p id="chatSource"></p><button id="chatAddSource" type="button">Add source to draft</button></details>
@@ -874,6 +883,7 @@ function renderShell(){
   if(!$('#butlerHome').hidden) resizeChatDraft();
 }
 function showSection(next, push=true){
+  endVoice();
   if(!['butler','work','drops'].includes(next)) return;
   rememberDraft();
   appSection=next; butlerConversation=false;
@@ -889,6 +899,7 @@ function showSection(next, push=true){
   if(push) heading.focus({preventScroll:true});
 }
 function openSource(pane, push=true){
+  endVoice();
   appSection='work'; butlerConversation=false;
   setSpace('agents');
   sel=pane; syncTarget(); renderShell(); setMode('term'); loadOut();
@@ -913,6 +924,7 @@ document.querySelectorAll('[data-section]').forEach(a=>a.onclick=event=>{
 window.addEventListener('popstate',followLocation);
 $('#butlerHomeBack').onclick=()=>showSection('butler');
 function openButlerConversation(push=true){
+  endVoice();
   appSection='butler'; butlerConversation=true;
   if(push && location.hash!=='#butler-terminal') history.pushState(null,'','#butler-terminal');
   if(space==='butler') { renderShell(); if(mode==='term'){autoFit();loadOut();} }
@@ -1019,6 +1031,77 @@ $('#dropsShare').onclick=()=>$('#shareDrop').click();
 const CHAT_TARGET = 'butler-chat';
 let chatSnapshot=null, chatFetching=false, chatWriting=false, chatEpoch=0;
 let chatRevision=0, chatPending=null, chatError='', chatOffline=false, chatHistoryKey='', chatConfirmKey='', chatToolsKey='';
+// Speech owns only phone audio. Pi cancellation remains the separate Interrupt action.
+let voiceActive=false, speechEpoch=0, speechAbort=null, speechUrl=null, speechAudio=null;
+let speechSeen='', speechLast=null, speechSource='Butler', speechPhase='Ready';
+function speechKey(snapshot){
+  return JSON.stringify([snapshot?.generation,snapshot?.submissions?.at(-1)?.id,snapshot?.messages]);
+}
+function speechReply(snapshot){
+  if(snapshot?.phase!=='settled' || snapshot.error) return null;
+  const message=snapshot.messages.at(-1);
+  if(message?.role!=='assistant' || message.error || message.truncated || message.stop_reason!=='stop') return null;
+  try{const value=JSON.parse(message.text);if(value && typeof value==='object')return null;}catch{}
+  const text=message.text.replace(/```[\s\S]*?```/g,'').replace(/`[^`]*`/g,'').replace(/!?(\[([^\]]+)\])\([^)]*\)/g,'$2').replace(/https?:\/\/\S+/g,'').replace(/^[#>*\-]+\s*/gm,'').trim();
+  return text?{text,key:speechKey(snapshot),source:speechSource}:null;
+}
+function renderSpeech(){
+  $('#voiceControls').hidden=!voiceActive;$('#voiceStart').hidden=voiceActive;
+  $('#voiceStart').setAttribute('aria-expanded',String(voiceActive));
+  $('#speechState').textContent=speechPhase;
+  $('#speechPause').disabled=!speechAudio?.src;
+  $('#speechPause').textContent=speechAudio?.paused?'Play':'Pause';
+  $('#speechReplay').disabled=!speechLast;
+}
+function stopSpeech(label='Stopped'){
+  speechEpoch++;speechAbort?.abort();speechAbort=null;
+  if(speechAudio){speechAudio.pause();speechAudio.removeAttribute('src');speechAudio.load();speechAudio=null;}
+  if(speechUrl){URL.revokeObjectURL(speechUrl);speechUrl=null;}
+  speechPhase=label;renderSpeech();
+}
+function endVoice(){voiceActive=false;stopSpeech('Ready');}
+async function playSpeech(audio, epoch){
+  try{await audio.play();if(epoch!==speechEpoch){audio.pause();return;}speechPhase='Speaking';$('#speechError').hidden=true;}
+  catch(error){if(epoch!==speechEpoch)return;speechPhase='Tap Play';$('#speechError').textContent='Audio could not start. Tap Play to retry; transcript kept.';$('#speechError').hidden=false;}
+  renderSpeech();
+}
+async function speakReply(reply){
+  stopSpeech('Generating…');speechLast=reply;const epoch=speechEpoch;
+  $('#speechError').hidden=true;$('#speechContext').textContent=reply.source==='Butler'?'':reply.source;
+  if(new TextEncoder().encode(reply.text).length>4000){speechPhase='Too long';$('#speechError').textContent='Reply exceeds voice limit. Ask Butler for a shorter version.';$('#speechError').hidden=false;renderSpeech();return;}
+  const controller=new AbortController();speechAbort=controller;
+  const timer=setTimeout(()=>controller.abort(),47000);
+  try{
+    const response=await fetch('/api/butler/speech',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:reply.text,speed:Number($('#speechPace').value)}),signal:controller.signal});
+    if(!response.ok){const result=await response.json();throw new Error(result.error||'Speech unavailable');}
+    if(response.headers.get('Content-Type')!=='audio/wav')throw new Error('Invalid speech audio');
+    const blob=await response.blob();
+    if(epoch!==speechEpoch || !voiceActive)return;
+    if(!blob.size || blob.size>8*1024*1024)throw new Error('Invalid speech audio size');
+    speechUrl=URL.createObjectURL(blob);const audio=new Audio();speechAudio=audio;audio.src=speechUrl;
+    audio.onended=()=>{if(epoch===speechEpoch)stopSpeech('Finished');};
+    audio.onerror=()=>{if(epoch===speechEpoch){stopSpeech('Unavailable');$('#speechError').textContent='Audio could not be decoded. Replay to retry; transcript kept.';$('#speechError').hidden=false;}};
+    await playSpeech(audio,epoch);
+  }catch(error){if(epoch===speechEpoch){stopSpeech('Unavailable');$('#speechError').textContent=(error.name==='AbortError'?'Speech timed out.':error.message)+' Replay to retry; transcript kept.';$('#speechError').hidden=false;}}
+  finally{clearTimeout(timer);if(epoch===speechEpoch)speechAbort=null;}
+}
+function observeSpeech(snapshot, previous){
+  if(previous && snapshot.generation!==previous.generation){endVoice();speechLast=null;}
+  const reply=speechReply(snapshot), key=speechKey(snapshot);
+  if(!reply){if(speechPhase==='Generating…'||speechPhase==='Speaking'||speechPhase==='Paused'||speechPhase==='Tap Play')stopSpeech();return;}
+  speechLast=reply;
+  if(voiceActive && !rec && !busy && !rambling && !rambleOpening && speechSeen!==key){speechSeen=key;speakReply(reply);}else speechSeen=key;
+  renderSpeech();
+}
+$('#voiceStart').onclick=()=>{voiceActive=true;speechSeen=speechKey(chatSnapshot);speechLast=speechReply(chatSnapshot);speechPhase='Ready';$('#speechError').hidden=true;renderSpeech();};
+$('#voiceEnd').onclick=endVoice;
+$('#speechStop').onclick=()=>stopSpeech();
+$('#speechReplay').onclick=()=>{if(speechLast)speakReply(speechLast);};
+$('#speechPause').onclick=()=>{if(!speechAudio)return;if(speechAudio.paused)playSpeech(speechAudio,speechEpoch);else{speechAudio.pause();speechPhase='Paused';renderSpeech();}};
+$('#speechPace').onchange=()=>stopSpeech('Pace changed · Replay');
+window.addEventListener('pagehide',endVoice);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)endVoice();});
+
 function chatBusy(){return ['starting','running','confirming','interrupting'].includes(chatSnapshot?.phase);}
 function renderChatControls(){
   $('#briefWork').disabled=workLoading || chatWriting || !!chatPending || chatBusy() || !!$('#chatDraft').value.trim();
@@ -1069,7 +1152,8 @@ function resizeChatDraft(){
 }
 function applyChat(snapshot){
   if(chatOffline) chatError='';
-  chatSnapshot=snapshot;chatOffline=false;
+  const previous=chatSnapshot;chatSnapshot=snapshot;chatOffline=false;
+  observeSpeech(snapshot,previous);
   if(chatPending?.id){
     const receipt=snapshot.submissions.find(r=>r.id===chatPending.id);
     if(receipt?.status==='accepted'){
@@ -1163,11 +1247,12 @@ async function loadChat(){
   if(chatFetching || chatWriting) return;
   chatFetching=true;const epoch=chatEpoch;
   try{const snapshot=await chatRequest();if(epoch===chatEpoch) applyChat(snapshot);}
-  catch(error){if(epoch===chatEpoch){chatOffline=true;chatError=error.message;renderChatControls();}}
+  catch(error){if(epoch===chatEpoch){endVoice();chatOffline=true;chatError=error.message;renderChatControls();}}
   finally{chatFetching=false;}
 }
 async function chatAction(action,body={}){
   if(chatWriting) return;
+  if(['start','reset','interrupt'].includes(action))endVoice();
   chatWriting=true;chatEpoch++;chatError='';renderChatControls();
   try{const result=await chatRequest(action,body);if(action==='reset') chatPending=null;applyChat(result.snapshot);}
   catch(error){chatError=error.message;}
@@ -1179,6 +1264,7 @@ async function sendChat(){
   if(chatWriting || chatPending || chatBusy() || !text.trim()) return;
   if(new TextEncoder().encode(payload).length>16384){chatError='Message exceeds 16 KiB. Draft kept.';renderChatControls();return;}
   chatWriting=true;chatEpoch++;chatError='';renderChatControls();
+  stopSpeech();speechSource=briefDraft?.label===text?briefDraft.label:chatSourceText()||'Butler · '+(dashboardScope||'All hosts');
   let sending=false;
   try{
     if(!chatSnapshot?.connected){
@@ -3464,6 +3550,7 @@ async function carDictated(text){
 
 // ---- recording ------------------------------------------------------------
 async function startRec(destination=sel){
+  stopSpeech();
   if(busy || rec) return;
   if(rambling || rambleOpening) return msg('Finish the ramble before dictating.', true);
   const pane = destination;
@@ -3707,6 +3794,7 @@ async function saveRamble(){
   }finally{ rambleBusy = false; renderRamble(); }
 }
 async function startRamble(){
+  stopSpeech();
   if(rambling || rambleOpening || rambleBusy || rambleBlob) return;
   if(rec || busy) return rambleStatus('Finish dictation before starting a ramble.', true);
   rambleOpening = true; renderRamble(); rambleStatus('Allow microphone access to begin.');
