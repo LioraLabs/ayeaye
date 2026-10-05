@@ -344,6 +344,9 @@ async fn handle(
         Route::Api if method == Method::POST && uri.path() == "/api/butler" => {
             answered(crate::butler::start(&settings).await)
         }
+        Route::Api if method == Method::POST && uri.path() == "/api/drop" => {
+            drop_upload(&settings, &uri, body).await
+        }
         Route::Api if method == Method::POST && uri.path() == "/api/ramble" => {
             ramble(Arc::clone(&settings), &query, body).await
         }
@@ -508,6 +511,32 @@ fn push_public_key(app: &App) -> Response {
             format!(r#"{{"publicKey":{}}}"#, json::string(&key)),
         ),
         Err(why) => refused(StatusCode::INTERNAL_SERVER_ERROR, &why.to_string()),
+    }
+}
+
+async fn drop_upload(settings: &Settings, uri: &Uri, body: Body) -> Response {
+    let name = form_urlencoded::parse(uri.query().unwrap_or("").as_bytes())
+        .find(|(key, _)| key == "name")
+        .map(|(_, value)| value.into_owned())
+        .unwrap_or_default();
+    if !crate::drops::valid_name(&name) {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            "Choose a safe filename (letters, numbers, spaces, dots, dashes or underscores)",
+        );
+    }
+    let Ok(bytes) = axum::body::to_bytes(body, crate::drops::MAX_BYTES).await else {
+        return refused(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "Files must be at most 10 MiB",
+        );
+    };
+    if bytes.is_empty() {
+        return refused(StatusCode::BAD_REQUEST, "Choose a nonempty file");
+    }
+    match crate::drops::upload(settings.paste_token_file.as_deref(), &name, &bytes).await {
+        Ok(url) => json_body(format!(r#"{{"url":{}}}"#, json::string(&url))),
+        Err(why) => refused(StatusCode::BAD_GATEWAY, why),
     }
 }
 
@@ -1018,10 +1047,9 @@ async fn send(settings: &Settings, body: Body) -> Response {
         Ok(pane) => pane,
         Err(why) => return why.refusal(),
     };
-    // The newline check is the acceptance criterion, not a hardening: typing
-    // sends text *without* submitting it, and a newline in the text is a submit
-    // the caller did not ask for and the user never saw.
-    let Some(text) = prompt::typed(text) else {
+    // Paragraphs and tabs are safe only through bracketed paste. Keep the
+    // stricter raw typing contract for callers such as local dictation.
+    let Some(text) = prompt::paste(text) else {
         return refused(
             StatusCode::BAD_REQUEST,
             "text cannot carry control characters",
@@ -1035,8 +1063,13 @@ async fn send(settings: &Settings, body: Body) -> Response {
     {
         return refusal;
     }
-    if let Err(trouble) = settings.tmux.type_text(&pane, text).await {
-        return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
+    if let Err(trouble) = settings.tmux.paste_text(&pane, &text).await {
+        let status = if matches!(trouble, crate::tmux::Trouble::PasteUnsupported) {
+            StatusCode::BAD_REQUEST
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        };
+        return refused(status, &trouble.to_string());
     }
     if asked.get("enter").is_some_and(json::Value::truthy)
         && let Err(trouble) = settings.tmux.submit(&pane).await
@@ -1704,7 +1737,7 @@ if (JSON.stringify(groups) !== JSON.stringify([['Å/%1'], ['å/%2'], ['spoke/%3'
         let projects = function("async function loadProjects", "\n\nasync function spawn");
         let spawn = function("async function spawn", "\n\nfunction togglePicker");
         let harness = format!(
-            r#"let overviewHost='', overviewHosts=[], pqSeq=0, agent='codex', sel=null;
+            r#"let overviewHost='', overviewHosts=[], overviewRequest=0, overviewApplied=0, pqSeq=0, agent='codex', sel=null;
 let panes=[], buttons=[];
 const elements={{
   phost: {{value:'', replaceChildren(...children){{this.children=children; this.value=children[0]?.value||'';}}}},
@@ -1717,10 +1750,10 @@ const document = {{createElement: tag => ({{tag, value:'', textContent:'', class
   appendChild(){{}}, querySelector(){{return {{textContent:''}};}} }})}};
 let calls=[];
 const replies=[];
-const fetch = async (url, options) => {{ calls.push([url, options]); return {{status:200, json:async()=>replies.shift()}}; }};
+const fetch = async (url, options) => {{ calls.push([url, options]); return {{status:200, ok:true, json:async()=>replies.shift()}}; }};
 const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push(['target']),
   loadOut=()=>calls.push(['out']), loadSession=async()=>calls.push(['session']),
-  setMode=mode=>calls.push(['mode',mode]);
+  setMode=mode=>calls.push(['mode',mode]), renderHome=()=>{{}};
 {same_host}
 {overview}
 {projects}

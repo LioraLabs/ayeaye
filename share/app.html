@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#16161e">
+<meta name="theme-color" content="#181616">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,12 +14,12 @@
 <title>Aye, Aye</title>
 <style>
   :root{
-    --bg0:#16161e; --bg1:#1a1b26;
-    --panel:#24273a; --panel2:#1e2030; --well:#181926;
-    --line:#2c2f44; --line2:#3b3f58;
-    --fg:#cad3f5; --muted:#8087a2; --faint:#5b6078;
-    --green:#a6da95; --orange:#f5a97f; --yellow:#eed49f;
-    --red:#ed8796; --blue:#8aadf4; --mauve:#c6a0f6;
+    --bg0:#181616; --bg1:#1d1c19;
+    --panel:#282727; --panel2:#1d1c19; --well:#12120f;
+    --line:#393836; --line2:#625e5a;
+    --fg:#c5c9c5; --muted:#9e9b93; --faint:#9e9b93;
+    --green:#87a987; --orange:#b6927b; --yellow:#c4b28a;
+    --red:#c4746e; --danger-text:#E46876; --blue:#8ba4b0; --mauve:#8992a7;
     --r-s:8px; --r-m:12px; --r-l:16px;
     --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,
            "Helvetica Neue",Arial,sans-serif;
@@ -73,11 +73,11 @@
     background:var(--panel2);
     transition:color .2s var(--ease),border-color .2s var(--ease);
   }
-  #conn.ok{color:var(--green);border-color:rgba(166,218,149,.28)}
-  #conn.off{color:var(--red);border-color:rgba(237,135,150,.3)}
+  #conn.ok{color:var(--green);border-color:rgba(135,169,135,.28)}
+  #conn.off{color:var(--danger-text);border-color:rgba(196,116,110,.3)}
   .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);
        transition:background .2s var(--ease),box-shadow .2s var(--ease)}
-  .dot.live{background:var(--green);box-shadow:0 0 6px rgba(166,218,149,.55)}
+  .dot.live{background:var(--green);box-shadow:0 0 6px rgba(135,169,135,.55)}
   #conn.off .dot{background:var(--red)}
   .spacer{flex:1}
   .seg{
@@ -98,18 +98,13 @@
                  padding:4px 9px;background:var(--panel2);color:var(--blue)}
   #notificationStatus a{color:var(--blue)}
 
-  #spaces{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:8px 14px;
-          border-bottom:1px solid var(--line);background:var(--bg0)}
-  #spaces button{min-height:44px;border:0;border-radius:10px;background:transparent;
-                 color:var(--muted);font-weight:650}
-  #spaces button.sel{background:var(--panel);color:var(--fg)}
-  #spaces #ramble.rec{background:rgba(237,135,150,.2);color:var(--fg)}
   #butlerbar{display:none;align-items:center;gap:10px;padding:2px 14px 10px;
              color:var(--muted);font-size:12px}
   #butlerbar.show{display:flex}
   #butlerbar b{color:var(--fg)}
-  #clearButler{margin-left:auto;min-height:44px;border:1px solid rgba(237,135,150,.35);
-               border-radius:9px;padding:0 12px;background:transparent;color:var(--red)}
+  #retryButler{min-height:44px;border:1px solid var(--line2);border-radius:9px;background:var(--panel2);padding:0 12px}
+  #clearButler{margin-left:auto;min-height:44px;border:1px solid rgba(196,116,110,.35);
+               border-radius:9px;padding:0 12px;background:transparent;color:var(--danger-text)}
 
   /* ---- view tabs --------------------------------------------------------- */
   #modes{display:flex;align-items:center;gap:8px;padding:2px 14px 10px;flex:none}
@@ -164,20 +159,20 @@
   .m .md p{margin:7px 0}
   .m .md p:first-child,.m .md h3:first-child{margin-top:3px}
   .m .md p:last-child,.m .md ul:last-child,.m .md ol:last-child{margin-bottom:2px}
-  .m .md h3,.m .md h4,.m .md h5{margin:14px 0 5px;line-height:1.25;color:#fff;font-weight:700}
+  .m .md h3,.m .md h4,.m .md h5{margin:14px 0 5px;line-height:1.25;color:#dcd7ba;font-weight:700}
   .m .md h3{font-size:16px}.m .md h4{font-size:14.5px}.m .md h5{font-size:13.5px}
-  .m .md strong{color:#fff;font-weight:750}.m .md em{color:var(--sub)}
-  .m .md code{font:12px/1.45 var(--mono);background:rgba(138,173,244,.11);
-        border:1px solid rgba(138,173,244,.16);border-radius:5px;padding:1px 4px;color:#dce5ff}
+  .m .md strong{color:#dcd7ba;font-weight:750}.m .md em{color:var(--sub)}
+  .m .md code{font:12px/1.45 var(--mono);background:rgba(139,164,176,.11);
+        border:1px solid rgba(139,164,176,.16);border-radius:5px;padding:1px 4px;color:#dcd7ba}
   .m .md pre{margin:9px 0;padding:10px 11px;overflow-x:auto;white-space:pre;
-        word-break:normal;background:#151621;border:1px solid var(--line);border-radius:8px}
+        word-break:normal;background:#12120f;border:1px solid var(--line);border-radius:8px}
   .m .md pre code{padding:0;border:0;background:none;color:var(--fg)}
   .m .md ul,.m .md ol{margin:7px 0;padding-left:22px}.m .md li{margin:3px 0;padding-left:2px}
   .m .md blockquote{margin:8px 0;padding:2px 0 2px 11px;border-left:3px solid var(--blue);color:var(--sub)}
   .m .md-table{overflow-x:auto;margin:10px 0;border:1px solid var(--line);border-radius:8px}
   .m .md table{width:100%;border-collapse:collapse;font-size:12.5px;white-space:nowrap}
   .m .md th,.m .md td{padding:7px 9px;text-align:left;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
-  .m .md th{background:rgba(138,173,244,.09);color:#fff;font-weight:700}
+  .m .md th{background:rgba(139,164,176,.09);color:#dcd7ba;font-weight:700}
   .m .md tr:last-child td{border-bottom:0}.m .md th:last-child,.m .md td:last-child{border-right:0}
   .m.tool pre,.m.result pre{font-size:12px;color:var(--muted)}
   .m summary{color:var(--muted);font:12px/1.5 var(--mono);cursor:pointer;
@@ -187,7 +182,7 @@
                    font-size:12px;text-decoration:none}
 
   #messagePage{display:none;flex:1;overflow:auto;padding:18px 14px 48px}
-  body.message-open{display:block;max-width:760px}
+  body.message-open{display:block;max-width:760px;overflow:auto}
   body.message-open>*:not(#messagePage){display:none!important}
   body.message-open #messagePage{display:block}
   .message-nav{display:flex;align-items:center;gap:12px;margin-bottom:18px}
@@ -203,7 +198,7 @@
   .host{margin:18px 0}
   .host:first-child{margin-top:2px}
   .host-title{color:var(--faint);font:11px var(--mono);margin:0;padding:0 2px 7px}
-  .host-error{color:var(--red);font-size:12px;padding:0 2px 8px}
+  .host-error{color:var(--danger-text);font-size:12px;padding:0 2px 8px}
   #ovstatus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   /* Each card sits on a rail with a kill button hiding under its right edge;
      swiping the card left uncovers it. The card slides with transform so the
@@ -212,7 +207,7 @@
   .swipe .kill{
     position:absolute;top:0;right:0;bottom:0;width:84px;border:0;
     border-radius:0 var(--r-l) var(--r-l) 0;background:var(--red);
-    color:#16161e;font-size:13px;font-weight:700;letter-spacing:.02em;
+    color:#181616;font-size:13px;font-weight:700;letter-spacing:.02em;
   }
   /* Keyboard path to the same action: tabbing onto the hidden button slides
      the card aside just as a swipe would. */
@@ -226,15 +221,15 @@
   }
   .card.cur{border-color:var(--line2);background:var(--panel)}
   .card.blocked{
-    border-color:rgba(245,169,127,.5);
-    background:linear-gradient(180deg,rgba(245,169,127,.07),rgba(0,0,0,0) 55%)
+    border-color:rgba(182,146,123,.5);
+    background:linear-gradient(180deg,rgba(182,146,123,.07),rgba(0,0,0,0) 55%)
                var(--panel);
     box-shadow:0 6px 24px rgba(0,0,0,.35);
     animation:needglow 2.6s var(--ease) infinite;
   }
   @keyframes needglow{
-    0%,100%{box-shadow:0 6px 24px rgba(0,0,0,.35),0 0 0 0 rgba(245,169,127,0)}
-    50%{box-shadow:0 6px 24px rgba(0,0,0,.35),0 0 14px 1px rgba(245,169,127,.18)}
+    0%,100%{box-shadow:0 6px 24px rgba(0,0,0,.35),0 0 0 0 rgba(182,146,123,0)}
+    50%{box-shadow:0 6px 24px rgba(0,0,0,.35),0 0 14px 1px rgba(182,146,123,.18)}
   }
   .card .top{display:flex;align-items:center;gap:8px;min-width:0}
   .card .who{font-weight:650;font-size:14px;white-space:nowrap;
@@ -265,20 +260,20 @@
     transition:color .2s var(--ease),background .2s var(--ease);
   }
   .st i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
-  .st.working{color:var(--green);border-color:rgba(166,218,149,.25);
-              background:rgba(166,218,149,.07)}
+  .st.working{color:var(--green);border-color:rgba(135,169,135,.25);
+              background:rgba(135,169,135,.07)}
   .st.working i{animation:breathe 1.8s var(--ease) infinite}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.35}}
   /* Yellow, which is already what a tool row is in the transcript below --
      the same thing in both places. Breathing like `working`, slower: a call
      that is out is one thing happening, not a stream of them. */
-  .st.running{color:var(--yellow);border-color:rgba(238,212,159,.28);
-              background:rgba(238,212,159,.08)}
+  .st.running{color:var(--yellow);border-color:rgba(196,178,138,.28);
+              background:rgba(196,178,138,.08)}
   .st.running i{animation:breathe 2.4s var(--ease) infinite}
-  .st.waiting{color:var(--blue);border-color:rgba(138,173,244,.28);
-              background:rgba(138,173,244,.08)}
-  .st.blocked{color:var(--orange);border-color:rgba(245,169,127,.35);
-              background:rgba(245,169,127,.1)}
+  .st.waiting{color:var(--blue);border-color:rgba(139,164,176,.28);
+              background:rgba(139,164,176,.08)}
+  .st.blocked{color:var(--orange);border-color:rgba(182,146,123,.35);
+              background:rgba(182,146,123,.1)}
   .st.blocked i{animation:breathe 1.4s var(--ease) infinite}
   /* Breathing like `working`, because work is happening -- just not here.
      Its own colour rather than a shade of the orange that means "needs you",
@@ -292,7 +287,7 @@
   /* the prompt card: the hero moment */
   .ask{
     margin-top:12px;padding:12px;border-radius:var(--r-m);
-    background:var(--well);border:1px solid rgba(245,169,127,.22);
+    background:var(--well);border:1px solid rgba(182,146,123,.22);
   }
   .ask .q{font:12px/1.55 var(--mono);color:var(--fg);white-space:pre-wrap;
     display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;
@@ -308,12 +303,12 @@
      gets the green treatment, so a destructive first option is never the
      endorsed-looking one. */
   .ask>button.yes{
-    border-color:rgba(166,218,149,.45);background:rgba(166,218,149,.1);
+    border-color:rgba(135,169,135,.45);background:rgba(135,169,135,.1);
     color:var(--green);font-weight:600;
   }
-  .ask>button.picked{border-color:rgba(138,173,244,.6);
-    box-shadow:0 0 0 1px rgba(138,173,244,.35) inset}
-  .ask>button.picked .k{color:var(--blue);border-color:rgba(138,173,244,.5)}
+  .ask>button.picked{border-color:rgba(139,164,176,.6);
+    box-shadow:0 0 0 1px rgba(139,164,176,.35) inset}
+  .ask>button.picked .k{color:var(--blue);border-color:rgba(139,164,176,.5)}
   .ask button .k{
     flex:none;min-width:22px;height:22px;display:inline-flex;
     align-items:center;justify-content:center;border-radius:7px;
@@ -321,7 +316,7 @@
     color:var(--muted);font:11px var(--mono);
   }
   .ask>button.yes .k{color:var(--green);
-    border-color:rgba(166,218,149,.4)}
+    border-color:rgba(135,169,135,.4)}
   .nav{display:flex;gap:6px;margin-top:10px}
   .nav button{
     flex:1;min-height:44px;padding:8px 4px;text-align:center;font-size:13px;
@@ -329,7 +324,7 @@
     background:var(--panel);color:var(--muted);
   }
   .nav button:active{background:var(--line)}
-  .nav button.go{border-color:rgba(166,218,149,.45);color:var(--green);
+  .nav button.go{border-color:rgba(135,169,135,.45);color:var(--green);
                  flex:2;font-weight:600}
   .nav button.cancel{color:var(--faint)}
   .hint{color:var(--muted);font-size:10.5px;margin-top:8px;text-align:center}
@@ -338,7 +333,7 @@
   #txask{display:none;flex:none;padding:0 14px 10px;max-height:45vh;
          overflow-y:auto;-webkit-overflow-scrolling:touch}
   #txask.show{display:block}
-  #txask .ask{margin-top:0;border-color:rgba(245,169,127,.35);
+  #txask .ask{margin-top:0;border-color:rgba(182,146,123,.35);
               background:var(--panel2)}
 
   /* ---- empty states ------------------------------------------------------ */
@@ -375,8 +370,8 @@
     border-radius:var(--r-m);background:var(--panel2);color:var(--muted);
     font-size:13px;font-weight:550;
   }
-  #agents button.sel{border-color:rgba(166,218,149,.45);color:var(--green);
-                     background:rgba(166,218,149,.08)}
+  #agents button.sel{border-color:rgba(135,169,135,.45);color:var(--green);
+                     background:rgba(135,169,135,.08)}
   .proj{
     width:100%;background:none;border:0;text-align:left;
     min-height:44px;padding:10px 6px;border-bottom:1px solid var(--line);
@@ -390,64 +385,75 @@
   /* ---- footer ------------------------------------------------------------ */
   footer{flex:none;border-top:1px solid var(--line);padding:10px 14px 12px;
          display:flex;flex-direction:column;gap:8px;background:var(--bg0)}
-  #msg{font-size:12px;color:var(--muted);min-height:1.2em;padding:0 2px}
-  #msg.err{color:var(--red)}
-  #draft{
-    width:100%;min-height:4.5rem;resize:vertical;background:var(--panel2);
-    color:var(--fg);border:1px solid var(--line2);border-radius:var(--r-m);
-    padding:10px 12px;font:13px/1.5 var(--mono);display:none;outline:none;
-  }
+  #msg{flex:none;font-size:12px;color:var(--muted);min-height:1.2em;padding:8px 16px;overflow-wrap:anywhere}
+  #msg.err{color:var(--danger-text)}
+  footer[hidden]{display:none}
+  #msg:empty{display:none}
+  #draftLabel{font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #draft{width:100%;min-height:64px;max-height:140px;resize:none;overflow-y:auto;
+    background:var(--panel2);color:var(--fg);border:1px solid var(--line2);
+    border-radius:var(--r-m);padding:9px 12px;font:16px/1.45 var(--sans)}
   #draft:focus{border-color:var(--blue)}
-  #draft.show{display:block}
-  .row{display:none;gap:8px}
-  .row.show{display:flex}
-  .row button{
-    flex:1;min-height:44px;padding:11px;border:1px solid var(--line2);
-    border-radius:var(--r-m);background:var(--panel2);color:var(--muted);
-    font-size:13.5px;font-weight:550;
-  }
-  .row button.go{border-color:rgba(138,173,244,.5);color:var(--blue);
-                 background:rgba(138,173,244,.08)}
-  .keys{display:flex;gap:8px}
-  .keys.hide{display:none}
-  .keys button:disabled{opacity:.4;cursor:default;transform:none}
-  #kEnter,#kEsc,#kType,#kNav{
-    flex:0 0 50px;min-height:54px;padding:0;border:1px solid var(--line2);
-    border-radius:var(--r-l);background:var(--panel2);font-size:14px;
-    font-weight:550;
-  }
-  #kEnter{color:var(--blue);border-color:rgba(138,173,244,.4)}
-  #kEsc,#kType,#kNav{color:var(--muted)}
-  #kType{font-size:17px;line-height:1}
-  #kNav{font-size:20px;line-height:1}
-  #kEnter:active,#kEsc:active,#kType:active,#kNav:active{background:var(--line)}
-  /* the expanded pad: every key an agent's menus ask for, talk row swapped out */
-  #navpad{display:none;flex-direction:column;gap:8px}
+  #draftHint{font-size:12px;color:var(--muted)}
+  #draftError{font-size:13px;color:var(--danger-text);overflow-wrap:anywhere}
+  .row,.keys{display:flex;gap:8px}
+  .row button,.keys button{min-height:44px;padding:8px 12px;border:1px solid var(--line2);
+    border-radius:var(--r-s);background:var(--panel2);color:var(--fg);font-size:14px}
+  .row button.go{margin-left:auto;min-width:88px;border-color:transparent;
+    background:var(--blue);color:var(--bg0);font-weight:700}
+  button:disabled{opacity:.5;cursor:default;transform:none}
+  #dropMenu{position:relative}
+  #dropMenu summary{list-style:none;cursor:pointer;min-width:44px;min-height:44px;display:grid;place-items:center;
+    border:1px solid var(--line2);border-radius:var(--r-s);background:var(--panel2);font-size:20px}
+  #dropMenu summary::-webkit-details-marker{display:none}
+  #dropMenu .drop-options{position:absolute;bottom:52px;left:0;z-index:30;min-width:185px;
+    padding:6px;background:var(--panel);border:1px solid var(--line2);border-radius:var(--r-s);box-shadow:0 8px 24px #0006}
+  #dropMenu .drop-options button{display:block;width:100%;text-align:left;margin:2px 0}
+  #dropStatus{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+  #dropStatus a{color:var(--blue)}
+  #dropStatus button{min-height:44px;margin-left:8px;background:var(--panel2);color:var(--fg);border:1px solid var(--line2);border-radius:var(--r-s);padding:4px 10px}
+  #talk.rec{background:var(--red);color:var(--bg0)}
+  #navpad{display:none;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:8px}
   #navpad.show{display:flex}
-  #navpad .keys button{
-    flex:1;min-height:54px;padding:0;border:1px solid var(--line2);
-    border-radius:var(--r-l);background:var(--panel2);color:var(--muted);
-    font-size:15px;font-weight:550;
-  }
-  #navpad .keys button:active{background:var(--line)}
-  #navpad button[data-k="enter"]{color:var(--blue);border-color:rgba(138,173,244,.4)}
-  #navpad #kNavClose{flex:0 0 50px;font-size:20px;line-height:1}
-  #talk{
-    flex:1;display:flex;align-items:center;justify-content:center;gap:9px;
-    min-height:54px;padding:12px;border:0;border-radius:var(--r-l);
-    background:var(--green);color:#16161e;font-size:16px;font-weight:700;
-    letter-spacing:.01em;
-    box-shadow:0 4px 18px rgba(166,218,149,.18);
-  }
-  #talk svg{flex:none}
-  #talk.rec{background:var(--red);color:#16161e;
-            box-shadow:0 4px 18px rgba(237,135,150,.25);
-            animation:recpulse 1.6s var(--ease) infinite}
-  @keyframes recpulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.12)}}
-  #talk.busy,#talk:disabled{background:var(--panel);color:var(--faint);
-                            box-shadow:none;cursor:default}
+  #navpad .keys button{flex:1;min-width:0;padding:8px 4px}
+  #keyTarget{font-size:12px;color:var(--blue);overflow-wrap:anywhere}
+  #keyState{font-size:12px;color:var(--muted);min-height:1.3em}
+  #keyState.err{color:var(--danger-text)}
+  #fullKeys .keys{gap:4px;margin-top:6px}
+  #fullKeys .keys button{font-size:15px;touch-action:manipulation}
+  #navpad button[aria-pressed="true"]{background:var(--blue);color:var(--bg0);border-color:var(--blue)}
+  #compactKeys[hidden],#fullKeys[hidden]{display:none}
+  footer.full-keys #draft,footer.full-keys #draftLabel,footer.full-keys #draftHint,
+  footer.full-keys #draftError,footer.full-keys #dropStatus,footer.full-keys #dropMenu,
+  footer.full-keys #sendEnter{display:none}
+  footer.full-keys{max-height:75%}
+  footer.full-keys #navpad{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  #ramble{border:1px solid var(--line2)!important}
+  #rambleDialog{width:min(460px,calc(100% - 28px));max-height:90dvh;overflow:auto;
+    color:var(--fg);background:var(--panel2);border:1px solid var(--line2);
+    border-radius:var(--r-l);padding:20px}
+  #rambleDialog::backdrop{background:rgba(10,11,18,.8)}
+  .ramble-head{display:flex;align-items:center;gap:12px}
+  .ramble-head h2{font-size:18px;margin:0;flex:1}
+  #rambleDialog p{font-size:14px;color:var(--muted)}
+  #rambleDialog button{min-height:44px;padding:8px 12px;border:1px solid var(--line2);
+    border-radius:var(--r-s);background:var(--panel);color:var(--fg)}
+  #rambleDialog #rambleStart,#rambleDialog #rambleStop,#rambleDialog #rambleRetry{
+    background:var(--blue);color:var(--bg0);font-weight:650}
+  #rambleTime{display:block;font:32px var(--mono);margin:16px 0}
+  #rambleStatus.err{color:var(--danger-text)}
+  body{height:100dvh;height:var(--app-height,100dvh);position:relative;top:var(--app-top,0px);overflow:hidden}
+  #ov,#out,#tx{min-height:0}
+  #spaces{flex:none}
+  footer{max-height:65%;min-height:0;flex-shrink:1;overflow:auto}
+  body.compact header{padding-top:3px;padding-bottom:3px}
+  body.compact #spaces{padding-top:2px;padding-bottom:2px}
+  body.compact #modes{padding-bottom:2px}
+  body.compact footer{gap:4px;padding-top:6px;padding-bottom:6px}
+  body.compact #draft{min-height:44px;max-height:80px}
+  body.compact #draftHint{display:none}
   a.tick{color:var(--blue);text-decoration:none;
-         border-bottom:1px dotted rgba(138,173,244,.6)}
+         border-bottom:1px dotted rgba(139,164,176,.6)}
   .file-ref{display:inline;padding:0;border:0;background:none;color:var(--blue);
             font:inherit;text-align:inherit;text-decoration:underline;
             text-decoration-style:dotted;text-underline-offset:2px}
@@ -472,10 +478,10 @@
               overflow-wrap:anywhere}
   .file-image{display:block;max-width:100%;max-height:70vh;margin:auto}
   .file-text{margin:0;overflow:auto;white-space:pre;font:12px/1.5 var(--mono)}
-  .file-line{display:block}.file-line.focus{background:rgba(238,212,159,.12)}
+  .file-line{display:block}.file-line.focus{background:rgba(196,178,138,.12)}
   .file-code{color:var(--fg)}
-  .syn-key{color:#c6a0f6;font-weight:600}.syn-string{color:#a6da95}
-  .syn-comment{color:#6e738d;font-style:italic}.syn-number{color:#f5a97f}
+  .syn-key{color:#8992a7;font-weight:600}.syn-string{color:#87a987}
+  .syn-comment{color:#625e5a;font-style:italic}.syn-number{color:#b6927b}
   .file-number{display:inline-block;width:5ch;margin-right:2ch;color:var(--faint);
                text-align:right;user-select:none}
   @media (max-width: 520px){
@@ -493,8 +499,9 @@
   body.car header,body.car #notificationSetup,body.car #modes,
   body.car #ov,body.car #out,body.car #tx,body.car #txask,
   body.car footer{display:none}
+  body.car #msg{display:none}
   body.car #car{
-    display:flex;flex-direction:column;flex:1;min-height:0;
+    display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;
     padding:18px;gap:14px;text-align:center;
   }
   #carNotice{color:var(--muted);font-size:11.5px;margin:0}
@@ -505,7 +512,7 @@
      stays the dominant thing on screen in portrait and in landscape alike. */
   #carTalk{
     flex:1;width:100%;min-height:45vh;min-width:60vw;border:0;
-    border-radius:var(--r-l);background:var(--green);color:#16161e;
+    border-radius:var(--r-l);background:var(--green);color:#181616;
     font-size:24px;font-weight:700;
   }
   #carTalk.rec{background:var(--red)}
@@ -517,10 +524,78 @@
     border-radius:var(--r-l);background:var(--panel2);color:var(--fg);
     font-size:16px;font-weight:600;
   }
-  #carNew.rec{background:var(--red);color:#16161e;border-color:transparent}
+  #carNew.rec{background:var(--red);color:#181616;border-color:transparent}
   #carNew:disabled{background:var(--panel);color:var(--faint);border-color:var(--line)}
   #carLeave{align-self:center;border:0;background:none;color:var(--faint);
             font-size:11px;text-decoration:underline;padding:8px}
+
+  /* Kanagawa Dragon surfaces, with Wave blue for source and focus accents. */
+  body{background:var(--bg0)}
+  header{padding:12px 20px;background:var(--bg0)}
+  header .brand b{font-size:17px;letter-spacing:-.03em}
+  #conn{border:0;background:none;padding:0;font-weight:400}
+  #host{color:var(--muted);font-size:12px;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .shell-page{flex:1;min-height:0;overflow:auto;padding:28px 22px 32px}
+  .shell-page[hidden],#remoteArea[hidden]{display:none}
+  .eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:650}
+  .shell-page h1{font-size:34px;letter-spacing:-.045em;line-height:1.13;margin:18px 0 14px;font-weight:600;text-wrap:balance}
+  .shell-page h2{font-size:19px;letter-spacing:-.02em;margin:0;font-weight:600}
+  .shell-page p{color:var(--muted);line-height:1.65;margin:10px 0 18px;font-size:14px}
+  .shell-page .intro{font-size:16px;max-width:32ch}
+  .shell-action{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;
+    border:1px solid var(--line2);border-radius:12px;background:var(--panel);padding:12px 16px;
+    color:var(--fg);text-decoration:none;font-size:14px;text-align:left;font-weight:600}
+  .shell-action.primary{background:var(--green);border-color:var(--green);color:var(--bg0)}
+  .shell-action:disabled{opacity:.5;cursor:default}
+  .shell-action + .shell-action{margin-top:8px}
+  .shell-action svg,.app-nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:32px 0 14px}
+  .section-heading a{color:var(--blue);font-size:13px;min-height:44px;display:flex;align-items:center}
+  .attention-row{display:block;padding:17px 0;border-top:1px solid var(--line);color:var(--fg);text-decoration:none}
+  .attention-row strong{display:block;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+  .attention-row span{display:block;color:var(--muted);font-size:13px;margin-top:5px;overflow-wrap:anywhere}
+  .attention-row .source-state{color:var(--yellow);font-size:11px;letter-spacing:.07em;text-transform:uppercase;margin:0 0 5px}
+  .attention-row .source-link{color:var(--blue);margin-top:10px}
+  .quiet-card{padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
+  .quiet-card p:last-child{margin-bottom:0}
+  #homeAvailability{font-size:12px;margin-top:14px}
+  #homeAvailability.err{color:var(--danger-text)}
+  #homeRefresh{border:0;background:none;color:var(--blue);min-height:44px;padding:0 8px;font-size:13px}
+  #remoteArea{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+  #workHeading{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px;gap:10px}
+  #workHeading h1{font-size:23px;font-weight:600;letter-spacing:-.035em;margin:0}
+  #workHeading a{color:var(--blue);font-size:13px;min-height:44px;display:flex;align-items:center}
+  #butlerHomeBack{border:0;background:none;color:var(--blue);min-height:44px;padding:0;font-size:13px}
+  #butlerbar{padding:4px 16px;flex-wrap:wrap}
+  #butlerbar span{width:100%}
+  #modes{padding-top:4px;gap:4px}
+  .mode{min-height:44px;padding:6px 9px}
+  #target{display:none}
+  #ovstatus{position:static;width:auto;height:auto;clip-path:none;color:var(--danger-text);font-size:13px}
+  #spaces.app-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:none;
+    border-top:1px solid var(--line);border-bottom:0;padding:8px 16px;background:var(--bg0)}
+  #spaces.app-nav a{display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:center;min-height:52px;
+    color:var(--muted);text-decoration:none;font-size:11px;border-radius:10px}
+  #spaces.app-nav a[aria-current=page]{background:var(--panel);color:var(--green)}
+  .app-nav a:active,.attention-row:active{background:var(--panel)}
+  body:not(.remote-open) footer{display:none}
+  #recordingDock{display:flex;align-items:center;gap:12px;flex:none;padding:10px 16px;background:var(--panel);border-top:1px solid var(--line)}
+  #recordingDock[hidden]{display:none}
+  #recordingDock span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px;color:var(--muted)}
+  #stopDictation{min-height:44px;border:1px solid var(--red);border-radius:10px;background:none;color:var(--fg);padding:8px 12px}
+  #dropsList article{margin:12px 0;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel2);overflow-wrap:anywhere}
+  #dropsList h3{font-size:15px;margin:0 0 6px}
+  #dropsList a{color:var(--blue);display:block;padding:10px 0;min-height:44px}
+  #dropsList button{min-height:44px;border:1px solid var(--line2);background:var(--panel);border-radius:9px;padding:8px 12px}
+  #dropTargetHint{font-size:12px;overflow-wrap:anywhere}
+  #dropsRambleStatus.err{color:var(--danger-text)}
+  body.compact .shell-page{padding-top:16px}
+  body.compact #workHeading{padding-top:4px;padding-bottom:0}
+  body.compact #spaces.app-nav{padding-top:3px;padding-bottom:3px}
+  body.compact #spaces.app-nav a{min-height:44px;flex-direction:row;gap:8px}
+  body.compact #spaces.app-nav svg{width:18px;height:18px}
+  body.car #spaces,body.car .shell-page,body.car #remoteArea,body.car #recordingDock{display:none}
+  @media(max-width:350px){.shell-page{padding-left:16px;padding-right:16px}header{padding-left:16px;padding-right:16px}.shell-page h1{font-size:30px}}
 </style>
 </head>
 <body>
@@ -533,23 +608,43 @@
 <header>
   <span class="brand">
     <img src="/icon-64.png" width="20" height="20" alt="" aria-hidden="true">
-    <b id="host">…</b>
+    <b>Aye, Aye</b>
   </span>
   <span id="conn"><span class="dot" id="dot"></span><span id="connlbl">connecting</span></span>
   <span class="spacer"></span>
-  <nav class="seg">
-    <a class="on" href="/">remote</a>
-    <a id="boardlink" href="/board">board</a>
-    <a id="carlink" href="/?car=1">car</a>
-  </nav>
+  <span id="host">…</span>
 </header>
-<nav id="spaces" aria-label="workspace" role="tablist">
-  <button id="spaceAgents" class="sel" role="tab" aria-selected="true">Agents</button>
-  <button id="spaceButler" role="tab" aria-selected="false">Butler</button>
-  <button id="ramble" type="button">Ramble</button>
-</nav>
+<main id="butlerHome" class="shell-page">
+  <span class="eyebrow">Butler / your workspace</span>
+  <h1 tabindex="-1">Your work,<br>within reach.</h1>
+  <p id="homeSummary" class="intro">Checking your sessions…</p>
+  <button id="openButler" class="shell-action primary" type="button">Talk to Butler <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
+  <p id="homeAvailability" role="status">Loading current overview…</p>
+  <div class="section-heading"><h2>Needs me</h2><button id="homeRefresh" type="button">Refresh</button></div>
+  <div id="needsMe"><p>Checking for waiting conversations…</p></div>
+  <div class="section-heading"><h2>Pick up a thread</h2><a href="#work" data-section="work" data-sessions>All work →</a></div>
+  <div class="quiet-card"><p>Open a session, read the source, or give the next direction.</p><a class="shell-action" href="#work" data-section="work" data-sessions>Go to Work <span aria-hidden="true">→</span></a></div>
+</main>
+<main id="dropsPage" class="shell-page" hidden>
+  <span class="eyebrow">Capture / keep / share</span>
+  <h1 tabindex="-1">Drops</h1>
+  <p class="intro">Make room for an idea.</p>
+  <button id="ramble" class="shell-action primary" type="button">Capture a ramble <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg></button>
+  <p id="dropsRambleStatus">Record a thought and save it to the vault. You choose when to start.</p>
+  <div class="section-heading"><h2>Attach or share</h2><a href="#work" data-section="work" data-sessions>Choose conversation →</a></div>
+  <p id="dropTargetHint">Choose a conversation in Work first.</p>
+  <button id="dropsAttach" class="shell-action" type="button">Attach a file to its draft <span aria-hidden="true">+</span></button>
+  <button id="dropsShare" class="shell-action" type="button">Share its draft as text <span aria-hidden="true">↗</span></button>
+  <div class="section-heading"><h2>From this page</h2></div>
+  <p>Uploads and shares made here. This list resets when you reload; saved links and vault recordings remain at their destinations.</p>
+  <div id="dropsList"><p>No uploads or shares from this page yet.</p></div>
+</main>
+<section id="remoteArea" aria-label="Conversation remote" hidden>
+<div id="workHeading"><h1 tabindex="-1">Work</h1><a id="boardlink" href="/board">Open board ↗</a><a id="carlink" href="/?car=1">Car</a></div>
 <div id="butlerbar">
-  <span><b>Butler</b> · Qwen via Pi</span>
+  <span><b>Butler</b> · Conversation in the terminal</span>
+  <button id="butlerHomeBack" type="button">← Butler home</button>
+  <button id="retryButler" type="button" hidden>Retry Butler</button>
   <button id="clearButler" type="button">clear context</button>
 </div>
 
@@ -584,6 +679,7 @@
 <pre id="out">select a pane…</pre>
 <div id="tx"><div id="txnote"></div><div id="txrows"></div></div>
 <div id="txask"></div>
+</section>
 
 <div class="file-modal" id="fileModal" role="dialog" aria-modal="true"
      aria-labelledby="fileTitle" aria-hidden="true">
@@ -597,37 +693,92 @@
   </div>
 </div>
 
+<dialog id="rambleDialog" aria-labelledby="rambleTitle">
+  <div class="ramble-head"><h2 id="rambleTitle">Capture a ramble</h2><button id="rambleClose" type="button">Close</button></div>
+  <p>Record an idea or a longer train of thought. Stop &amp; save keeps your words in the vault for later.</p>
+  <output id="rambleTime" aria-label="recording duration">0:00</output>
+  <p id="rambleStatus" role="status" aria-live="polite">Ready when you are.</p>
+  <button id="rambleStart" type="button">Start recording</button>
+  <button id="rambleStop" type="button" hidden>Stop &amp; save</button>
+  <button id="rambleRetry" type="button" hidden>Retry saving</button>
+</dialog>
+
+<div id="msg" role="status" aria-live="polite"></div>
 <footer>
-  <div id="msg" role="status" aria-live="polite"></div>
-  <textarea id="draft" spellcheck="false" placeholder="message the pane…"></textarea>
+  <label id="draftLabel" for="draft">Message</label>
+  <textarea id="draft" rows="2" spellcheck="true" aria-describedby="draftHint draftError" placeholder="Write a message…"></textarea>
+  <div id="draftHint">Enter for a new line · Ctrl / ⌘ Enter to send</div>
+  <div id="draftError" role="alert" hidden></div>
+  <div id="dropStatus" role="status" aria-live="polite" hidden></div>
+  <input id="dropFile" type="file" hidden>
   <div class="row" id="actions">
-    <button id="discard">discard</button>
-    <button id="send">send</button>
-    <button id="sendEnter" class="go">send ⏎</button>
+    <details id="dropMenu">
+      <summary aria-label="Attachments and sharing" title="Attachments and sharing">+</summary>
+      <div class="drop-options">
+        <button id="attachDrop" type="button">Attach file…</button>
+        <button id="shareDrop" type="button">Share draft as text</button>
+      </div>
+    </details>
+    <button id="talk" type="button"><span id="talklbl">Dictate</span></button>
+    <button id="kNav" type="button" aria-controls="navpad" aria-expanded="false">Keys</button>
+    <button id="sendEnter" class="go" type="button">Send</button>
   </div>
-  <div class="keys" id="keysMain">
-    <button id="kEnter" aria-label="press enter in the pane">⏎</button>
-    <button id="kEsc" aria-label="press escape in the pane">esc</button>
-    <button id="kType" title="type a message" aria-label="type a message">⌨</button>
-    <button id="kNav" title="navigation keys" aria-label="show navigation keys" aria-expanded="false">+</button>
-    <button id="talk"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1"/><path d="M12 18v3"/></svg><span id="talklbl">talk</span></button>
-  </div>
-  <div id="navpad">
+  <div id="navpad" aria-label="Direct terminal keyboard">
+    <div id="keyTarget"></div>
     <div class="keys">
-      <button data-k="left" aria-label="press left arrow in the pane">←</button>
-      <button data-k="down" aria-label="press down arrow in the pane">↓</button>
-      <button data-k="up" aria-label="press up arrow in the pane">↑</button>
-      <button data-k="right" aria-label="press right arrow in the pane">→</button>
-      <button id="kNavClose" aria-label="hide navigation keys">−</button>
+      <button id="keysCompact" type="button" aria-pressed="true">Compact</button>
+      <button id="keysFull" type="button" aria-pressed="false">Full</button>
+      <button id="kNavClose" type="button" aria-label="hide terminal keys">Close</button>
     </div>
-    <div class="keys">
-      <button data-k="esc" aria-label="press escape in the pane">esc</button>
-      <button data-k="tab" aria-label="press tab in the pane">tab</button>
-      <button data-k="space" aria-label="press space in the pane">space</button>
-      <button data-k="enter" aria-label="press enter in the pane">⏎</button>
+    <div id="compactKeys">
+      <div class="keys">
+        <button id="send" type="button">Insert text only</button>
+        <button id="discard" type="button">Clear draft</button>
+      </div>
+      <div class="keys">
+        <button data-k="left" aria-label="press left arrow in the pane">←</button>
+        <button data-k="down" aria-label="press down arrow in the pane">↓</button>
+        <button data-k="up" aria-label="press up arrow in the pane">↑</button>
+        <button data-k="right" aria-label="press right arrow in the pane">→</button>
+      </div>
+      <div class="keys">
+        <button data-k="esc">esc</button><button data-k="tab">tab</button>
+        <button data-k="space">space</button><button data-k="enter">⏎</button>
+      </div>
     </div>
+    <div id="fullKeys" hidden>
+      <div class="keys">
+        <button id="keyShift" aria-pressed="false">Shift</button>
+        <button id="keyCtrl" aria-pressed="false">Ctrl</button>
+        <button id="keyAlt" aria-pressed="false">Alt</button>
+        <button id="keySymbols" aria-pressed="false">123 / #+=</button>
+      </div>
+      <div id="keyLetters"></div>
+      <div class="keys">
+        <button data-k="esc">Esc</button><button data-k="tab">Tab</button>
+        <button data-k="space">Space</button><button data-k="backspace">⌫</button>
+        <button data-k="enter">Enter</button>
+      </div>
+      <div class="keys">
+        <button data-k="left">←</button><button data-k="down">↓</button>
+        <button data-k="up">↑</button><button data-k="right">→</button>
+      </div>
+      <div class="keys">
+        <button data-k="home">Home</button><button data-k="end">End</button>
+        <button data-k="delete">Del</button><button data-k="insert">Ins</button>
+        <button data-k="pageup">PgUp</button><button data-k="pagedown">PgDn</button>
+      </div>
+    </div>
+    <div id="keyState" role="status" aria-live="polite"></div>
   </div>
 </footer>
+
+<div id="recordingDock" hidden role="status"><span id="recordingTarget"></span><button id="stopDictation" type="button">Stop dictation</button></div>
+<nav id="spaces" class="app-nav" aria-label="App sections">
+  <a id="spaceButler" href="#butler" data-section="butler" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 2.8 6.2L21 12l-6.2 2.8L12 21l-2.8-6.2L3 12l6.2-2.8Z"/></svg>Butler</a>
+  <a id="spaceAgents" href="#work" data-section="work"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="15" rx="3"/><path d="M8 6V3h8v3M3 12h18m-11 0v3h4v-3"/></svg>Work</a>
+  <a id="spaceDrops" href="#drops" data-section="drops"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-12Z"/></svg>Drops</a>
+</nav>
 
 <div id="car">
   <p id="carNotice">mount the phone, keep the app in front, and let the screen stay awake — car mode listens instead of showing text</p>
@@ -640,7 +791,7 @@
 
 <script>
 const $ = s => document.querySelector(s);
-let panes = [], sel = null, rec = null, chunks = [], busy = false, pollTimer = null,
+let panes = [], sel = null, rec = null, busy = false, pollTimer = null,
     overviewHost = '', overviewHosts = [];
 
 let msgT = null;
@@ -649,7 +800,7 @@ function msg(t, err){
   clearTimeout(msgT);
   // Feedback, not signage: a message describes the action that just
   // happened, so it retires on its own rather than narrating it forever.
-  if(t) msgT = setTimeout(()=>{ m.textContent=''; m.className=''; }, 6000);
+  if(t && !err) msgT = setTimeout(()=>{ m.textContent=''; m.className=''; }, 6000);
   // Car mode's CSS hides this element outright, so every upstream failure
   // that would otherwise only show up here -- mic blocked, no audio
   // captured, a dictate error, a timeout, a network failure -- has to be
@@ -664,6 +815,144 @@ function connUI(ok, label){
   $('#conn').className = ok ? 'ok' : 'off';
   $('#connlbl').textContent = label;
 }
+
+// Sections change what is visible; the remote retains its pane, drafts and captures.
+let appSection='butler', butlerConversation=false, dictationTarget=null;
+let overviewRequest=0, overviewApplied=0, homeContentKey='', dropsContentKey='';
+function renderShell(){
+  const remote = appSection==='work' || (appSection==='butler' && butlerConversation);
+  document.body.classList.toggle('remote-open',remote);
+  $('#butlerHome').hidden = appSection!=='butler' || butlerConversation;
+  $('#dropsPage').hidden = appSection!=='drops';
+  $('#remoteArea').hidden = !remote;
+  $('#workHeading').hidden = space==='butler';
+  // A hidden heading uses flex in its normal state.
+  $('#workHeading').style.display = space==='butler' ? 'none' : '';
+  document.querySelectorAll('#spaces [data-section]').forEach(a=>{
+    if(a.dataset.section===appSection) a.setAttribute('aria-current','page');
+    else a.removeAttribute('aria-current');
+  });
+  renderRecordingDock();
+}
+function showSection(next, push=true){
+  if(!['butler','work','drops'].includes(next)) return;
+  rememberDraft();
+  appSection=next; butlerConversation=false;
+  if(next==='work') setSpace('agents');
+  if(push && location.hash!=='#'+next) history.pushState(null,'','#'+next);
+  renderShell(); renderDropsPage();
+  if(next==='butler' || (next==='work' && mode==='ov')) loadOverview();
+  if(next!=='work'){releaseFit();stopStream();}
+  else if(mode==='term'){autoFit();loadOut();}
+  else if(mode==='tx'){startStream();pollPrompt();}
+  const heading = next==='butler' ? $('#butlerHome h1') : next==='drops' ? $('#dropsPage h1') : $('#workHeading h1');
+  if(push) heading.focus({preventScroll:true});
+}
+function openSource(pane, push=true){
+  appSection='work'; butlerConversation=false;
+  setSpace('agents');
+  sel=pane; syncTarget(); renderShell(); setMode('term'); loadOut();
+  if(push) history.pushState(null,'','#pane='+encodeURIComponent(pane));
+  loadSession().then(()=>{
+    if(sel===pane && space==='agents' && appSection==='work' && session) setMode('tx');
+  });
+  $('#workHeading h1').focus({preventScroll:true});
+}
+function followLocation(){
+  const hash=location.hash.slice(1), query=new URLSearchParams(location.search);
+  if(hash==='butler-chat'){openButlerConversation(false);return;}
+  const pane=hash.startsWith('pane=') ? new URLSearchParams(hash).get('pane') : (!hash || hash==='work') ? query.get('pane') : null;
+  if(pane){openSource(pane,false);return;}
+  showSection(['butler','work','drops'].includes(hash)?hash:'butler',false);
+}
+document.querySelectorAll('[data-section]').forEach(a=>a.onclick=event=>{
+  if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault(); showSection(a.dataset.section);
+  if(a.hasAttribute('data-sessions')) setMode('ov');
+});
+window.addEventListener('popstate',followLocation);
+$('#butlerHomeBack').onclick=()=>showSection('butler');
+function openButlerConversation(push=true){
+  appSection='butler'; butlerConversation=true;
+  if(push && location.hash!=='#butler-chat') history.pushState(null,'','#butler-chat');
+  if(space==='butler') { renderShell(); if(mode==='term'){autoFit();loadOut();} }
+  else {setSpace('butler');renderShell();}
+}
+$('#openButler').onclick=()=>openButlerConversation();
+$('#homeRefresh').onclick=()=>loadOverview();
+function renderHome(d, error=''){
+  const box=$('#needsMe');
+  const focusedPane=box.contains(document.activeElement) ? document.activeElement.dataset.pane : null;
+  $('#homeAvailability').className=error?'err':'';
+  if(error){
+    homeContentKey='';box.replaceChildren();
+    $('#homeSummary').textContent='The overview is unavailable.';
+    $('#homeAvailability').textContent=error+' Retrying automatically.';
+    box.textContent='Waiting conversations cannot be checked right now.';
+    return;
+  }
+  const agents=d.panes.filter(p=>p.session!==BUTLER_SESSION);
+  const waiting=agents.filter(p=>p.state==='waiting' || p.state==='blocked');
+  const hostErrors=(d.hosts||[]).filter(h=>h.error);
+  $('#homeSummary').textContent=agents.length+' conversation'+(agents.length===1?'':'s')+' in view. '+
+    (waiting.length ? waiting.length+' waiting for your attention.' : 'None reporting a request for input.');
+  $('#homeAvailability').textContent=hostErrors.length
+    ? 'Partial overview · '+hostErrors.map(h=>h.host+': '+h.error).join('; ')
+    : 'From the live session overview · checked '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  $('#homeAvailability').className=hostErrors.length?'err':'';
+  const key=JSON.stringify([agents,hostErrors]);
+  if(key===homeContentKey) return;
+  homeContentKey=key;box.replaceChildren();
+  if(!waiting.length){
+    box.className='quiet-card';
+    box.textContent=hostErrors.length?'Some hosts are unavailable. Other sessions may need attention.':'No sessions are reporting that they need you. Open Work to inspect any conversation.';
+  }else{
+    box.className='';
+    waiting.forEach(p=>{
+      const a=document.createElement('a');a.className='attention-row';a.dataset.pane=p.id;a.href='/?pane='+encodeURIComponent(p.id)+'#work';
+      const state=document.createElement('span');state.className='source-state';state.textContent=(STATE_LABEL[p.state]||p.state)+' · '+(p.kind||'shell')+' · '+ago(p.age);
+      const title=document.createElement('strong');title.textContent=paneLabel(p);
+      const detail=document.createElement('span');detail.textContent=p.prompt?.question || (p.last?'Source excerpt: '+p.last:'Open the source conversation for context.');
+      const source=document.createElement('span');source.className='source-link';source.textContent='Open conversation →';
+      a.append(state,title,detail,source);
+      a.onclick=event=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();openSource(p.id);}};
+      box.append(a);
+      if(p.id===focusedPane) a.focus({preventScroll:true});
+    });
+  }
+}
+function renderRecordingDock(){
+  $('#recordingDock').hidden=(!rec && !busy) || (document.body.classList.contains('remote-open') && !$('footer').hidden);
+  $('#recordingTarget').textContent=(rec?'Recording':busy?'Microphone / transcription in progress':'')+
+    (dictationTarget?' · '+(panes.find(p=>p.id===dictationTarget)?.session || dictationTarget):'');
+  $('#stopDictation').disabled=!rec || busy;
+  $('#stopDictation').textContent=rec?'Stop dictation':'Please wait…';
+}
+$('#stopDictation').onclick=()=>{if(rec&&!busy){stopRec();renderRecordingDock();}};
+function renderDropsPage(){
+  const pane=panes.find(p=>p.id===sel), drop=drops.get(sel);
+  $('#dropTargetHint').textContent=sel?'To: '+(pane?paneLabel(pane):sel)+' · uploading does not send a message.':'Choose a conversation in Work first.';
+  $('#dropsAttach').disabled=!sel || !!drop?.busy;
+  $('#dropsShare').disabled=!sel || !!drop?.busy || !draftFor(sel).text.trim();
+  const list=$('#dropsList'), key=JSON.stringify([...drops].map(([target,d])=>[target,d.name,d.busy,d.error,d.url,d.kind]));
+  if(key===dropsContentKey) return;
+  dropsContentKey=key;list.replaceChildren();
+  if(!drops.size){list.textContent='No uploads or shares from this page yet.';return;}
+  for(const [target,result] of drops){
+    const card=document.createElement('article'), title=document.createElement('h3'), status=document.createElement('p');
+    title.textContent=result.name;status.textContent=result.busy?'Uploading…':result.error?'Upload failed: '+result.error:result.kind==='attach'?'Uploaded · link added to its draft.':'Shared · original draft kept.';
+    card.append(title,status);
+    if(result.url){
+      const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=result.url;card.append(link);
+      const copy=document.createElement('button');copy.textContent='Copy link';copy.onclick=async()=>{try{await navigator.clipboard.writeText(result.url);copy.textContent='Copied';}catch{copy.textContent='Long-press the link to copy';}};card.append(copy);
+    }
+    if(result.error){const retry=document.createElement('button');retry.textContent='Retry upload';retry.onclick=()=>uploadDrop(target,result);card.append(retry);}
+    const context=document.createElement('a');context.href='/?pane='+encodeURIComponent(target)+'#work';context.textContent='Conversation: '+(panes.find(p=>p.id===target)?.session||target);context.onclick=event=>{event.preventDefault();openSource(target);};card.append(context);
+    list.append(card);
+  }
+}
+$('#dropsAttach').onclick=()=>$('#attachDrop').click();
+$('#dropsShare').onclick=()=>$('#shareDrop').click();
 
 // ---- notifications -------------------------------------------------------
 const notificationButton = $('#notifications');
@@ -770,9 +1059,9 @@ function linkify(s){
 // state through one pass and wrap each run in a styled span. The 16-colour
 // palette is the app's own, so the terminal sits in the theme instead of
 // fighting it.
-const PAL = ['#1e2030','#ed8796','#a6da95','#eed49f','#8aadf4','#f5bde6',
-             '#8bd5ca','#cad3f5','#5b6078','#ed8796','#a6da95','#eed49f',
-             '#8aadf4','#f5bde6','#8bd5ca','#ffffff'];
+const PAL = ['#1d1c19','#c4746e','#87a987','#c4b28a','#8ba4b0','#a292a3',
+             '#8ea4a2','#c5c9c5','#9e9b93','#c4746e','#87a987','#c4b28a',
+             '#8ba4b0','#a292a3','#8ea4a2','#dcd7ba'];
 function color256(n){
   if(n<16) return PAL[n];
   if(n<232){ n-=16; const v=[0,95,135,175,215,255];
@@ -809,8 +1098,8 @@ function sgrApply(st, params){
 }
 function sgrCSS(st){
   // Reverse swaps the roles; the fallbacks are the pane's default colours.
-  const fg = st.r ? (st.bg||'#181926') : st.fg;
-  const bg = st.r ? (st.fg||'#cad3f5') : st.bg;
+  const fg = st.r ? (st.bg||'#12120f') : st.fg;
+  const bg = st.r ? (st.fg||'#c5c9c5') : st.bg;
   let css='';
   if(fg) css+='color:'+fg+';';
   if(bg) css+='background:'+bg+';';
@@ -875,7 +1164,7 @@ async function loadPanes(){
     // a target tmux no longer has; fall through to the active pane instead.
     if(sel && !panes.some(p=>p.id===sel)){ sel = null; msg('selected pane closed'); }
     if(!sel && panes.length){
-      const candidates = space==='agents' ? panes.filter(p=>p.session!==BUTLER_SESSION) : panes;
+      const candidates = panes.filter(p=>space==='agents' ? p.session!==BUTLER_SESSION : p.session===BUTLER_SESSION);
       if(candidates.length) sel = (candidates.find(p=>p.active)||candidates[0]).id;
     }
     syncTarget();
@@ -892,15 +1181,126 @@ function paneLabel(p){
   return p.session + ':' + (p.name && p.name !== p.cmd ? p.name : p.window);
 }
 
-// Nothing in the footer works without a target pane; disarm the keys rather
-// than letting them fail after the tap.
+// Sending needs a target; stopping an active recording never does.
 function updateFooter(){
-  const has = !!sel;
-  $('#kEnter').disabled = $('#kEsc').disabled = $('#kType').disabled =
-    $('#kNav').disabled = !has;
-  document.querySelectorAll('#navpad [data-k]').forEach(b=> b.disabled = !has);
-  $('#talk').disabled = !has || !voiceOK;
+  renderKeyboard();
+  $('#talk').disabled = !rec && (busy || !sel || !voiceOK);
+  renderComposer();
+  renderRecordingDock();
 }
+
+// Drafts stay with their target for this page's lifetime, including pending requests.
+const drafts = new Map();
+const drops = new Map();
+let attachPane = null;
+let draftPane = null;
+function draftFor(pane){
+  if(!drafts.has(pane)) drafts.set(pane, {text:'',revision:0,sending:false,error:''});
+  return drafts.get(pane);
+}
+function rememberDraft(){
+  const d = draftFor(draftPane);
+  if(d.text !== $('#draft').value){ d.text = $('#draft').value; d.revision++; }
+  return d;
+}
+function resizeDraft(){
+  const field = $('#draft');
+  field.style.height = 'auto';
+  field.style.height = Math.min(field.scrollHeight, (window.visualViewport?.height || window.innerHeight) < 500 ? 80 : 140)+'px';
+}
+function renderComposer(){
+  if(draftPane !== sel){
+    if(draftPane !== null) rememberDraft();
+    draftPane = sel;
+    $('#draft').value = draftFor(sel).text;
+  }
+  const d = draftFor(sel), p = panes.find(p=>p.id===sel);
+  $('footer').hidden = (mode==='ov' || !sel) && !rec && !busy;
+  $('#draftLabel').textContent = 'Message '+(p ? paneLabel(p) : 'selected pane');
+  $('#draft').disabled = !sel;
+  $('#draftError').textContent = d.error;
+  $('#draftError').hidden = !d.error;
+  $('#sendEnter').disabled = $('#send').disabled = !sel || d.sending || !d.text.trim();
+  $('#sendEnter').textContent = d.sending ? 'Sending…' : 'Send';
+  resizeDraft();
+  renderDrop();
+  renderDropsPage();
+}
+$('#draft').addEventListener('input', ()=>{ rememberDraft(); renderComposer(); });
+$('#draft').addEventListener('keydown', event=>{
+  if(event.key==='Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing){
+    event.preventDefault(); doSend(true);
+  }
+});
+function appendToDraft(pane, text){
+  if(draftPane===pane) rememberDraft();
+  const d = draftFor(pane);
+  d.text += (d.text && !/\s$/.test(d.text) ? '\n' : '') + text;
+  d.revision++;
+  if(draftPane===pane){ $('#draft').value = d.text; renderComposer(); }
+}
+
+// Uploads belong to the pane selected when the picker/share action was opened.
+// The draft itself remains owned by the composer, including edits made in flight.
+function renderDrop(){
+  const pane = sel, drop = drops.get(pane), busy = !!drop?.busy;
+  $('#attachDrop').disabled = !sel || busy;
+  $('#shareDrop').disabled = !sel || busy || !draftFor(sel).text.trim();
+  const status = $('#dropStatus'); status.replaceChildren(); status.hidden = !drop;
+  if(!drop) return;
+  if(busy){ status.textContent = 'Uploading '+drop.name+'…'; return; }
+  if(drop.error){
+    status.textContent = drop.error;
+    const retry = document.createElement('button'); retry.textContent = 'Retry upload';
+    retry.onclick = ()=>uploadDrop(pane, drop); status.append(retry); return;
+  }
+  if(drop.url){
+    status.append(drop.kind==='attach' ? 'Link added to draft. ' : 'Text shared. Draft kept. ');
+    const link = document.createElement('a'); link.href = drop.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = drop.url; link.title='Open drop'; status.append(link);
+    const copy = document.createElement('button'); copy.textContent = 'Copy link';
+    copy.onclick = async()=>{ try{ await navigator.clipboard.writeText(drop.url); copy.textContent='Copied'; }catch{ copy.textContent='Long-press link to copy'; } }; status.append(copy);
+    const dismiss = document.createElement('button'); dismiss.textContent='Dismiss'; dismiss.onclick=()=>{ drops.delete(pane); if(sel===pane) renderDrop(); }; status.append(dismiss);
+  }
+}
+function dropFilename(name){
+  const extension = name.match(/\.[A-Za-z0-9]{1,12}$/)?.[0] || '';
+  const stem = (extension ? name.slice(0,-extension.length) : name).normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9_. -]/g,'_').replace(/^\.+/,'_');
+  return (/[A-Za-z0-9]/.test(stem) ? stem.slice(0,200-extension.length) : 'attachment') + extension;
+}
+async function uploadDrop(pane, drop){
+  if(drops.get(pane)?.busy) return;
+  if(!drop.bytes.size || drop.bytes.size > 10*1024*1024){
+    draftFor(pane).error = 'Choose a nonempty file up to 10 MiB';
+    drop.error=draftFor(pane).error;drops.set(pane,drop);renderDropsPage();
+    if(sel===pane) renderComposer(); return;
+  }
+  drops.set(pane, drop); drop.busy=true; drop.error=''; draftFor(pane).error='';
+  renderDropsPage();
+  if(sel===pane) renderComposer();
+  try{
+    const r = await fetch('/api/drop?name='+encodeURIComponent(dropFilename(drop.name)), {method:'POST',body:drop.bytes});
+    const result = await r.json();
+    if(!r.ok || result.error) throw new Error(result.error || 'Upload failed');
+    if(typeof result.url!=='string' || !/^https:\/\/paste\.gilbert\.haus\/[A-Za-z0-9_~./-]+$/.test(result.url)) throw new Error('Upload returned an invalid link');
+    drop.url=result.url;
+    if(drop.kind==='attach') appendToDraft(pane, result.url);
+    // Retain file bytes only while retry is possible.
+    drop.bytes=null;
+  }catch(error){ drop.error=error.message || 'Upload failed; try again'; }
+  finally{ drop.busy=false; if(sel===pane) renderComposer(); renderDropsPage(); }
+}
+$('#attachDrop').onclick=()=>{ attachPane=sel; $('#dropMenu').open=false; $('#dropFile').click(); };
+$('#dropFile').onchange=()=>{
+  const file=$('#dropFile').files[0], pane=attachPane; $('#dropFile').value='';
+  if(file && pane) uploadDrop(pane,{kind:'attach',name:file.name,bytes:file});
+};
+$('#shareDrop').onclick=()=>{
+  const pane=sel, text=rememberDraft().text; $('#dropMenu').open=false;
+  if(pane && text.trim()) uploadDrop(pane,{kind:'share',name:'ayeaye-draft.txt',bytes:new Blob([text],{type:'text/plain;charset=utf-8'})});
+};
+$('#dropMenu').addEventListener('keydown',event=>{ if(event.key==='Escape'){ $('#dropMenu').open=false; $('#dropMenu summary').focus(); } });
+document.addEventListener('pointerdown',event=>{ if(!$('#dropMenu').contains(event.target)) $('#dropMenu').open=false; });
 
 // There used to be a strip of pane chips above this, one per pane, scrolling
 // sideways. It said nothing the sessions list below it did not say better --
@@ -923,9 +1323,11 @@ async function loadSession(){
   session = null;
   $('#mTx').disabled = true;
   if(!sel) return;
+  const pane = sel;
   try{
-    const r = await fetch('/api/session?pane='+encodeURIComponent(sel));
+    const r = await fetch('/api/session?pane='+encodeURIComponent(pane));
     const d = await r.json();
+    if(sel !== pane) return;
     if(d && d.kind){
       session = d;
       $('#mTx').disabled = false;
@@ -1255,7 +1657,7 @@ function setVoice(v){
   voiceOK = v;
   $('#talk').title = v ? '' : 'voice not configured';
   updateFooter();
-  if(!rec && !busy) $('#talklbl').textContent = v ? 'talk' : 'voice off';
+  if(!rec && !busy) $('#talklbl').textContent = v ? 'Dictate' : 'Voice off';
 }
 
 // The answered-but-unconfirmed option, so the card can show what you picked
@@ -1341,14 +1743,23 @@ function sameHost(left, right){
 
 async function loadOverview(){
   let d;
+  const request=++overviewRequest;
   const at = Date.now();
   try{
-    const r = await fetch('/api/overview');
-    if(r.status === 401) return;       // loadPanes owns the auth error state
+    const r = await fetch('/api/overview', {signal:AbortSignal.timeout(15000)});
+    if(!r.ok) throw new Error(r.status===401?'Open your login link to reconnect.':'Server returned '+r.status+'.');
     d = await r.json();
+    if(!d || !Array.isArray(d.panes)) throw new Error('Server returned an invalid overview.');
   }
-  catch(e){ if(typeof carLinkDown === 'function') carLinkDown(); return; }
-  if(!d || !Array.isArray(d.panes)) return;
+  catch(e){
+    if(request<overviewApplied) return;
+    overviewApplied=request;
+    if(typeof carLinkDown === 'function') carLinkDown();
+    renderHome(null,e.message);ovError('Overview unavailable',e.message+' Retrying automatically.');return;
+  }
+  if(request<overviewApplied) return;
+  overviewApplied=request;
+  renderHome(d);
   if('voice' in d) setVoice(d.voice);
   // Car mode reads the same overview poll everyone else does; the hook is a
   // no-op outside car mode, and guarded so a harness that only loads part of
@@ -1426,8 +1837,7 @@ async function loadOverview(){
       // An uncovered kill button means the tap is about the reveal, not the
       // pane: put the card back rather than navigating under the thumb.
       if(swipeOpen){ closeSwipe(); return; }
-      sel = p.id; msg(''); syncTarget(); loadOut();
-      loadSession().then(()=> setMode(p.kind ? 'tx' : 'term'));
+      openSource(p.id);
     };
     el.onkeydown = ev=>{
       if(ev.target===el && (ev.key==='Enter' || ev.key===' ')){
@@ -1566,10 +1976,7 @@ async function answer(pane, opt){
   // "tell it what to do differently" leaves the agent waiting for text, so
   // select that pane and open the composer ready to say it.
   if(/differently|tell .* what|type something|chat about/i.test(opt.label)){
-    sel = pane.id; syncTarget(); loadOut();
-    await loadSession();
-    $('#draft').classList.add('show');
-    $('#actions').classList.add('show');
+    sel = pane.id; syncTarget(); setMode('term'); loadOut(); loadSession();
     $('#draft').focus();
     msg('tell it what to do — type or talk');
   }else{
@@ -1685,20 +2092,23 @@ function renderTxAsk(prompt){
 
 async function pollPrompt(){
   if(mode!=='tx' || !sel) return renderTxAsk(null);
+  const pane = sel;
   try{
-    const r = await fetch('/api/prompt?pane='+encodeURIComponent(sel));
+    const r = await fetch('/api/prompt?pane='+encodeURIComponent(pane));
     if(!r.ok) return;
     const d = await r.json();
-    if(mode==='tx') renderTxAsk(d && d.prompt);
+    if(mode==='tx' && sel===pane) renderTxAsk(d && d.prompt);
   }catch(e){ /* keep the last card; the next poll retries */ }
 }
 
 const BUTLER_SESSION = 'ayeaye-butler';
-let space = 'agents', agentMode = 'ov', mode = 'ov';
+let space = 'agents', agentMode = 'ov', mode = 'ov', agentPane = null, butlerRequest = 0;
 function setMode(m){
   if(m==='tx' && !session) return;
   if(space==='agents') agentMode = m;
   mode = m;
+  renderKeyboard();
+  renderComposer();
   msg('');
   $('#mOv').classList.toggle('sel', m==='ov');
   $('#mTerm').classList.toggle('sel', m==='term');
@@ -1713,34 +2123,52 @@ function setMode(m){
 }
 
 function setSpace(next){
+  if(next===space) return;
+  if(space==='agents'){ agentPane = sel; rememberDraft(); }
+  butlerRequest++;
   space = next;
   const butler = next==='butler';
-  $('#spaceAgents').classList.toggle('sel', !butler);
-  $('#spaceButler').classList.toggle('sel', butler);
-  $('#spaceAgents').setAttribute('aria-selected', String(!butler));
-  $('#spaceButler').setAttribute('aria-selected', String(butler));
   $('#modes').style.display = butler ? 'none' : '';
   $('#butlerbar').classList.toggle('show', butler);
-  if(!butler){ setMode(agentMode); return; }
+  if(!butler){
+    sel = panes.some(p=>p.id===agentPane) ? agentPane : null;
+    const pane = sel, restoreMode = agentMode;
+    session = null; syncTarget(); setMode(restoreMode==='tx' ? 'term' : restoreMode);
+    loadSession().then(()=>{ if(space==='agents' && sel===pane && restoreMode==='tx' && session) setMode('tx'); });
+    loadOut(); return;
+  }
+  sel = null; session = null; syncTarget(); setMode('term');
+  $('#out').textContent = 'Opening Butler…';
   openButler();
 }
 
 async function openButler(reset=false){
+  const request = ++butlerRequest;
+  $('#retryButler').hidden = true;
   $('#clearButler').disabled = true;
   msg(reset ? 'clearing Butler context…' : 'calling Butler…');
   try{
     const r = await fetch(reset ? '/api/butler/reset' : '/api/butler', {method:'POST'});
     const d = await r.json();
-    if(!r.ok || d.error) return msg(d.error || 'Butler failed to start', true);
+    if(request!==butlerRequest || space!=='butler') return;
+    if(!r.ok || d.error) throw new Error(d.error || 'Butler failed to start');
     await loadPanes();
+    if(request!==butlerRequest || space!=='butler') return;
     sel = d.pane;
     syncTarget();
     await loadSession();
+    if(request!==butlerRequest || space!=='butler') return;
     setMode('term');
     loadOut();
     msg(reset ? 'Butler context cleared' : '');
-  }catch(e){ msg('Butler failed: '+e.message, true); }
-  finally{ $('#clearButler').disabled = false; }
+  }catch(e){
+    if(request===butlerRequest && space==='butler'){
+      $('#out').textContent = 'Butler could not open: '+e.message;
+      $('#retryButler').hidden = false;
+      msg('Butler failed: '+e.message, true);
+    }
+  }
+  finally{ if(request===butlerRequest) $('#clearButler').disabled = false; }
 }
 
 // The poll refetches every 2s, and /api/pane speaks a diff protocol: this
@@ -1760,6 +2188,7 @@ let outHist = [], outScreen = '', outHH = '', outSH = '', outPane = null;
 let lastOutSig = null;
 async function loadOut(){
   if(!sel) return;
+  const pane = sel;
   try{
     if(sel !== outPane){
       outPane = sel; outHist = []; outScreen = ''; outHH = ''; outSH = '';
@@ -1767,7 +2196,7 @@ async function loadOut(){
     const r = await fetch('/api/pane?id='+encodeURIComponent(sel)+'&df=1'
       +(outHH ? '&hh='+outHH+'&sh='+outSH : ''));
     const d = await r.json();
-    if(sel !== outPane) return;   // switched panes while this was in flight
+    if(sel !== pane || outPane !== pane) return;   // switched panes while this was in flight
     const out = $('#out');
     if(d.hh){
       if(!d.same){
@@ -1858,7 +2287,7 @@ function fitBody(){
   return {cols, rows, font: +font.toFixed(2)};
 }
 async function autoFit(){
-  if(!sel || mode!=='term') return;
+  if(!sel || mode!=='term' || $('#remoteArea').hidden || carMode) return;
   if(fitted && fitted!==sel) releaseFit();
   const body = fitBody();
   try{
@@ -2688,42 +3117,45 @@ async function carDictated(text){
 
 // ---- recording ------------------------------------------------------------
 async function startRec(){
+  if(busy || rec) return;
+  if(rambling || rambleOpening) return msg('Finish the ramble before dictating.', true);
+  const pane = sel;
+  dictationTarget = pane;
+  busy = true;
+  $('#talklbl').textContent = 'Opening mic…';
+  updateFooter();
   let stream;
   try{
     stream = await navigator.mediaDevices.getUserMedia({audio:{
       channelCount:1, echoCancellation:true, noiseSuppression:true}});
+    const parts = [], mr = new MediaRecorder(stream);
+    const mime = mr.mimeType || 'audio/webm';
+    mr.ondataavailable = e => { if(e.data.size) parts.push(e.data); };
+    mr.onstop = async ()=>{
+      stream.getTracks().forEach(t=>t.stop());
+      rec = null;
+      try{ await sendClip(new Blob(parts, {type:mime}), pane); }
+      catch(e){ msg('failed: '+e.message, true); }
+      finally{ idle(); }
+    };
+    mr.start(); rec = mr; busy = false;
+    $('#talk').className = 'rec';
+    $('#talklbl').textContent = 'Stop dictation';
+    updateFooter();
+    msg('recording…');
   }catch(e){
-    return msg('microphone blocked — needs https and permission', true);
+    stream?.getTracks().forEach(t=>t.stop());
+    rec = null; idle();
+    msg('microphone unavailable — check HTTPS and permission', true);
   }
-  chunks = [];
-  // Keep a local handle: stop() is asynchronous, so onstop runs after
-  // stopRec() has returned. Reading the recorder off a global that has since
-  // been cleared throws inside the handler, and the clip is never sent.
-  const mr = new MediaRecorder(stream);
-  const mime = mr.mimeType || 'audio/webm';
-  rec = mr;
-  mr.ondataavailable = e => { if(e.data.size) chunks.push(e.data); };
-  mr.onstop = async () => {
-    stream.getTracks().forEach(t=>t.stop());
-    rec = null;
-    try{
-      await sendClip(new Blob(chunks, {type: mime}));
-    }catch(e){
-      msg('failed: ' + e.message, true);
-    }finally{
-      idle();                       // never leave the button stuck
-    }
-  };
-  mr.start();
-  $('#talk').className = 'rec';
-  $('#talklbl').textContent = 'stop';
-  msg('recording…');
 }
 
 function idle(){
   busy = false;
+  dictationTarget = null;
   $('#talk').className = '';
-  $('#talklbl').textContent = voiceOK ? 'talk' : 'voice off';
+  $('#talklbl').textContent = voiceOK ? 'Dictate' : 'Voice off';
+  updateFooter();
 }
 
 function stopRec(){
@@ -2731,9 +3163,10 @@ function stopRec(){
   $('#talk').className = 'busy';
   $('#talklbl').textContent = 'thinking…';
   busy = true;
+  renderRecordingDock();
 }
 
-async function sendClip(blob){
+async function sendClip(blob, pane=sel){
   if(!blob.size) return msg('no audio captured', true);
   const ext = (blob.type.includes('ogg')) ? 'ogg'
             : (blob.type.includes('mp4')) ? 'mp4' : 'webm';
@@ -2741,17 +3174,15 @@ async function sendClip(blob){
   const ctl = new AbortController();
   const bail = setTimeout(()=>ctl.abort(), 90000);
   try{
-    const r = await fetch(`/api/dictate?pane=${encodeURIComponent(sel||'')}&ext=${ext}`,
+    const r = await fetch(`/api/dictate?pane=${encodeURIComponent(pane||'')}&ext=${ext}`,
                           {method:'POST', body:blob, signal:ctl.signal});
     const d = await r.json();
-    if(d.error){ msg(d.error, true); }
+    if(!r.ok || d.error){ msg(d.error || 'dictation failed', true); }
     // Car mode has no review step: the driver cannot read a draft, so the
     // dictated text goes straight to the pane and the outcome is spoken.
     else if(carMode){ carDictated(d.final); }
     else{
-      $('#draft').value = d.final;
-      $('#draft').classList.add('show');
-      $('#actions').classList.add('show');
+      appendToDraft(pane, d.final);
       msg(d.raw !== d.final ? 'cleaned up · review and send' : 'review and send');
     }
   }catch(e){
@@ -2762,18 +3193,30 @@ async function sendClip(blob){
 }
 
 async function doSend(withEnter){
-  const text = $('#draft').value.trim();
-  if(!text || !sel) return;
-  await fetch('/api/send', {method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({pane:sel, text, enter:!!withEnter})});
-  clearDraft();
-  msg(withEnter ? 'sent and submitted' : 'sent — not submitted');
-  setTimeout(loadOut, 250);
+  const pane = sel, d = rememberDraft(), text = d.text, revision = d.revision;
+  if(!text.trim() || !pane || d.sending) return;
+  d.sending = true; d.error = ''; renderComposer();
+  try{
+    const r = await fetch('/api/send', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({pane, text, enter:!!withEnter}), signal:AbortSignal.timeout(30000)});
+    const result = await r.json();
+    if(!r.ok || result.error) throw new Error(result.error || 'server refused the message');
+    if(d.revision===revision){
+      d.text = ''; d.revision++;
+      if(sel===pane) $('#draft').value = '';
+    }
+    if(sel===pane){ msg(withEnter ? 'Message sent' : 'Text inserted · press Enter to submit'); setTimeout(loadOut, 250); }
+  }catch(e){
+    d.error = 'Could not confirm sending: '+e.message+'. Your draft is kept. Check the conversation before retrying.';
+  }finally{
+    d.sending = false;
+    if(sel===pane) renderComposer();
+  }
 }
 
 function clearDraft(){
-  $('#draft').value=''; $('#draft').classList.remove('show');
-  $('#actions').classList.remove('show');
+  const d = draftFor(sel); d.text = ''; d.revision++; d.error = '';
+  $('#draft').value=''; renderComposer();
 }
 
 $('#talk').onclick = () => {
@@ -2781,47 +3224,102 @@ $('#talk').onclick = () => {
   if(rec) stopRec(); else startRec();
 };
 
-// Enter and esc for the selected pane. Between these and the mic, most of
-// working with an agent is confirming, backing out, or saying what you want.
-async function sendKey(key){
-  if(!sel) return msg('no pane selected', true);
-  try{
-    const r = await fetch('/api/answer', {method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({pane: sel, key})});
-    const d = await r.json();
-    if(d.error) return msg(d.error, true);
-    msg('sent ' + (key === 'enter' ? '⏎' : key));
-    // The pane view is the one that shows the effect, so refresh whichever
-    // is on screen rather than waiting for the poll.
-    setTimeout(()=>{ if(mode==='term') loadOut(); else if(mode==='ov') loadOverview(); }, 350);
-  }catch(e){ msg('failed: '+e.message, true); }
+// Direct keys never read or write the composer. Each queued tap owns its target.
+let keyMode = 'compact', keySymbols = false, keyShift = false, keyCtrl = false, keyAlt = false;
+let keyContext = '', keyQueue = [], keySending = false;
+function resetKeyModifiers(){ keyShift = keyCtrl = keyAlt = false; }
+function keyStatus(text, error=false){
+  $('#keyState').textContent = text; $('#keyState').classList.toggle('err', error);
 }
-$('#kEnter').onclick = ()=> sendKey('enter');
-$('#kEsc').onclick   = ()=> sendKey('esc');
-// Menu work is bursty: open the pad, pick the option, come back to talk.
-// The pad swaps in for the whole talk row rather than stacking on top of it.
-function setNav(on){
-  $('#navpad').classList.toggle('show', on);
-  $('#keysMain').classList.toggle('hide', on);
-  $('#kNav').setAttribute('aria-expanded', String(on));
+function keyChord(key){
+  return (keyCtrl ? 'ctrl-' : '')+(keyAlt ? 'alt-' : '')+key;
 }
-$('#kNav').onclick      = ()=> setNav(true);
-$('#kNavClose').onclick = ()=> setNav(false);
-document.querySelectorAll('#navpad [data-k]').forEach(b=>{
-  b.onclick = ()=> sendKey(b.dataset.k);
-});
-// The same composer dictation lands in, opened empty -- sometimes you just
-// want to type. Tapping again with nothing written closes it.
-$('#kType').onclick  = ()=>{
-  const d = $('#draft');
-  if(d.classList.contains('show') && !d.value.trim()){
-    clearDraft(); msg(''); return;
+function renderKeyboard(){
+  const context = JSON.stringify([sel, mode, keyMode]);
+  if(context !== keyContext){ resetKeyModifiers(); keyContext = context; }
+  const p = panes.find(p=>p.id===sel);
+  $('#keyTarget').textContent = 'Direct to '+(p ? paneLabel(p)+' · '+sel : 'no pane selected');
+  $('#keysCompact').setAttribute('aria-pressed', String(keyMode==='compact'));
+  $('#keysFull').setAttribute('aria-pressed', String(keyMode==='full'));
+  $('#compactKeys').hidden = keyMode!=='compact'; $('#fullKeys').hidden = keyMode!=='full';
+  const full = keyMode==='full' && $('#navpad').classList.contains('show');
+  $('footer').classList.toggle('full-keys', full);
+  $('#kNav').textContent = full ? 'Message' : 'Keys';
+  for(const [id, on] of [['Shift',keyShift],['Ctrl',keyCtrl],['Alt',keyAlt],['Symbols',keySymbols]]){
+    $('#key'+id).setAttribute('aria-pressed', String(on)); $('#key'+id).disabled = !sel;
   }
-  d.classList.add('show');
-  $('#actions').classList.add('show');
-  d.focus();
-};
+  const rows = keySymbols ? ['1234567890', "-=[]\\;',./`"] : ['qwertyuiop','asdfghjkl','zxcvbnm'];
+  const base = "1234567890-=[]\\;',./`", shifted = '!@#$%^&*()_+{}|:"<>?~';
+  const letters = $('#keyLetters');
+  // Keep button nodes stable across polls and taps so keyboard focus survives.
+  if(letters.dataset.layer !== String(keySymbols)){
+    letters.dataset.layer = String(keySymbols); letters.replaceChildren();
+    for(const row of rows){
+      const el = document.createElement('div'); el.className = 'keys';
+      for(const char of row){
+        const b = document.createElement('button'); b.type = 'button'; b.dataset.char = char;
+        b.onclick = ()=> tapKey(b.dataset.k); el.append(b);
+      }
+      letters.append(el);
+    }
+  }
+  document.querySelectorAll('#keyLetters button').forEach(b=>{
+    const char = b.dataset.char;
+    b.dataset.k = keyShift ? (base.includes(char) ? shifted[base.indexOf(char)] : char.toUpperCase()) : char;
+    b.textContent = b.dataset.k;
+  });
+  document.querySelectorAll('#navpad [data-k]').forEach(b=>{
+    b.disabled = !sel || (keyCtrl && b.dataset.k.length===1 && !/^[a-z]$/i.test(b.dataset.k));
+    b.setAttribute('aria-label', 'Send '+keyChord(b.dataset.k)+' directly to pane');
+  });
+  if(!keySending && !$('#keyState').classList.contains('err')){
+    const modifiers = [keyShift && 'Shift',keyCtrl && 'Ctrl',keyAlt && 'Alt'].filter(Boolean);
+    keyStatus(modifiers.length ? modifiers.join(' + ')+' · next key only' : 'One tap, one key · Enter only when tapped');
+  }
+}
+function tapKey(key){
+  const chord = keyChord(key); resetKeyModifiers(); renderKeyboard(); sendKey(chord);
+}
+async function sendKey(key){
+  if(!sel) return keyStatus('No pane selected', true);
+  if(keyQueue.length >= 64) return keyStatus('Key queue full. Wait for it to finish.', true);
+  keyQueue.push({pane:sel, key});
+  if(keySending) return;
+  keySending = true;
+  try{
+    while(keyQueue.length){
+      const {pane, key} = keyQueue.shift();
+      keyStatus('Sending '+key+' to '+pane+'…');
+      try{
+        const r = await fetch('/api/answer', {method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({pane, key}), signal:AbortSignal.timeout(15000)});
+        const d = await r.json();
+        if(!r.ok || d.error || d.ok!==true) throw new Error(d.error || 'server did not confirm the key');
+        keyStatus('Sent '+key+' to '+pane);
+        if(sel===pane) setTimeout(()=>{ if(mode==='term') loadOut(); else if(mode==='ov') loadOverview(); }, 350);
+      }catch(e){
+        keyQueue = []; resetKeyModifiers();
+        keyStatus('Could not confirm '+key+' to '+pane+': '+e.message+'. Pending keys cancelled. Check the pane before continuing.', true);
+        renderKeyboard(); break;
+      }
+    }
+  }finally{ keySending = false; }
+}
+function setNav(on){
+  resetKeyModifiers();
+  $('#navpad').classList.toggle('show', on);
+  $('#kNav').setAttribute('aria-expanded', String(on));
+  renderKeyboard();
+}
+$('#kNav').onclick = ()=> setNav(!$('#navpad').classList.contains('show'));
+$('#kNavClose').onclick = ()=>{ setNav(false); $('#kNav').focus(); };
+$('#keysCompact').onclick = ()=>{ keyMode='compact'; renderKeyboard(); };
+$('#keysFull').onclick = ()=>{ keyMode='full'; $('#draft').blur(); renderKeyboard(); };
+$('#keyShift').onclick = ()=>{ keyShift=!keyShift; renderKeyboard(); };
+$('#keyCtrl').onclick = ()=>{ keyCtrl=!keyCtrl; renderKeyboard(); };
+$('#keyAlt').onclick = ()=>{ keyAlt=!keyAlt; renderKeyboard(); };
+$('#keySymbols').onclick = ()=>{ keySymbols=!keySymbols; resetKeyModifiers(); renderKeyboard(); };
+document.querySelectorAll('#navpad [data-k]').forEach(b=>{ b.onclick = ()=> tapKey(b.dataset.k); });
 $('#send').onclick      = () => doSend(false);
 $('#sendEnter').onclick = () => doSend(true);
 $('#discard').onclick   = () => { clearDraft(); msg(''); };
@@ -2829,51 +3327,83 @@ $('#discard').onclick   = () => { clearDraft(); msg(''); };
 $('#mOv').onclick   = ()=> setMode('ov');
 $('#mTerm').onclick = ()=> setMode('term');
 $('#mTx').onclick   = ()=> setMode('tx');
-$('#spaceAgents').onclick = ()=> setSpace('agents');
-$('#spaceButler').onclick = ()=> setSpace('butler');
-// Ramble: one long recording, kept word for word in the vault, drafted later.
-let rambling = null;
-$('#ramble').onclick = async ()=> {
-  const button = $('#ramble');
-  if(rambling){ rambling.stop(); return; }
-  let stream, lock;
-  try{ stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, noiseSuppression:true}}); }
-  catch(e){ return msg('microphone blocked — needs https and permission', true); }
-  // The screen going dark would stop the recorder on most phones.
-  try{ lock = await navigator.wakeLock?.request('screen'); }catch(e){}
-  const parts = [], mr = new MediaRecorder(stream), started = Date.now();
-  const tick = setInterval(()=> button.textContent = '● ' + Math.floor((Date.now()-started)/60000) + 'm', 5000);
-  mr.ondataavailable = e => { if(e.data.size) parts.push(e.data); };
-  mr.onstop = async ()=> {
-    clearInterval(tick);
-    stream.getTracks().forEach(t=>t.stop());
-    lock?.release();
-    rambling = null;
-    button.classList.remove('rec');
-    button.textContent = 'saving…';
-    button.disabled = true;
-    const blob = new Blob(parts, {type: mr.mimeType || 'audio/webm'});
-    const ext = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'mp4' : 'webm';
-    try{
-      const r = await fetch('/api/ramble?ext='+ext, {method:'POST', body:blob, signal:AbortSignal.timeout(600000)});
-      const d = await r.json();
-      msg(d.error || d.saved, !!d.error);
-    }catch(e){ msg('ramble failed: '+e.message, true); }
-    finally{ button.textContent = 'Ramble'; button.disabled = false; }
-  };
-  mr.start(60000);
-  rambling = mr;
-  button.classList.add('rec');
-  button.textContent = '● 0m';
-  msg('rambling… tap again to stop');
-};
+// Ramble keeps the captured blob until a confirmed save, including retries.
+let rambling = null, rambleBlob = null, rambleBusy = false, rambleOpening = false;
+function rambleStatus(text, error=false){
+  $('#rambleStatus').textContent = text;
+  $('#rambleStatus').className = error ? 'err' : '';
+  $('#dropsRambleStatus').textContent = text;
+  $('#dropsRambleStatus').className = error ? 'err' : '';
+}
+function renderRamble(){
+  $('#rambleStart').hidden = !!rambling || !!rambleBlob || rambleBusy;
+  $('#rambleStart').disabled = rambleOpening;
+  $('#rambleStop').hidden = !rambling;
+  $('#rambleRetry').hidden = !rambleBlob || rambleBusy;
+  $('#rambleClose').disabled = !!rambling || rambleBusy || rambleOpening;
+}
+async function saveRamble(){
+  if(!rambleBlob || rambleBusy) return;
+  rambleBusy = true; renderRamble(); rambleStatus('Saving your recording…');
+  const blob = rambleBlob;
+  const ext = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'mp4' : 'webm';
+  try{
+    const r = await fetch('/api/ramble?ext='+ext, {method:'POST', body:blob, signal:AbortSignal.timeout(600000)});
+    const d = await r.json();
+    if(!r.ok || d.error || !d.saved) throw new Error(d.error || 'server did not confirm the save');
+    rambleBlob = null; rambleStatus('Saved: '+d.saved);
+    $('#rambleStart').textContent = 'Record another';
+  }catch(e){
+    rambleStatus('Could not save: '+e.message+'. Your recording is kept here. Retry before leaving this page.', true);
+  }finally{ rambleBusy = false; renderRamble(); }
+}
+async function startRamble(){
+  if(rambling || rambleOpening || rambleBusy || rambleBlob) return;
+  if(rec || busy) return rambleStatus('Finish dictation before starting a ramble.', true);
+  rambleOpening = true; renderRamble(); rambleStatus('Allow microphone access to begin.');
+  let stream, lock, tick;
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, noiseSuppression:true}});
+    try{ lock = await navigator.wakeLock?.request('screen'); }catch(e){}
+    const parts = [], mr = new MediaRecorder(stream), started = Date.now();
+    tick = setInterval(()=>{
+      const seconds = Math.floor((Date.now()-started)/1000);
+      $('#rambleTime').textContent = Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+    }, 1000);
+    mr.ondataavailable = e => { if(e.data.size) parts.push(e.data); };
+    mr.onstop = async ()=>{
+      clearInterval(tick); stream.getTracks().forEach(t=>t.stop()); lock?.release();
+      rambling = null;
+      rambleBlob = new Blob(parts, {type:mr.mimeType || 'audio/webm'});
+      if(!rambleBlob.size){ rambleBlob=null; rambleStatus('No audio captured. Try recording again.', true); renderRamble(); return; }
+      await saveRamble();
+    };
+    mr.start(1000); rambling = mr;
+    $('#rambleTime').textContent = '0:00'; rambleStatus('Recording · stop when your thought is complete.');
+  }catch(e){
+    clearInterval(tick); stream?.getTracks().forEach(t=>t.stop()); lock?.release();
+    rambleStatus('Microphone unavailable — check HTTPS and microphone permission.', true);
+  }finally{ rambleOpening = false; renderRamble(); }
+}
+$('#ramble').onclick = ()=>{ renderRamble(); $('#rambleDialog').showModal(); };
+$('#rambleClose').onclick = ()=> $('#rambleDialog').close();
+$('#rambleDialog').addEventListener('cancel', event=>{
+  if(rambling || rambleBusy || rambleOpening) event.preventDefault();
+});
+$('#rambleStart').onclick = startRamble;
+$('#rambleStop').onclick = ()=>{ if(rambling?.state==='recording'){ $('#rambleStop').disabled=true; rambling.stop(); $('#rambleStop').disabled=false; } };
+$('#rambleRetry').onclick = saveRamble;
+window.addEventListener('beforeunload', event=>{
+  if(rambling || rambleBlob){ event.preventDefault(); event.returnValue=''; }
+});
+$('#retryButler').onclick = ()=> openButler();
 $('#clearButler').onclick = ()=> {
   if(confirm('Clear Butler context and start a fresh conversation?')) openButler(true);
 };
 // Poll the overview only while it is on screen; it costs a transcript tail
 // per agent pane, which is wasted work behind another view. Never mid-swipe:
 // a redraw would yank the card out from under the finger.
-setInterval(()=>{ if(mode==='ov' && !document.hidden && !swipeDrag) loadOverview(); }, 5000);
+setInterval(()=>{ if((appSection==='butler' && !butlerConversation || mode==='ov' || carMode) && !document.hidden && !swipeDrag) loadOverview(); }, 5000);
 // Between full redraws, the cheap liveness check keeps the list honest:
 // a session killed anywhere disappears within a couple of seconds.
 setInterval(()=>{ if(mode==='ov' && !document.hidden && !swipeDrag) reconcileOv(); }, 2000);
@@ -2887,18 +3417,31 @@ document.addEventListener('visibilitychange', ()=>{
   else if(mode==='tx'){ startStream(); pollPrompt(); }
 });
 
+function fitViewport(){
+  const viewport = window.visualViewport;
+  if(viewport && viewport.scale!==1) return;
+  document.body.style.setProperty('--app-height', (viewport ? viewport.height : window.innerHeight)+'px');
+  document.body.style.setProperty('--app-top', (viewport ? viewport.offsetTop : 0)+'px');
+  document.body.classList.toggle('compact', (viewport ? viewport.height : window.innerHeight)<500);
+  resizeDraft();
+}
+window.visualViewport?.addEventListener('resize', fitViewport);
+window.visualViewport?.addEventListener('scroll', fitViewport);
+window.addEventListener('resize', fitViewport);
+fitViewport();
+
 if(location.pathname==='/message'){
   loadFullMessage();
 }else{
   loadKeys();
   updateFooter();
   loadPanes().then(loadSession);
-  loadOverview();
-  setMode('ov');          // open on the sessions list, not a single pane
-  loadOut();
+  setMode('ov');          // Keep Work's sessions view ready behind Butler home.
+  renderShell();
+  followLocation();
   setInterval(loadPanes, 10000);
   // Only poll the pane while it is the visible view.
-  pollTimer = setInterval(()=>{ if(!busy && !rec && mode==='term') loadOut(); }, 2000);
+  pollTimer = setInterval(()=>{ if(!busy && !rec && mode==='term' && !$('#remoteArea').hidden) loadOut(); }, 2000);
   setInterval(()=>{ if(mode!=='tx') loadSession(); }, 15000);
 }
 document.addEventListener('visibilitychange', ()=>{
@@ -2909,8 +3452,8 @@ document.addEventListener('visibilitychange', ()=>{
   // user with whatever was true before the phone went to sleep.
   if(!document.hidden){
     loadPanes();
-    if(mode==='ov') loadOverview();
-    if(mode==='term'){ autoFit(); loadOut(); }
+    if(appSection==='butler' || mode==='ov' || carMode) loadOverview();
+    if(mode==='term' && !$('#remoteArea').hidden){ autoFit(); loadOut(); }
   }
 });
 </script>

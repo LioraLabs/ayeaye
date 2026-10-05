@@ -1,0 +1,203 @@
+// Run: AYEAYE_PLAYWRIGHT=/path/to/playwright/index.mjs node crates/ayeaye/tests/app-shell.mjs
+// Real shipped DOM and HTTP requests; only network and microphone boundaries are replaced.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+const {chromium} = await import(process.env.AYEAYE_PLAYWRIGHT || 'playwright');
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const source = fs.readFileSync(process.env.AYEAYE_APP_HTML || root+'/share/app.html', 'utf8');
+const browser = await chromium.launch({executablePath:process.env.AYEAYE_CHROMIUM || '/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+const page = await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true,reducedMotion:'reduce'});
+page.setDefaultTimeout(4000);
+const errors=[], requests=[];
+page.on('pageerror',e=>errors.push(e.message));
+await page.addInitScript(()=>{
+  Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[{stop(){}}]})},configurable:true});
+  window.MediaRecorder=class{
+    constructor(){this.state='inactive';this.mimeType='audio/webm';}
+    start(){this.state='recording';}
+    stop(){this.state='inactive';queueMicrotask(()=>{this.ondataavailable({data:new Blob(['recorded audio'])});this.onstop();});}
+  };
+});
+const panes=[
+  {id:'desk/one',session:'ayeaye',window:'0',name:'shell',cmd:'codex',kind:'codex',state:'waiting',age:12,last:'Choose the next step.',active:true},
+  {id:'desk/two',session:'cook',window:'0',name:'tests',cmd:'claude',kind:'claude',state:'working',age:20,last:'Running checks.'},
+  {id:'desk/butler',session:'ayeaye-butler',window:'0',name:'butler',cmd:'pi',kind:'pi',state:'idle',age:10}
+];
+let offline=false, partial=false, transcript=false, uploadFailure=true, rambleFailure=true, holdSend=false, heldSend;
+await page.route('**/*',async route=>{
+  const req=route.request(), url=new URL(req.url());
+  if(url.origin!=='http://ayeaye.test')return route.abort();
+  requests.push({path:url.pathname,query:url.search,body:req.postData(),method:req.method()});
+  if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:source});
+  if(url.pathname==='/board')return route.fulfill({contentType:'text/html',body:fs.readFileSync(root+'/share/board.html','utf8')});
+  if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: ready\ndata: {}\n\n'});
+  if(url.pathname==='/api/send' && holdSend){heldSend=route;return;}
+  let body={};
+  if(url.pathname==='/api/overview'){
+    if(offline)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'offline'})});
+    body={host:'desk',hosts:[{host:'desk'},...(partial?[{host:'laptop',error:'connection refused'}]:[])],panes,voice:true};
+  }else if(url.pathname==='/api/panes')body={host:'desk',panes};
+  else if(url.pathname==='/api/session')body=transcript?{kind:'claude'}:{};
+  else if(url.pathname==='/api/pane')body={text:'Actual terminal output'};
+  else if(url.pathname==='/api/butler')body={pane:'desk/butler'};
+  else if(url.pathname==='/api/drop')body=uploadFailure?{error:'upload unavailable'}:{url:'https://paste.gilbert.haus/'+(url.searchParams.get('name')==='ayeaye-draft.txt'?'draft.txt':'photo.png')};
+  else if(url.pathname==='/api/ramble')body=rambleFailure?{error:'disk full'}:{saved:'ideas/ramble.md'};
+  else if(url.pathname==='/api/dictate')body={raw:'spoken addition',final:'spoken addition'};
+  else if(url.pathname==='/api/cliban/keys')body={keys:[]};
+  else if(/^\/icon-\d+\.png$/.test(url.pathname))return route.fulfill({contentType:'image/png',body:fs.readFileSync(root+'/share'+url.pathname)});
+  else if(!url.pathname.startsWith('/api/'))return route.fulfill({status:404,body:''});
+  return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
+});
+try{
+  await page.goto('http://ayeaye.test/');
+  assert.equal(await page.getByRole('navigation',{name:'App sections'}).isVisible(),true,'thumb navigation is present');
+  await page.getByRole('heading',{name:'Your work, within reach.'}).waitFor();
+  await page.getByRole('heading',{name:'Needs me'}).waitFor();
+  assert.equal(requests.some(r=>r.path==='/api/butler'),false,'home must not start a model session');
+  await page.locator('#homeSummary').filter({hasText:'2 conversations in view. 1 waiting for your attention.'}).waitFor();
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(24, 22, 22)');
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),'#181616');
+  assert.equal(JSON.parse(fs.readFileSync(root+'/share/manifest.webmanifest','utf8')).theme_color,'#181616');
+  const shots=process.env.AYEAYE_SCREENSHOTS;
+  if(shots){fs.mkdirSync(shots,{recursive:true});await page.screenshot({path:shots+'/butler-home.png'});}
+  await page.locator('#needsMe a').click();
+  await page.getByLabel('Message ayeaye:shell').waitFor();
+  assert.equal(await page.locator('#spaceAgents').getAttribute('aria-current'),'page');
+  await page.locator('#draft').fill('first line\n\nsecond line');
+  await page.getByRole('button',{name:'Keys',exact:true}).click();
+  await page.getByRole('button',{name:'Full',exact:true}).click();
+  await page.locator('#keyLetters button').filter({hasText:/^q$/}).click();
+  assert.ok(requests.some(r=>r.path==='/api/answer' && JSON.parse(r.body).pane==='desk/one' && JSON.parse(r.body).key==='q'));
+  await page.getByRole('button',{name:'Compact',exact:true}).click();
+  await page.getByRole('button',{name:'hide terminal keys'}).click();
+  assert.equal(await page.locator('#draft').inputValue(),'first line\n\nsecond line');
+  await page.locator('#spaceDrops').click();
+  assert.match(await page.locator('#dropTargetHint').textContent(),/ayeaye:shell/);
+  await page.locator('#dropsAttach').click();
+  await page.locator('#dropFile').setInputFiles({name:'photo.png',mimeType:'image/png',buffer:Buffer.from('photo')});
+  await page.locator('#dropsList').getByText('Upload failed: upload unavailable').waitFor();
+  assert.equal(await page.locator('#dropsList a[href^="https://paste"]').count(),0,'failure must not invent a result link');
+  uploadFailure=false;
+  await page.locator('#dropsList').getByRole('button',{name:'Retry upload'}).click();
+  await page.locator('#dropsList a[href="https://paste.gilbert.haus/photo.png"]').waitFor();
+  assert.equal(requests.filter(r=>r.path==='/api/send').length,0,'upload must not send the draft');
+  await page.getByRole('button',{name:'Share its draft as text'}).click();
+  await page.locator('#dropsList a[href="https://paste.gilbert.haus/draft.txt"]').waitFor();
+  assert.ok(requests.some(r=>r.path==='/api/drop' && r.body==='first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png'),'sharing sends the exact preserved draft');
+  assert.equal(requests.filter(r=>r.path==='/api/send').length,0,'sharing must not send the draft');
+  await page.locator('#spaceAgents').click();
+  assert.equal(await page.locator('#draft').inputValue(),'first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png');
+  await page.locator('#talk').click();
+  await page.locator('#talklbl').filter({hasText:'Stop dictation'}).waitFor();
+  await page.locator('#mOv').click();
+  await page.getByRole('button',{name:'open cook:tests',exact:true}).click();
+  await page.getByLabel('Message cook:tests').waitFor();
+  await page.locator('#draft').fill('other target stays untouched');
+  await page.locator('#spaceButler').click();
+  assert.equal(await page.getByRole('button',{name:'Stop dictation',exact:true}).isVisible(),true);
+  await page.locator('#spaceDrops').click();
+  await page.getByRole('button',{name:'Stop dictation',exact:true}).click();
+  await page.locator('#recordingDock').waitFor({state:'hidden'});
+  assert.ok(requests.some(r=>r.path==='/api/dictate' && new URLSearchParams(r.query).get('pane')==='desk/one'));
+  await page.locator('#spaceAgents').click();
+  await page.locator('#draft').filter({visible:true}).waitFor();
+  assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
+  await page.locator('#mOv').click();
+  await page.getByRole('button',{name:'open ayeaye:shell',exact:true}).click();
+  assert.match(await page.locator('#draft').inputValue(),/spoken addition$/);
+  holdSend=true;
+  await page.locator('#sendEnter').click();
+  await page.getByRole('button',{name:'Sending…',exact:true}).waitFor();
+  await page.locator('#spaceDrops').click();
+  await page.getByRole('link',{name:'Choose conversation →',exact:true}).click();
+  await page.getByRole('button',{name:'open cook:tests',exact:true}).click();
+  await page.getByLabel('Message cook:tests').waitFor();
+  assert.ok(heldSend,'send is in flight at the HTTP boundary');
+  holdSend=false;
+  await heldSend.fulfill({contentType:'application/json',body:'{"ok":true}'});
+  assert.equal(JSON.parse(requests.find(r=>r.path==='/api/send').body).pane,'desk/one','section navigation cannot retarget a captured send');
+  assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
+  await page.locator('#spaceDrops').click();
+  await page.getByRole('button',{name:'Capture a ramble'}).click();
+  await page.getByRole('button',{name:'Start recording',exact:true}).click();
+  await page.getByRole('button',{name:'Stop & save',exact:true}).click();
+  await page.getByRole('button',{name:'Retry saving'}).waitFor();
+  rambleFailure=false;
+  await page.getByRole('button',{name:'Retry saving'}).click();
+  await page.locator('#rambleStatus').filter({hasText:'Saved: ideas/ramble.md'}).waitFor();
+  await page.locator('#rambleClose').click();
+  assert.match(await page.locator('#dropsRambleStatus').textContent(),/Saved: ideas\/ramble.md/);
+  if(shots)await page.screenshot({path:shots+'/drops.png'});
+  await page.locator('#spaceButler').click();
+  await page.getByRole('button',{name:'Talk to Butler',exact:true}).click();
+  await page.getByLabel('Message ayeaye-butler:butler').waitFor();
+  assert.equal(requests.filter(r=>r.path==='/api/butler').length,1);
+  await page.locator('#draft').fill('Butler draft');
+  await page.goBack();
+  await page.getByRole('heading',{name:'Your work, within reach.'}).waitFor();
+  await page.getByRole('button',{name:'Talk to Butler',exact:true}).click();
+  assert.equal(await page.locator('#draft').inputValue(),'Butler draft');
+  assert.equal(requests.filter(r=>r.path==='/api/butler').length,1,'returning to the conversation keeps the same Butler session');
+  await page.locator('#spaceAgents').click();
+  assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
+  await page.locator('#spaceButler').click();
+  offline=true;
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.locator('#homeSummary').filter({hasText:'The overview is unavailable.'}).waitFor();
+  assert.equal(await page.locator('#needsMe a').count(),0,'offline must not retain actionable stale facts');
+  if(shots)await page.screenshot({path:shots+'/overview-unavailable.png'});
+  offline=false;
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.locator('#needsMe a').waitFor();
+  partial=true;
+  await page.getByRole('button',{name:'Refresh',exact:true}).click();
+  await page.locator('#homeAvailability').filter({hasText:'Partial overview · laptop: connection refused'}).waitFor();
+  assert.match(await page.locator('#homeSummary').textContent(),/2 conversations in view/);
+  partial=false;
+  for(const viewport of [{width:320,height:568},{width:375,height:812},{width:812,height:375}]){
+    await page.setViewportSize(viewport);
+    for(const id of ['#spaceButler','#spaceAgents','#spaceDrops']){
+      await page.locator(id).click();
+      const nav=await page.locator('#spaces').boundingBox();
+      assert.ok(nav.y>=0 && nav.y+nav.height<=viewport.height+1,'navigation fits above the viewport edge');
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'no horizontal document overflow');
+      if(id==='#spaceAgents'){
+        await page.getByRole('button',{name:'Keys',exact:true}).click();
+        await page.getByRole('button',{name:'Full',exact:true}).click();
+        await page.locator('#keyLetters button').filter({hasText:/^q$/}).scrollIntoViewIfNeeded();
+        if(shots)await page.screenshot({path:shots+`/keyboard-${viewport.width}.png`});
+        await page.locator('#fullKeys [data-k="pagedown"]').click();
+        await page.getByRole('button',{name:'Compact',exact:true}).click();
+        await page.locator('#compactKeys [data-k="enter"]').click();
+        await page.getByRole('button',{name:'hide terminal keys'}).click();
+      }
+    }
+    if(shots)await page.screenshot({path:shots+`/drops-${viewport.width}.png`});
+  }
+  await page.goto('http://ayeaye.test/?pane=desk%2Ftwo');
+  await page.getByLabel('Message cook:tests').waitFor();
+  assert.equal(await page.locator('#spaceAgents').getAttribute('aria-current'),'page','pane notification link enters Work');
+  await page.locator('#spaceDrops').click();
+  await page.goBack();
+  await page.getByLabel('Message cook:tests').waitFor();
+  transcript=true;
+  await page.goto('http://ayeaye.test/?pane=desk%2Ftwo');
+  await page.locator('#tx').getByText('Transcript from this exact conversation.').waitFor();
+  assert.ok(requests.some(r=>r.path==='/api/stream' && new URLSearchParams(r.query).get('pane')==='desk/two'));
+  await page.locator('#mTerm').click();
+  await page.locator('#out').getByText('Actual terminal output').waitFor();
+  await page.getByRole('link',{name:'Open board ↗'}).click();
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),'#181616');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--panel').trim()),'#282727');
+  if(shots)await page.screenshot({path:shots+'/board.png'});
+  await page.getByRole('link',{name:'Work',exact:true}).click();
+  await page.locator('#mOv').waitFor();
+  assert.equal(await page.locator('#spaceAgents').getAttribute('aria-current'),'page');
+  await page.goto('http://ayeaye.test/?car=1');
+  await page.locator('#carLeave').scrollIntoViewIfNeeded();
+  await page.locator('#carLeave').click();
+  assert.equal(await page.locator('#spaces').isVisible(),true);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: Butler-first shell browser journeys completed.');
+}finally{await browser.close();}

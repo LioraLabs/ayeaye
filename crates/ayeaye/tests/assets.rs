@@ -244,3 +244,429 @@ fn notification_failures_keep_browser_and_daemon_state_synchronized() {
     notification_case("register-fails");
     notification_case("unregister-fails");
 }
+
+// Exercise the shipped composer, including failures where losing a draft is costly.
+#[test]
+fn composer_keeps_exact_text_until_a_successful_send() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let source = page
+        .split_once("async function doSend(withEnter){")
+        .unwrap()
+        .1
+        .split_once("$('#talk').onclick")
+        .unwrap()
+        .0;
+    let script = format!(
+        r#"
+const assert = require('node:assert/strict');
+const elements = new Map();
+const $ = id => {{ if(!elements.has(id)) elements.set(id, {{value:'',style:{{}},classList:{{add(){{}},remove(){{}}}},addEventListener(){{}}}}); return elements.get(id); }};
+let sel='one', mode='term';
+const drafts = new Map();
+function draftFor(pane){{ if(!drafts.has(pane)) drafts.set(pane, {{text:'',revision:0,sending:false,error:''}}); return drafts.get(pane); }}
+function rememberDraft(){{ const d=draftFor(sel); if(d.text!==$('#draft').value){{d.text=$('#draft').value;d.revision++;}} return d; }}
+function renderComposer(){{ $('#draft').value=draftFor(sel).text; }}
+function resizeDraft(){{}}
+function msg(){{}}
+function loadOut(){{}}
+function setTimeout(){{}}
+let response={{ok:false,json:async()=>({{error:'offline'}})}}, request;
+const fetch=async(path,options)=>{{request=JSON.parse(options.body);return typeof response==='function'?response():response;}};
+async function doSend(withEnter){{{source}
+(async()=>{{
+ const text='  first line\n\nsecond line  \n'; $('#draft').value=text;
+ await doSend(true);
+ assert.equal(request.text,text,'send must preserve paragraphs and edge whitespace');
+ assert.equal($('#draft').value,text,'HTTP failure must retain the draft');
+ response={{ok:true,json:async()=>({{}})}};
+ await doSend(true); assert.equal($('#draft').value,'','success clears captured draft');
+ $('#draft').value='original'; let finish;
+ response=()=>new Promise(resolve=>finish=resolve);
+ const pending=doSend(true); $('#draft').value='edited while sending'; rememberDraft();
+ finish({{ok:true,json:async()=>({{}})}}); await pending;
+ assert.equal($('#draft').value,'edited while sending','async completion must preserve newer edits');
+ $('#draft').value='pane one'; const switching=doSend(true);
+ sel='two'; $('#draft').value='pane two'; rememberDraft();
+ finish({{ok:true,json:async()=>({{}})}}); await switching;
+ assert.equal($('#draft').value,'pane two','completion must not clear another pane');
+ response=()=>{{throw new Error('network down')}};
+ await doSend(true); assert.equal($('#draft').value,'pane two','network failure keeps draft');
+}})().catch(e=>{{console.error(e);process.exitCode=1;}});
+"#
+    );
+    let result = Command::new("node").args(["-e", &script]).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+fn run_ui_behavior(source: &str, checks: &str) {
+    const COMPLETED: &str = "UI behavior checks completed";
+    let harness = r#"
+const assert = require('node:assert/strict');
+const elements = new Map();
+function $(id){
+ if(!elements.has(id)) elements.set(id, {value:'',textContent:'',style:{},scrollHeight:60,
+  handlers:{},hidden:false,disabled:false,classList:{toggle(){},add(){},remove(){}},
+  addEventListener(name,handler){this.handlers[name]=handler},replaceChildren(){},append(){},setAttribute(){},focus(){},showModal(){},close(){}});
+ return elements.get(id);
+}
+const document={addEventListener(){},querySelectorAll(){return []},createElement(tag){return {textContent:'',append(){}}}};
+const window={innerHeight:812,addEventListener(){}};
+Object.assign(globalThis,{rec:null,busy:false});
+let sel='one', mode='term', panes=[{id:'one',session:'agent'},{id:'two',session:'other'},{id:'butler',session:'ayeaye-butler'}];
+function paneLabel(p){return p.session;}
+function renderKeyboard(){}
+function renderRecordingDock(){}
+function renderDropsPage(){}
+function msg(){}
+function loadOut(){}
+"#;
+    let script = format!(
+        "{harness}\n{source}\n(async()=>{{{checks}}})().then(()=>console.log({COMPLETED:?})).catch(e=>{{console.error(e);process.exitCode=1;}});"
+    );
+    let result = Command::new("node").args(["-e", &script]).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&result.stdout)
+            .lines()
+            .any(|line| line == COMPLETED),
+        "UI behavior checks did not complete before Node exited"
+    );
+}
+
+#[test]
+fn composer_shortcuts_and_dictation_follow_the_captured_pane() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let source = page
+        .split_once("// Drafts stay with their target")
+        .unwrap()
+        .1
+        .split_once("// There used to be")
+        .unwrap()
+        .0;
+    // The first line completes the source comment used as the extraction boundary.
+    run_ui_behavior(
+        &format!("// Drafts stay with their target{source}"),
+        r#"
+let sends=0, prevented=0;
+globalThis.doSend=()=>sends++;
+renderComposer(); $('#draft').value='keep\nparagraphs'; $('#draft').handlers.input();
+const key=$('#draft').handlers.keydown;
+key({key:'Enter',preventDefault(){prevented++}});
+assert.equal(sends,0); assert.equal(prevented,0,'plain Enter belongs to the textarea');
+key({key:'Enter',ctrlKey:true,isComposing:true,preventDefault(){prevented++}});
+assert.equal(sends,0,'IME confirmation must not send');
+key({key:'Enter',ctrlKey:true,preventDefault(){prevented++}});
+key({key:'Enter',metaKey:true,preventDefault(){prevented++}});
+assert.equal(sends,2); assert.equal(prevented,2);
+sel='two'; renderComposer(); $('#draft').value='other draft'; $('#draft').handlers.input();
+appendToDraft('one','spoken addition');
+assert.equal($('#draft').value,'other draft','dictation must not steal current composer');
+sel='one'; renderComposer(); assert.equal($('#draft').value,'keep\nparagraphs\nspoken addition');
+$('#draft').value+=' typing during transcription'; $('#draft').handlers.input();
+appendToDraft('one','more speech');
+assert.ok($('#draft').value.endsWith('typing during transcription\nmore speech'));
+"#,
+    );
+}
+
+#[test]
+fn butler_requests_cannot_retarget_a_later_agents_selection() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let source = page
+        .split_once("function setSpace(next){")
+        .unwrap()
+        .1
+        .split_once("// The poll refetches")
+        .unwrap()
+        .0;
+    let source = format!(
+        r#"
+let space='agents', agentPane=null, agentMode='tx', butlerRequest=0, session={{kind:'codex'}};
+function rememberDraft(){{}} function syncTarget(){{}}
+function setMode(m){{mode=m;if(space==='agents')agentMode=m;}}
+async function loadPanes(){{}}
+async function loadSession(){{session={{kind:'codex'}};}}
+let resolveRequest;
+const fetch=()=>new Promise(resolve=>resolveRequest=resolve);
+function setSpace(next){{{source}"#
+    );
+    run_ui_behavior(
+        &source,
+        r#"
+setSpace('butler'); const stale=resolveRequest;
+setSpace('agents'); await new Promise(resolve=>setImmediate(resolve));
+assert.equal(sel,'one'); assert.equal(mode,'tx','return restores agent view');
+stale({ok:true,json:async()=>({pane:'butler'})});
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(sel,'one','late Butler response must not select Butler in Agents');
+setSpace('butler'); resolveRequest({ok:true,json:async()=>({pane:'butler'})});
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(sel,'butler');
+setSpace('agents'); assert.equal(sel,'one','return restores the previous agent target');
+"#,
+    );
+}
+
+#[test]
+fn ramble_retry_keeps_the_recorded_audio_until_save_confirmation() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let source = page
+        .split_once("// Ramble keeps the captured blob")
+        .unwrap()
+        .1
+        .split_once("$('#retryButler').onclick")
+        .unwrap()
+        .0;
+    run_ui_behavior(
+        &format!("// Ramble keeps the captured blob{source}"),
+        r#"
+globalThis.rec=null; globalThis.busy=false; let stopped=0,attempts=[],fail=true;
+const track={stop(){stopped++}};
+Object.defineProperty(globalThis,'navigator',{value:{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[track]})}},configurable:true});
+globalThis.MediaRecorder=class{
+ constructor(){this.mimeType='audio/webm';this.state='inactive'}
+ start(){this.state='recording'}
+ async stop(){this.state='inactive';this.ondataavailable({data:new Blob(['actual audio'])});await this.onstop()}
+};
+globalThis.fetch=async(path,options)=>{attempts.push(options.body);return {ok:!fail,json:async()=>fail?{error:'disk full'}:{saved:'ramble.md'}}};
+await startRamble(); assert.ok(rambling); assert.equal($('#rambleClose').disabled,true);
+let cancelled=false; $('#rambleDialog').handlers.cancel({preventDefault(){cancelled=true}}); assert.ok(cancelled);
+await rambling.stop(); assert.equal(stopped,1); assert.ok(rambleBlob,'failed save keeps audio');
+assert.equal($('#rambleRetry').hidden,false);
+assert.ok($('#rambleStatus').textContent.includes('disk full'));
+fail=false; await saveRamble();
+assert.equal(attempts.length,2); assert.equal(attempts[0],attempts[1],'retry sends the original blob');
+assert.equal(rambleBlob,null); assert.equal($('#rambleRetry').hidden,true);
+assert.ok($('#rambleStatus').textContent.includes('ramble.md'));
+"#,
+    );
+}
+
+#[test]
+fn microphone_start_is_exclusive_and_releases_stream_on_recorder_failure() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let source = page
+        .split_once("async function startRec(){")
+        .unwrap()
+        .1
+        .split_once("async function sendClip(")
+        .unwrap()
+        .0;
+    run_ui_behavior(
+        &format!("async function startRec(){{{source}"),
+        r#"
+Object.assign(globalThis,{busy:false,rec:null,rambling:null,rambleOpening:false,voiceOK:true});
+globalThis.updateFooter=()=>{};
+let permission,requests=0,stopped=0;
+Object.defineProperty(globalThis,'navigator',{value:{mediaDevices:{getUserMedia:()=>{requests++;return new Promise(resolve=>permission=resolve)}}},configurable:true});
+globalThis.MediaRecorder=class{constructor(){throw new Error('unsupported recording')}};
+const first=startRec(); assert.equal(busy,true,'permission wait reserves the microphone');
+await startRec(); assert.equal(requests,1,'double tap cannot open a second recorder');
+permission({getTracks:()=>[{stop(){stopped++}}]});await first;
+assert.equal(stopped,1);assert.equal(busy,false);assert.equal(rec,null);
+rambleOpening=true;await startRec();assert.equal(requests,1,'pending ramble blocks dictation');
+"#,
+    );
+}
+
+#[test]
+fn drop_uploads_keep_the_captured_draft_and_allow_retry() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let source = page
+        .split_once("// Drafts stay with their target")
+        .unwrap()
+        .1
+        .split_once("// There used to be")
+        .unwrap()
+        .0;
+    run_ui_behavior(
+        &format!("// Drafts stay with their target{source}"),
+        r#"
+renderComposer(); $('#draft').value='original'; rememberDraft();
+let finish, calls=0, sent;
+globalThis.fetch=async(path,options)=>{calls++;sent={path,body:await options.body.text()};return new Promise(resolve=>finish=resolve)};
+assert.equal(dropFilename('résumé (final).pdf'),'resume _final_.pdf');
+assert.ok(dropFilename('long'.repeat(80)+'.png').endsWith('.png'));
+assert.equal(dropFilename('long'.repeat(80)+'.png').length,200);
+const file={kind:'attach',name:'photo.png',bytes:new Blob(['photo'])};
+const pending=uploadDrop('one',file); await new Promise(resolve=>setImmediate(resolve));
+await uploadDrop('one',file); assert.equal(calls,1,'double tap cannot duplicate upload');
+$('#draft').value='edited during upload'; rememberDraft();
+sel='two'; renderComposer(); $('#draft').value='other pane'; rememberDraft();
+finish({ok:true,json:async()=>({url:'https://paste.gilbert.haus/photo.png'})}); await pending;
+assert.equal($('#draft').value,'other pane');
+sel='one'; renderComposer(); assert.equal($('#draft').value,'edited during upload\nhttps://paste.gilbert.haus/photo.png');
+$('#draft').value='share this\n\nparagraph'; rememberDraft();
+const sharing=$('#shareDrop').onclick(); await new Promise(resolve=>setImmediate(resolve));
+assert.equal(sent.body,'share this\n\nparagraph');
+$('#draft').value+=' and continue'; rememberDraft();
+finish({ok:true,json:async()=>({url:'https://paste.gilbert.haus/draft.txt'})}); await new Promise(resolve=>setImmediate(resolve));
+assert.equal($('#draft').value,'share this\n\nparagraph and continue');
+globalThis.fetch=async()=>({ok:false,json:async()=>({error:'offline'})});
+const retry={kind:'attach',name:'retry.txt',bytes:new Blob(['retry'])}; await uploadDrop('one',retry);
+assert.equal(drops.get('one').error,'offline'); assert.equal(await retry.bytes.text(),'retry');
+globalThis.fetch=async()=>({ok:true,json:async()=>({url:'https://paste.gilbert.haus/retry.txt'})}); await uploadDrop('one',retry);
+assert.ok($('#draft').value.endsWith('\nhttps://paste.gilbert.haus/retry.txt')); assert.equal(retry.bytes,null);
+"#,
+    );
+}
+
+#[test]
+fn dictation_controls_survive_view_target_and_voice_changes() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let composer = page
+        .split_once("function updateFooter(){")
+        .unwrap()
+        .1
+        .split_once("// There used to be")
+        .unwrap()
+        .0;
+    let recording = page
+        .split_once("async function startRec(){")
+        .unwrap()
+        .1
+        .split_once("async function sendClip(")
+        .unwrap()
+        .0;
+    run_ui_behavior(
+        &format!("function updateFooter(){{{composer}\nasync function startRec(){{{recording}"),
+        r#"
+Object.assign(globalThis,{rambling:null,rambleOpening:false,voiceOK:true});
+let permission, stopped=0, captured;
+Object.defineProperty(globalThis,'navigator',{value:{mediaDevices:{getUserMedia:()=>new Promise(resolve=>permission=resolve)}},configurable:true});
+globalThis.MediaRecorder=class{
+ constructor(){this.mimeType='audio/webm';this.state='inactive'}
+ start(){this.state='recording'}
+ stop(){this.state='inactive';this.ondataavailable({data:new Blob(['speech'])});return this.onstop()}
+};
+globalThis.sendClip=async(blob,pane)=>{captured=pane};
+updateFooter();
+const opening=startRec();
+mode='ov'; sel=null; panes=[]; voiceOK=false; updateFooter();
+assert.equal($('footer').hidden,false,'opening mic remains visible after Sessions/target deletion');
+assert.equal($('#draft').disabled,true,'no target must disable draft editing');
+permission({getTracks:()=>[{stop(){stopped++}}]});await opening;
+assert.equal($('footer').hidden,false,'recording controls remain visible without a pane');
+assert.equal($('#talk').disabled,false,'voice-off and deleted pane cannot disable Stop');
+assert.equal($('#talklbl').textContent,'Stop dictation');
+sel='two'; updateFooter();
+assert.equal($('#draft').disabled,false,'choosing a target restores draft editing');
+assert.equal($('#talk').disabled,false,'changing targets must leave Stop enabled');
+stopRec(); await new Promise(resolve=>setImmediate(resolve));
+assert.equal(stopped,1); assert.equal(captured,'one','capture keeps its original target');
+assert.equal($('footer').hidden,true,'idle Sessions hides the composer again');
+assert.equal($('#talk').disabled,true,'idle voice-off still disables new recordings');
+"#,
+    );
+}
+
+#[test]
+fn a_text_answer_opens_and_focuses_the_target_conversation() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let answer = page
+        .split_once("async function answer(pane, opt){")
+        .unwrap()
+        .1
+        .split_once("// ---- new agent")
+        .unwrap()
+        .0;
+    let modes = page
+        .split_once("function setMode(m){")
+        .unwrap()
+        .1
+        .split_once("function setSpace(next){")
+        .unwrap()
+        .0;
+    run_ui_behavior(
+        &format!("async function answer(pane, opt){{{answer}\nfunction setMode(m){{{modes}"),
+        r#"
+let lastPick, session=null, space='agents', agentMode='ov', focused=false;
+function syncTarget(){} function loadSession(){return new Promise(()=>{})}
+function renderComposer(){$('footer').hidden=mode==='ov'}
+function startStream(){} function stopStream(){} function pollPrompt(){}
+function renderTxAsk(){} function loadOverview(){} function autoFit(){} function releaseFit(){}
+$('#draft').focus=()=>{assert.equal($('footer').hidden,false);focused=true};
+globalThis.press=async()=>true;
+// Use globals because the shipped functions live outside this async check.
+Object.assign(globalThis,{session,space,agentMode,syncTarget,loadSession,renderComposer,startStream,stopStream,pollPrompt,renderTxAsk,loadOverview,autoFit,releaseFit});
+mode='ov'; sel='one'; $('footer').hidden=true;
+await answer({id:'two'},{key:'3',label:'Tell it what to do differently'});
+assert.equal(sel,'two');assert.equal(mode,'term');assert.equal(focused,true,'focus must not wait on session fetch');
+"#,
+    );
+}
+
+#[test]
+fn direct_keyboard_serializes_captured_targets_and_cancels_uncertain_input() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let source = page
+        .split_once("// Direct keys never read or write")
+        .unwrap()
+        .1
+        .split_once("$('#send').onclick")
+        .unwrap()
+        .0;
+    run_ui_behavior(
+        &format!("// Direct keys never read or write{source}"),
+        r#"
+$('#keyLetters').dataset={};
+const classes = new Set();
+$('#navpad').classList.contains=name=>classes.has(name);
+$('#navpad').classList.toggle=(name,on)=>on?classes.add(name):classes.delete(name);
+const statusClasses = new Set();
+$('#keyState').classList.contains=name=>statusClasses.has(name);
+$('#keyState').classList.toggle=(name,on)=>on?statusClasses.add(name):statusClasses.delete(name);
+$('#draft').blur=()=>{};
+document.createElement=()=>({dataset:{},children:[],append(child){this.children.push(child)},setAttribute(){}});
+$('#keyLetters').children=[];
+$('#keyLetters').append=function(child){this.children.push(child)};
+$('#keyLetters').replaceChildren=function(){this.children=[]};
+const buttons=()=>$('#keyLetters').children.flatMap(row=>row.children);
+document.querySelectorAll=selector=>selector==='#keyLetters button'||selector==='#navpad [data-k]'?buttons():[];
+const sent=[]; let resolve;
+globalThis.fetch=(url,options)=>{assert.equal(url,'/api/answer');sent.push(JSON.parse(options.body));return new Promise(r=>resolve=r)};
+const settle=()=>new Promise(r=>setImmediate(r));
+const ok=()=>({ok:true,json:async()=>({ok:true})});
+$('#draft').value='keep my draft\nwith paragraphs';
+renderKeyboard(); $('#keysFull').onclick(); $('#keyShift').onclick();
+assert.equal(keyShift,true); buttons().find(b=>b.dataset.k==='A').onclick();
+assert.equal(keyShift,false); assert.deepEqual(sent,[{pane:'one',key:'A'}]);
+const focusedButton=buttons()[0];renderKeyboard();assert.equal(buttons()[0],focusedButton,'polls preserve key focus');
+$('#keyCtrl').onclick(); $('#keyAlt').onclick(); tapKey('c');
+sendKey('0'); sel='two'; renderKeyboard(); sendKey('-');
+assert.equal(sent.length,1,'only one request in flight');
+for(let i=0;i<4;i++){resolve(ok());await settle();}
+assert.deepEqual(sent,[{pane:'one',key:'A'},{pane:'one',key:'ctrl-alt-c'},{pane:'one',key:'0'},{pane:'two',key:'-'}]);
+assert.equal($('#draft').value,'keep my draft\nwith paragraphs');
+$('#keyCtrl').onclick(); sel='one';renderKeyboard();assert.equal(keyCtrl,false);
+$('#keyAlt').onclick(); $('#keysCompact').onclick();assert.equal(keyAlt,false);
+$('#keyShift').onclick(); mode='tx';renderKeyboard();assert.equal(keyShift,false);
+const failed=sendKey('a');sendKey('b');sendKey('enter');
+resolve({ok:false,json:async()=>({error:'offline'})});await failed;
+assert.equal(sent.length,5);assert.equal(keyQueue.length,0);
+assert.match($('#keyState').textContent,/Pending keys cancelled/);
+assert.equal($('#draft').value,'keep my draft\nwith paragraphs');
+// No silent replay when a later deliberate tap restarts the queue.
+const resumed=sendKey('x');resolve(ok());await resumed;
+assert.equal(sent.length,6);assert.equal(sent.at(-1).key,'x');
+const uncertain=sendKey('z');sendKey('enter');resolve({ok:true,json:async()=>({})});await uncertain;
+assert.equal(keyQueue.length,0);assert.match($('#keyState').textContent,/did not confirm/);
+// Every US printable character is reachable through the actual button labels.
+keyMode='full';renderKeyboard();const chars=new Set([' ']);
+for(const symbols of [false,true])for(const shift of [false,true]){
+ keySymbols=symbols;keyShift=shift;renderKeyboard();buttons().forEach(b=>chars.add(b.dataset.k));
+}
+assert.equal(chars.size,95);for(let code=32;code<=126;code++)assert.ok(chars.has(String.fromCharCode(code)));
+keyCtrl=true;renderKeyboard();assert.ok(buttons().every(b=>b.disabled),'Ctrl symbols are explicitly unavailable');
+
+"#,
+    );
+}

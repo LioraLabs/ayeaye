@@ -21,6 +21,7 @@ pub mod cliban;
 pub mod command;
 pub mod config;
 pub mod dictate;
+pub mod drops;
 pub mod files;
 pub mod fit;
 pub mod health;

@@ -12,7 +12,7 @@
 //! hands the text over, which is what lets this be held to screens really
 //! captured from real sessions rather than to screens somebody typed out.
 //!
-//! It also holds what may be sent *back*: [`press`] and [`typed`]. Reading the
+//! It also holds what may be sent *back*: [`press`], [`typed`], and [`paste`]. Reading the
 //! question and answering it are one subject, and the allow-list belongs beside
 //! the thing it is an allow-list for.
 
@@ -326,59 +326,57 @@ pub fn object_with_risk(prompt: &Prompt, published_risk: &str) -> String {
     out
 }
 
-/// One keypress the remote is allowed to make.
-///
-/// There is no way to build one but through [`press`], which is the point: this
-/// endpoint is reachable over the network and must not become a general
-/// `send-keys` hole. What crosses the boundary is a value from a table, never a
-/// string somebody sent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// One validated keypress. Printable ASCII is literal; terminal key names and
+/// modifier combinations are built only from the bounded grammar in [`press`].
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Press {
-    /// The argument `send-keys` is given.
-    key: &'static str,
-    /// Whether it goes with `-l`, meaning "this is text, not a key name".
+    key: String,
     literal: bool,
 }
 
 impl Press {
-    /// What `send-keys` is given.
-    pub fn key(&self) -> &'static str {
-        self.key
+    pub fn key(&self) -> &str {
+        &self.key
     }
 
-    /// Whether `send-keys` is told to read it literally.
     pub fn literal(&self) -> bool {
         self.literal
     }
 }
 
-/// The key this name means, or `None` if it means nothing.
-///
-/// **A digit is a press on its own and is never paired with Enter.** Claude's
-/// multi-select uses digits to toggle checkboxes and Enter to submit, so pairing
-/// them toggled and submitted in a single tap. Codex's approve prompt needs the
-/// same two steps. Confirming is always explicit — which is also what you want
-/// from a remote that can approve `git restore`.
-///
-/// Stricter than the daemon this replaces, deliberately. That one asked
-/// `key.isdigit() and 1 <= int(key) <= 9`, which says yes to `"05"` — and then
-/// sends `"05"`, two keystrokes, one of them the `0` the range was written to
-/// exclude — and yes to the digits of other alphabets, which `int()` accepts and
-/// no terminal produces. A table of the nine keys says neither.
+/// One printable ASCII character, a named editing key, or a bounded chord.
+/// Nothing adds Enter. Ctrl supports letters and named keys; Alt additionally
+/// supports every printable character. Raw tmux names and control bytes never
+/// cross this boundary. Combined modifiers use `ctrl-alt-<key>`.
 pub fn press(key: &str) -> Option<Press> {
-    if let Some((_, sent)) = NAV_KEYS.iter().find(|(name, _)| *name == key) {
+    let (prefix, base, ctrl) = if let Some(base) = key.strip_prefix("ctrl-alt-") {
+        ("C-M-", base, true)
+    } else if let Some(base) = key.strip_prefix("ctrl-") {
+        ("C-", base, true)
+    } else if let Some(base) = key.strip_prefix("alt-") {
+        ("M-", base, false)
+    } else {
+        ("", key, false)
+    };
+    if let Some((_, sent)) = NAV_KEYS.iter().find(|(name, _)| *name == base) {
         return Some(Press {
-            key: sent,
+            key: format!("{prefix}{sent}"),
             literal: false,
         });
     }
-    DIGITS
-        .iter()
-        .find(|digit| **digit == key)
-        .map(|digit| Press {
-            key: digit,
-            literal: true,
-        })
+    let byte = *base.as_bytes().first()?;
+    if base.len() != 1 || !(b' '..=b'~').contains(&byte) || (ctrl && !byte.is_ascii_alphabetic()) {
+        return None;
+    }
+    let base = if ctrl {
+        base.to_ascii_lowercase()
+    } else {
+        base.to_string()
+    };
+    Some(Press {
+        key: format!("{prefix}{base}"),
+        literal: prefix.is_empty(),
+    })
 }
 
 /// The text a pane may be sent, or `None` if it is not text at all.
@@ -423,11 +421,37 @@ impl<'a> Typed<'a> {
     }
 }
 
+/// Validate composer text for delivery through a bracketed paste.
+///
+/// Paragraphs and tabs are allowed here, never in [`Typed`]. Windows line
+/// endings become LF; a bare CR and every other control character are refused,
+/// including escape bytes that could end the bracketed paste early.
+pub fn paste(text: &str) -> Option<Paste> {
+    let text = text.replace("\r\n", "\n");
+    if text.is_empty()
+        || text
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t')
+    {
+        return None;
+    }
+    Some(Paste(text))
+}
+
+/// Validated composer text. The terminal must support bracketed paste before
+/// newlines or tabs can be delivered; this value must never go to raw typing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paste(String);
+
+impl Paste {
+    pub fn text(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The named keys the remote may press, and what tmux calls each.
 ///
-/// An allow-list, transcribed from `bin/ayeaye`'s `NAV_KEYS`. Between these and
-/// the numbers, most of working with an agent is confirming, backing out, or
-/// moving the cursor.
+/// The complete allow-list of named terminal editing keys.
 pub const NAV_KEYS: &[(&str, &str)] = &[
     ("enter", "Enter"),
     ("esc", "Escape"),
@@ -437,11 +461,14 @@ pub const NAV_KEYS: &[(&str, &str)] = &[
     ("right", "Right"),
     ("tab", "Tab"),
     ("space", "Space"),
+    ("backspace", "BSpace"),
+    ("delete", "DC"),
+    ("home", "Home"),
+    ("end", "End"),
+    ("pageup", "PPage"),
+    ("pagedown", "NPage"),
+    ("insert", "IC"),
 ];
-
-/// The option numbers a prompt can be answered with, spelled out so that what
-/// reaches `send-keys` is a `&'static str` from this file.
-const DIGITS: &[&str] = &["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
 /// The box-drawing characters a preview column is recognised by.
 const BOX: &[char] = &[
@@ -655,58 +682,63 @@ mod tests {
         assert_eq!(read(""), None);
     }
 
-    // AYEAYE-48 — the allow-list, key by key, transcribed from `bin/ayeaye`'s
-    // NAV_KEYS. This endpoint is reachable over the network, and anything that
-    // is not on the list is a general send-keys hole.
     #[test]
-    fn only_the_named_keys_and_the_nine_numbers_can_be_pressed() {
+    fn direct_keys_are_literal_ascii_or_bounded_names_and_chords() {
+        for byte in b' '..=b'~' {
+            let text = char::from(byte).to_string();
+            let key = press(&text).expect("printable ASCII");
+            assert_eq!(key.key(), text);
+            assert!(key.literal());
+            assert_eq!(
+                press(&format!("alt-{text}")).unwrap().key(),
+                format!("M-{text}")
+            );
+        }
+        for (name, sent) in NAV_KEYS {
+            let key = press(name).unwrap();
+            assert_eq!(key.key(), *sent);
+            assert!(!key.literal());
+            assert_eq!(
+                press(&format!("ctrl-{name}")).unwrap().key(),
+                format!("C-{sent}")
+            );
+            assert_eq!(
+                press(&format!("alt-{name}")).unwrap().key(),
+                format!("M-{sent}")
+            );
+        }
         for (name, sent) in [
-            ("enter", "Enter"),
-            ("esc", "Escape"),
-            ("up", "Up"),
-            ("down", "Down"),
-            ("left", "Left"),
-            ("right", "Right"),
-            ("tab", "Tab"),
-            ("space", "Space"),
+            ("ctrl-c", "C-c"),
+            ("ctrl-A", "C-a"),
+            ("ctrl-alt-z", "C-M-z"),
         ] {
-            let pressed = press(name).unwrap_or_else(|| panic!("{name} is a key"));
-            assert_eq!(pressed.key(), sent);
-            assert!(!pressed.literal(), "{name} is a key name, not text");
+            assert_eq!(press(name).unwrap().key(), sent);
         }
-        assert_eq!(NAV_KEYS.len(), 8, "a key arrived or left without a reason");
-
-        for number in ["1", "5", "9"] {
-            let pressed = press(number).unwrap_or_else(|| panic!("{number} is an option"));
-            assert_eq!(pressed.key(), number);
-            assert!(pressed.literal(), "a number is typed, not named");
-        }
-    }
-
-    // AYEAYE-48 — everything else. `Enter` and `C-c` are what a caller reaches
-    // for first when probing this for a send-keys hole; `0`, `10` and `05` are
-    // what the daemon's `key.isdigit() and 1 <= int(key) <= 9` lets through or
-    // nearly does — `"05"` passes that test and then sends two keystrokes, one
-    // of them the `0` the range was written to exclude.
-    #[test]
-    fn nothing_else_is_a_key_at_all() {
         for hostile in [
             "",
-            "0",
             "10",
             "05",
             "1 ",
             " 1",
             "Enter",
-            "ENTER",
             "C-c",
-            "C-d",
             "kill-server",
-            ";",
             "Escape",
-            "\u{661}",
-            "\u{665}",
+            "é",
+            "\n",
+            "\r",
+            "\t",
+            "\x1b[A",
+            "\x7f",
+            "--",
             "1;2",
+            "alt-",
+            "ctrl-1",
+            "ctrl-;",
+            "alt-Enter",
+            "ctrl-C-c",
+            "alt-ctrl-a",
+            "ctrl-alt-1",
         ] {
             assert_eq!(press(hostile), None, "{hostile:?} must not be a key");
         }

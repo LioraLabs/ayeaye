@@ -278,6 +278,7 @@ fn settings_with(port: u16, cliban: &str) -> Settings {
         store: None,
         push: None,
         ramble: Default::default(),
+        paste_token_file: None,
         summaries: Arc::new(Mutex::new(ayeaye::overview::SummaryCache::new())),
         // The default a fresh sweep fires on with nothing configured — the
         // same default `ayeaye::notify::Config::resolve` falls back to, so
@@ -2735,10 +2736,8 @@ async fn typing_sends_the_text_and_only_submits_when_asked() {
     );
 }
 
-// AYEAYE-48 — text that would submit itself is refused before it reaches the
-// pane. `send-keys -l` writes the bytes straight to the terminal, so a newline
-// in the text is a submit nobody asked for and nobody saw — and an escape byte
-// is the start of a sequence the agent's TUI acts on rather than shows.
+// AYEAYE-48, AYEAYE-122 — controls are forbidden, and newlines and tabs need
+// bracketed paste support. Plain cat has none: nothing may reach this pane.
 #[tokio::test]
 async fn text_that_would_submit_itself_never_reaches_the_pane() {
     let Some((tmux, server, pane)) = server_on_its_own_tmux("control", "cat").await else {
@@ -2770,6 +2769,192 @@ async fn text_that_would_submit_itself_never_reaches_the_pane() {
     );
 }
 
+// AYEAYE-122 — a raw reader makes terminal input visible as hex, without the
+// tty translating LF to CR, echoing text, or interpreting escape sequences.
+fn raw_paste_reader(enabled: bool) -> String {
+    let mode = if enabled { "h" } else { "l" };
+    format!(
+        "python3 -u -c 'import os, tty\ntty.setraw(0)\nos.write(1, b\"\\x1b[?2004{mode}READY\")\nwhile True:\n print(os.read(0, 4096).hex(), end=\"\", flush=True)'"
+    )
+}
+
+fn received_hex(screen: &str) -> String {
+    screen.replace("READY", "").split_whitespace().collect()
+}
+
+#[tokio::test]
+async fn send_pastes_paragraphs_and_tabs_verbatim_and_enters_only_when_asked() {
+    let Some((tmux, server, pane)) =
+        server_on_its_own_tmux("send-paste", &raw_paste_reader(true)).await
+    else {
+        eprintln!("skipped: no tmux on this machine");
+        return;
+    };
+    assert!(
+        settles(&tmux, &pane, |s| s.contains("READY"))
+            .await
+            .contains("READY")
+    );
+
+    // LF stays LF, blank paragraphs survive, tabs are text, CRLF becomes LF.
+    let mut expected = String::new();
+    for (text, enter, bytes) in [
+        (
+            "first\n\n\tsecond",
+            false,
+            b"\x1b[200~first\n\n\tsecond\x1b[201~".as_slice(),
+        ),
+        (
+            "third\r\nfourth",
+            true,
+            b"\x1b[200~third\nfourth\x1b[201~\r".as_slice(),
+        ),
+        (
+            "-- café\t$(id)",
+            false,
+            "\x1b[200~-- café\t$(id)\x1b[201~".as_bytes(),
+        ),
+    ] {
+        let answer = server
+            .write(
+                "/api/send",
+                &format!(
+                    r#"{{"pane":"{pane}","text":{},"enter":{enter}}}"#,
+                    quoted(text)
+                ),
+            )
+            .await;
+        assert_eq!(answer.status, 200, "{}", answer.body_text());
+        expected.extend(bytes.iter().map(|byte| format!("{byte:02x}")));
+        let screen = settles(&tmux, &pane, |s| received_hex(s).len() >= expected.len()).await;
+        // Also wait beyond the HTTP helper's submit delay: an unwanted extra
+        // Enter must not escape the assertion by arriving just after the paste.
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(received_hex(&screen), expected);
+        assert_eq!(
+            received_hex(&tmux.captured(pane.split_once('/').unwrap().1)),
+            expected
+        );
+    }
+    assert!(tmux.output(&["list-buffers"]).unwrap().trim().is_empty());
+}
+
+#[tokio::test]
+async fn send_refuses_unsafe_pastes_before_any_bytes_arrive() {
+    for enabled in [false, true] {
+        let name = if enabled {
+            "paste-controls"
+        } else {
+            "paste-unsupported"
+        };
+        let Some((tmux, server, pane)) =
+            server_on_its_own_tmux(name, &raw_paste_reader(enabled)).await
+        else {
+            eprintln!("skipped: no tmux on this machine");
+            return;
+        };
+        assert!(
+            settles(&tmux, &pane, |s| s.contains("READY"))
+                .await
+                .contains("READY")
+        );
+        let refused_texts: &[&str] = if enabled {
+            &[
+                "one\n\x1b[201~two",
+                "one\n\0two",
+                "one\n\x7ftwo",
+                "one\n\u{9b}two",
+                "one\rtwo",
+                "one\n\x03two",
+            ]
+        } else {
+            &["one\ntwo", "one\r\ntwo", "one\ttwo"]
+        };
+        for text in refused_texts {
+            let answer = server
+                .write(
+                    "/api/send",
+                    &format!(
+                        r#"{{"pane":"{pane}","text":{},"enter":true}}"#,
+                        quoted(text)
+                    ),
+                )
+                .await;
+            assert_eq!(answer.status, 400, "{text:?}: {}", answer.body_text());
+            if !enabled {
+                assert!(
+                    answer.body_text().contains("bracketed paste"),
+                    "{}",
+                    answer.body_text()
+                );
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(
+            received_hex(&tmux.captured(pane.split_once('/').unwrap().1)),
+            ""
+        );
+        assert!(tmux.output(&["list-buffers"]).unwrap().trim().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn answer_sends_literal_characters_and_explicit_chords_without_enter() {
+    let Some((tmux, server, pane)) =
+        server_on_its_own_tmux("direct-keys", &raw_paste_reader(false)).await
+    else {
+        eprintln!("skipped: no tmux on this machine");
+        return;
+    };
+    assert!(
+        settles(&tmux, &pane, |s| s.contains("READY"))
+            .await
+            .contains("READY")
+    );
+    let mut expected = String::new();
+    for (key, bytes) in [
+        ("a", b"a".as_slice()),
+        ("A", b"A"),
+        ("0", b"0"),
+        ("-", b"-"),
+        (";", b";"),
+        ("\\", b"\\"),
+        ("'", b"'"),
+        (" ", b" "),
+        ("ctrl-c", b"\x03"),
+        ("alt-x", b"\x1bx"),
+        ("alt-;", b"\x1b;"),
+        ("alt-\\", b"\x1b\\"),
+        ("ctrl-alt-a", b"\x1b\x01"),
+        ("backspace", b"\x7f"),
+        ("delete", b"\x1b[3~"),
+        ("tab", b"\t"),
+        ("left", b"\x1b[D"),
+        ("home", b"\x1b[1~"),
+        ("end", b"\x1b[4~"),
+        ("pageup", b"\x1b[5~"),
+        ("pagedown", b"\x1b[6~"),
+        ("insert", b"\x1b[2~"),
+        ("enter", b"\r"),
+    ] {
+        let answer = server
+            .write(
+                "/api/answer",
+                &format!(r#"{{"pane":"{pane}","key":{}}}"#, quoted(key)),
+            )
+            .await;
+        assert_eq!(answer.status, 200, "{key:?}: {}", answer.body_text());
+        expected.extend(bytes.iter().map(|byte| format!("{byte:02x}")));
+        let screen = settles(&tmux, &pane, |s| received_hex(s).len() >= expected.len()).await;
+        assert_eq!(received_hex(&screen), expected, "{key:?}");
+    }
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(
+        received_hex(&tmux.captured(pane.split_once('/').unwrap().1)),
+        expected
+    );
+}
+
 // AYEAYE-48 — the key allow-list, at the seam it protects. This endpoint is
 // reachable over the network and must not become a general send-keys hole, so
 // what is refused is refused here and not only in the table.
@@ -2786,7 +2971,9 @@ async fn only_a_key_from_the_allow_list_can_be_pressed() {
         r#""C-d""#,
         r#""Enter""#,
         r#""Escape""#,
-        r#""0""#,
+        r#""ctrl-1""#,
+        r#""alt-Enter""#,
+        r#""\u001b[A""#,
         r#""10""#,
         r#""05""#,
         r#""kill-server""#,
@@ -3085,18 +3272,23 @@ async fn a_voice_send_to_a_desk_prompt_is_refused_and_types_nothing() {
     };
     painted(&tmux, &pane, DESK_PROMPT).await;
 
-    let refusal = server
-        .write(
-            "/api/send",
-            &format!(r#"{{"pane":"{pane}","text":"hello","origin":"voice"}}"#),
-        )
-        .await;
-    assert_eq!(refusal.status, 403, "{}", refusal.body_text());
-    assert!(
-        refusal.body_text().contains("desk-only"),
-        "{}",
-        refusal.body_text()
-    );
+    for text in ["hello", "hello\n\tthere"] {
+        let refusal = server
+            .write(
+                "/api/send",
+                &format!(
+                    r#"{{"pane":"{pane}","text":{},"origin":"voice"}}"#,
+                    quoted(text)
+                ),
+            )
+            .await;
+        assert_eq!(refusal.status, 403, "{}", refusal.body_text());
+        assert!(
+            refusal.body_text().contains("desk-only"),
+            "{}",
+            refusal.body_text()
+        );
+    }
 
     let bare = pane.split_once('/').expect("a qualified id").1;
     assert!(
@@ -3120,18 +3312,23 @@ async fn a_voice_send_to_a_confirm_prompt_is_refused_and_types_nothing() {
     };
     painted(&tmux, &pane, CONFIRM_PROMPT).await;
 
-    let refusal = server
-        .write(
-            "/api/send",
-            &format!(r#"{{"pane":"{pane}","text":"hello","origin":"voice"}}"#),
-        )
-        .await;
-    assert_eq!(refusal.status, 403, "{}", refusal.body_text());
-    assert!(
-        refusal.body_text().contains("confirm-first"),
-        "{}",
-        refusal.body_text()
-    );
+    for text in ["hello", "hello\n\tthere"] {
+        let refusal = server
+            .write(
+                "/api/send",
+                &format!(
+                    r#"{{"pane":"{pane}","text":{},"origin":"voice"}}"#,
+                    quoted(text)
+                ),
+            )
+            .await;
+        assert_eq!(refusal.status, 403, "{}", refusal.body_text());
+        assert!(
+            refusal.body_text().contains("confirm-first"),
+            "{}",
+            refusal.body_text()
+        );
+    }
 
     let bare = pane.split_once('/').expect("a qualified id").1;
     assert!(
@@ -3689,4 +3886,99 @@ async fn the_names_are_read_off_the_pane_the_request_named() {
         ""
     );
     assert_eq!(ayeaye::server::pane_vocabulary(&settings, "").await, "");
+}
+
+// AYEAYE-122: public route behavior, isolated with the existing Settings resolver.
+#[tokio::test]
+async fn drop_route_requires_auth_origin_safe_name_and_bounded_body() {
+    let mut settings = Settings::resolve(
+        &[],
+        |key| match key {
+            "BIND" => Some("127.0.0.1".into()),
+            "PORT" => Some("0".into()),
+            "PASTE_TOKEN_FILE" => Some("/nonexistent/ayeaye-test-paste-token".into()),
+            _ => None,
+        },
+        TOKEN.into(),
+        Some("test".into()),
+        ayeaye::cliban::Cliban::new("/nonexistent/cliban".into()),
+        settings_on_port(0).voice,
+        ayeaye_core::notify::wanted(ayeaye_core::notify::DEFAULT_STATES),
+    )
+    .unwrap();
+    settings.tmux = common::nowhere("drop-test");
+    let server = Server::start(settings).await;
+    assert_eq!(
+        server
+            .post("/api/drop?name=note.txt", "text", &[])
+            .await
+            .status,
+        401
+    );
+    let origin = format!("http://127.0.0.1:{}", server.port);
+    assert_eq!(
+        server
+            .request(
+                "POST",
+                "/api/drop?name=note.txt",
+                &[("X-Voice-Token", TOKEN), ("Origin", "https://evil.example")]
+            )
+            .await
+            .status,
+        403
+    );
+    assert_eq!(
+        server
+            .request(
+                "POST",
+                "/api/drop?name=note.txt",
+                &[
+                    ("Host", "evil.example"),
+                    ("Origin", &origin),
+                    ("X-Voice-Token", TOKEN)
+                ]
+            )
+            .await
+            .status,
+        403
+    );
+    for name in [
+        "",
+        "../note.txt",
+        "note%0Aheader",
+        "note%22.txt",
+        "note;type=text/plain",
+    ] {
+        assert_eq!(
+            server
+                .post_as_us(&format!("/api/drop?name={name}"), "text")
+                .await
+                .status,
+            400
+        );
+    }
+    assert_eq!(
+        server
+            .post_as_us("/api/drop?name=note.txt", "")
+            .await
+            .status,
+        400
+    );
+    assert_eq!(
+        server
+            .post_as_us("/api/drop?name=note.txt", &"x".repeat(10 * 1024 * 1024 + 1))
+            .await
+            .status,
+        413
+    );
+    let unavailable = server
+        .post_as_us("/api/drop?name=phone-photo.jpg", "photo")
+        .await;
+    assert_eq!(unavailable.status, 502);
+    assert!(
+        unavailable
+            .body_text()
+            .contains("Paste token file is unavailable")
+    );
+    assert!(!unavailable.body_text().contains("/nonexistent/"));
 }

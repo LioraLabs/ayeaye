@@ -313,6 +313,121 @@ async fn awkward_text_arrives_verbatim() {
     );
 }
 
+// AYEAYE-122 — real terminal bytes, independent of a shell's line discipline.
+const RAW_PASTE_READER: &str = "python3 -u -c 'import os, tty\ntty.setraw(0)\nos.write(1, b\"\\x1b[?2004hREADY\")\nwhile True:\n print(os.read(0, 4096).hex(), end=\"\", flush=True)'";
+
+fn received_hex(screen: &str) -> String {
+    screen.replace("READY", "").split_whitespace().collect()
+}
+
+#[tokio::test]
+async fn every_printable_ascii_key_reaches_tmux_literally_without_enter() {
+    let Some(server) = Private::named("printable-keys") else {
+        eprintln!("skipped: no tmux on this machine");
+        return;
+    };
+    let pane = only_pane_of(&server, "keys", RAW_PASTE_READER).await;
+    let layer = server.layer();
+    assert!(
+        settles(&layer, &pane, |s| s.contains("READY"))
+            .await
+            .contains("READY")
+    );
+    let mut expected = String::new();
+    for byte in b' '..=b'~' {
+        let text = char::from(byte).to_string();
+        layer
+            .press(&pane, prompt::press(&text).unwrap())
+            .await
+            .expect("printable key");
+        expected.push_str(&format!("{byte:02x}"));
+    }
+    let screen = settles(&layer, &pane, |s| received_hex(s).len() >= expected.len()).await;
+    assert_eq!(received_hex(&screen), expected);
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(received_hex(&layer.capture(&pane).await.unwrap()), expected);
+}
+
+#[tokio::test]
+async fn concurrent_pastes_keep_their_own_bytes_and_leave_existing_buffers_alone() {
+    let Some(server) = Private::named("concurrent-paste") else {
+        eprintln!("skipped: no tmux on this machine");
+        return;
+    };
+    let first = only_pane_of(&server, "first", RAW_PASTE_READER).await;
+    // only_pane_of guards against unexpected windows; the second window is
+    // created after that guard and then selected from this private server.
+    server.tmux(&[
+        "new-window",
+        "-t",
+        "work",
+        "-n",
+        "second",
+        "-d",
+        RAW_PASTE_READER,
+    ]);
+    let layer = server.layer().submitting_after(Duration::from_millis(120));
+    let second = layer
+        .panes(&host())
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "second")
+        .unwrap();
+    for pane in [&first, &second] {
+        assert!(
+            settles(&layer, pane, |s| s.contains("READY"))
+                .await
+                .contains("READY")
+        );
+    }
+    server.tmux(&["set-buffer", "-b", "clipboard", "keep me"]);
+    let one = prompt::paste("one\n\tline").unwrap();
+    let two = prompt::paste("two\r\n\r\nlines").unwrap();
+    let (sent_one, sent_two) = tokio::join!(
+        layer.paste_text(&first, &one),
+        layer.paste_text(&second, &two),
+    );
+    sent_one.unwrap();
+    sent_two.unwrap();
+    // Literal protocol bytes: one opening marker, original LF/tab content,
+    // one closing marker, and no Enter from pasting.
+    let expected_one = "1b5b3230307e6f6e650a096c696e651b5b3230317e";
+    let expected_two = "1b5b3230307e74776f0a0a6c696e65731b5b3230317e";
+    for (pane, expected) in [(&first, expected_one), (&second, expected_two)] {
+        let screen = settles(&layer, pane, |s| received_hex(s).len() >= expected.len()).await;
+        assert_eq!(received_hex(&screen), expected);
+    }
+    let started = std::time::Instant::now();
+    layer.submit(&first).await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(120));
+    let screen = settles(&layer, &first, |s| received_hex(s).ends_with("0d")).await;
+    assert_eq!(received_hex(&screen), format!("{expected_one}0d"));
+    assert_eq!(
+        server
+            .output(&["list-buffers", "-F", "#{buffer_name}"])
+            .unwrap(),
+        "clipboard\n"
+    );
+    assert_eq!(
+        server.output(&["show-buffer", "-b", "clipboard"]).unwrap(),
+        "keep me"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_paste_removes_its_named_buffer() {
+    let Some(server) = Private::named("failed-paste") else {
+        eprintln!("skipped: no tmux on this machine");
+        return;
+    };
+    let pane = only_pane_of(&server, "gone", "cat").await;
+    server.tmux(&["kill-pane", "-t", pane.id.pane()]);
+    let text = prompt::paste("first\nsecond").unwrap();
+    assert!(server.layer().paste_text(&pane, &text).await.is_err());
+    assert!(server.output(&["list-buffers"]).unwrap().trim().is_empty());
+}
+
 // AYEAYE-45 — the live-session list really comes from tmux: one name to a
 // line, and a session name with a space in it stays one session. A unit test
 // over text somebody typed cannot say that tmux prints it that way.

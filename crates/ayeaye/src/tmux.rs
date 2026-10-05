@@ -5,10 +5,11 @@
 //! decides what it means. Nothing here parses and nothing there runs anything.
 
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use ayeaye_core::peer::HostName;
-use ayeaye_core::prompt::{Press, Typed};
+use ayeaye_core::prompt::{self, Paste, Press, Typed};
 use ayeaye_core::tmux::{PANE_FORMAT, Pane, SESSION_FORMAT, Session, no_server_running};
 
 use crate::command::{self, Failed};
@@ -82,9 +83,17 @@ impl Tmux {
 
     /// Run one tmux command and give back what it printed.
     pub async fn ask(&self, args: &[&str]) -> Result<String, Trouble> {
+        self.ask_with_input(args, None).await
+    }
+
+    async fn ask_with_input(&self, args: &[&str], input: Option<&[u8]>) -> Result<String, Trouble> {
         let mut argv = self.argv.clone();
         argv.extend(args.iter().map(|word| word.to_string()));
-        match command::run(&argv, self.limit).await {
+        let ran = match input {
+            Some(input) => command::run_with_input(&argv, input, self.limit).await,
+            None => command::run(&argv, self.limit).await,
+        };
+        match ran {
             Ok(ran) if ran.ok => Ok(ran.stdout),
             // What tmux said when it refused is the whole message. It goes to
             // whoever is looking at the panel, and every paraphrase of it is
@@ -153,9 +162,8 @@ impl Tmux {
 
     /// Press one key in a pane.
     ///
-    /// A [`Press`] can only be built from `ayeaye_core::prompt`'s table, so what
-    /// arrives at `send-keys` is a `&'static str` from that file rather than
-    /// anything a request carried.
+    /// A [`Press`] comes from the bounded grammar in `ayeaye_core::prompt`.
+    /// Printable characters use literal mode, including dash and punctuation.
     pub async fn press(&self, pane: &Pane, key: Press) -> Result<(), Trouble> {
         let target = pane.id.pane();
         let mut argv = vec!["send-keys", "-t", target];
@@ -164,7 +172,16 @@ impl Tmux {
             // options so nothing beginning with a dash is read as one.
             argv.extend(["-l", "--"]);
         }
-        argv.push(key.key());
+        // tmux parses a trailing semicolon as a command separator even in an
+        // argv element after `--`. Escape it for tmux (there is no shell).
+        let escaped;
+        let sent = if let Some(base) = key.key().strip_suffix(';') {
+            escaped = format!("{base}\\;");
+            &escaped
+        } else {
+            key.key()
+        };
+        argv.push(sent);
         self.ask(&argv).await.map(|_| ())
     }
 
@@ -183,6 +200,53 @@ impl Tmux {
         self.ask(&["send-keys", "-t", pane.id.pane(), "-l", "--", text.text()])
             .await
             .map(|_| ())
+    }
+
+    /// Deliver a composer draft without submitting it. Single-line text keeps
+    /// the raw typing path; paragraphs and tabs require bracketed paste mode.
+    pub async fn paste_text(&self, pane: &Pane, text: &Paste) -> Result<(), Trouble> {
+        if let Some(typed) = prompt::typed(text.text()) {
+            return self.type_text(pane, typed).await;
+        }
+        static NEXT_BUFFER: AtomicU64 = AtomicU64::new(0);
+        let buffer = format!(
+            "ayeaye-{}-{}",
+            std::process::id(),
+            NEXT_BUFFER.fetch_add(1, Ordering::Relaxed)
+        );
+        let result = async {
+            self.ask_with_input(
+                &["load-buffer", "-b", &buffer, "-"],
+                Some(text.text().as_bytes()),
+            )
+            .await?;
+            // -p alone silently pastes raw text when the app has not enabled
+            // bracketed paste. Gate and paste in tmux's own command queue so
+            // a separate capability probe cannot race the app changing mode.
+            // Both interpolated values are generated ids, never request text.
+            let pasted = self
+                .ask(&[
+                    "if-shell",
+                    "-F",
+                    "-t",
+                    pane.id.pane(),
+                    "#{bracket_paste_flag}",
+                    &format!("paste-buffer -p -r -d -b {buffer} -t {}", pane.id.pane()),
+                    "display-message -p ayeaye-paste-unsupported",
+                ])
+                .await?;
+            if pasted.trim() == "ayeaye-paste-unsupported" {
+                return Err(Trouble::PasteUnsupported);
+            }
+            Ok(())
+        }
+        .await;
+        if result.is_err() {
+            // -d deletes after a successful paste; failed loads and refused
+            // pastes must not leave a user's draft in a shared tmux buffer.
+            let _ = self.ask(&["delete-buffer", "-b", &buffer]).await;
+        }
+        result
     }
 
     /// Wait a moment, then press Enter.
@@ -220,6 +284,8 @@ pub enum Trouble {
     NotRun(Failed),
     /// It ran, and refused.
     Refused(String),
+    /// Newlines or tabs cannot safely be pasted into the target application.
+    PasteUnsupported,
 }
 
 impl fmt::Display for Trouble {
@@ -227,6 +293,10 @@ impl fmt::Display for Trouble {
         match self {
             Trouble::NotRun(why) => write!(out, "tmux: {why}"),
             Trouble::Refused(said) => write!(out, "tmux: {}", said.trim()),
+            Trouble::PasteUnsupported => write!(
+                out,
+                "this pane does not support bracketed paste; open an agent composer before sending line breaks or tabs"
+            ),
         }
     }
 }

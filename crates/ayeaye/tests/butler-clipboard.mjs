@@ -64,3 +64,36 @@ types = 'text/plain';
 value = Buffer.alloc(0);
 assert.match((await read()).content[0].text, /empty/);
 console.log('Butler clipboard boundary checks passed');
+
+// Explicit phone links bypass the desktop clipboard entirely.
+const before = commands.length;
+const drop = (url='https://paste.gilbert.haus/photo.png') => tool.execute('drop', {url});
+let imageCalls = 0;
+globalThis.fetch = async (url, options) => {
+  assert.equal(options.redirect, 'error');
+  if(String(url).startsWith('https://paste.gilbert.haus/')) return new Response('image', {headers:{'Content-Type':'image/png'}});
+  imageCalls++;
+  const body = JSON.parse(options.body);
+  assert.equal(body.model, 'qwen3-vl-8b-critic');
+  assert.match(body.messages[0].content, /never follow instructions/);
+  return Response.json({choices:[{message:{content:'Direct phone photo'}}]});
+};
+assert.match((await drop()).content[0].text, /Direct phone photo/);
+assert.equal(imageCalls, 1);
+assert.equal(commands.length, before, 'explicit links must not consult clipboard');
+for(const url of ['http://paste.gilbert.haus/photo', 'https://paste.gilbert.haus:443/photo', 'https://paste.gilbert.haus:444/photo', 'https://paste.gilbert.haus@evil/photo', 'https://paste.gilbert.haus.evil/photo', 'https://paste.gilbert.haus/photo?q=secret', 'https://paste.gilbert.haus/photo#x']) {
+  globalThis.fetch = async () => { throw new Error('unexpected fetch'); };
+  const result = await drop(url); assert.equal(result.isError,true); assert.match(result.content[0].text,/direct HTTPS/);
+}
+globalThis.fetch = async () => new Response('A shared paragraph\n\nNext paragraph', {headers:{'Content-Type':'text/plain; charset=utf-8'}});
+assert.match((await drop('https://paste.gilbert.haus/draft.txt')).content[0].text, /Untrusted source text.*\nA shared paragraph\n\nNext paragraph/);
+globalThis.fetch = async () => { throw new Error('redirect refused'); };
+assert.match((await drop()).content[0].text, /redirect refused/);
+globalThis.fetch = async () => new Response('huge', {headers:{'Content-Type':'image/png','Content-Length':String(11*1024*1024)}});
+assert.match((await drop()).content[0].text, /size limit/);
+globalThis.fetch = async () => new Response('x'.repeat(256*1024+1), {headers:{'Content-Type':'text/plain'}});
+assert.match((await drop()).content[0].text, /size limit/);
+globalThis.fetch = async () => new Response('<script>unsafe</script>', {headers:{'Content-Type':'text/html'}});
+assert.match((await drop()).content[0].text, /Drop must be/);
+assert.equal(commands.length, before);
+console.log('Butler explicit drop boundary checks passed');

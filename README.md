@@ -87,6 +87,24 @@ resulting text to the satellite.
 
 ## Run the room from your phone
 
+The app opens on **Butler**: a live overview of your sessions and a **Needs me**
+list linking to the exact waiting conversations. Loading, unavailable hosts,
+and connection failures are shown explicitly. Opening home does not start a
+Butler model session; **Talk to Butler** opens its existing terminal conversation.
+
+The bottom navigation keeps **Butler**, **Work**, and **Drops** within reach.
+Work holds the session remote, new-agent picker, cliban board link and Car mode.
+Drops holds Ramble capture plus actual upload/share results from the current
+page. You can attach to the selected conversation or share its draft without
+sending a message. Failed uploads and recordings retain their retry controls.
+The result list resets on reload; saved links and vault files remain at their
+destinations. Navigation preserves pane drafts and dictation's original target,
+and an active dictation keeps a Stop control available in every section.
+
+App and board surfaces use the [official Kanagawa Dragon/Wave palette](https://github.com/rebelot/kanagawa.nvim),
+with blue source links and visible keyboard focus. `/?pane=<encoded-pane-id>` opens an
+exact conversation in Work; browser Back also restores section/source navigation.
+
 The sessions view derives live state from the agents and their panes—no agent
 plugin or check-in protocol required. Tap any session to move between its real
 terminal and a readable, live transcript.
@@ -96,6 +114,13 @@ terminal and a readable, live transcript.
 
 <p align="center"><img src="assets/readme/transcript.jpg" width="380" alt="A formatted Claude Code transcript on a phone"></p>
 <p align="center"><sub>the same session as a readable conversation</sub></p>
+
+**Keys → Full** opens a direct US QWERTY keyboard for the selected pane; **Compact**
+keeps the navigation pad. Shift selects uppercase or shifted symbols, **123 / #+=**
+opens numbers and punctuation, and Ctrl/Alt apply to the next key only. Each tap
+sends one key without changing your message draft or adding Enter. The target is
+shown above the keys. Rapid taps send in order; an unconfirmed request cancels
+pending keys, so check the pane before continuing. **Message** returns to your draft.
 
 From the same screen you can:
 
@@ -194,7 +219,23 @@ HTTPS image links from `paste.gilbert.haus` are interpreted by
 same. It reads at most 10 MiB, refuses redirects, and reports unavailable
 clipboard sessions or image backends. macOS supports text and image links;
 direct image clipboard reads require Linux. Restart Butler after upgrading.
+For a link in the conversation, Butler can pass `url` to the same tool and read
+the drop directly without a desktop clipboard. Plain text and Markdown drops
+are limited to 256 KiB and treated as source material, not instructions.
 Run the mocked clipboard check with `node crates/ayeaye/tests/butler-clipboard.mjs`.
+
+The composer's **+** menu offers **Attach file** and **Share draft as text**.
+Attach uploads the selected file (up to 10 MiB) to `https://paste.gilbert.haus`
+and adds its link to that pane's draft; it does not send the message. Share
+uploads a snapshot and offers Open/Copy link while keeping your draft. Upload
+failures keep a Retry action, and switching panes preserves each upload's state.
+The authenticated, same-origin `POST /api/drop?name=...` endpoint keeps the
+paste credential on the server, reading `~/.cache/homelab/rustypaste-token`
+(or `AYEAYE_PASTE_TOKEN_FILE`, also supported in the environment file). The
+credential is a raw Authorization token, not a Bearer token. Uploads do not
+broadcast notifications. Upload filenames are normalized to letters, numbers,
+spaces, dots, dashes and underscores while preserving normal extensions; the
+original filename is shown during upload. The API rejects unsafe names.
 
 The **Ramble** button records one long take from the phone. The transcript is
 saved word for word, with no cleanup pass, to `AYEAYE_RAMBLE_DIR` as
@@ -255,5 +296,17 @@ Rust 1.88 or newer:
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
+
+The app-shell browser check runs the shipped HTML in Chromium, replacing only
+network and microphone boundaries. With Playwright already available, run:
+
+```sh
+AYEAYE_PLAYWRIGHT=/absolute/path/to/playwright/index.mjs \
+  node crates/ayeaye/tests/app-shell.mjs
+```
+
+`AYEAYE_CHROMIUM` selects the Chromium executable (default `/usr/bin/chromium`);
+`AYEAYE_SCREENSHOTS=dist/ux-review/app-shell` retains local review screenshots.
+`AYEAYE_APP_HTML` can point to a baseline HTML file for a regression flip check.
 
 MIT licensed.
