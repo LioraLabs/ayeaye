@@ -41,6 +41,23 @@ cliban issue cat KEY --section spec|plan|activity|notes
 cliban issue current --json                     # issue for the current branch
 ```
 
+## When the question is "how's it going?"
+
+Status questions (from Butler, by voice, or from an agent checking in) take
+`--brief`: at most 40 lines of plain sentences with relative ages, safe to read
+aloud or paste into a prompt. Reach for `show --json` only when you need a field.
+
+```bash
+cliban project show AYEAYE --brief              # counts, in progress, blocked, newest change
+cliban milestone show "<name>" -p AYEAYE --brief
+cliban issue show KEY --brief                   # title, status, spec gist, blockers, latest log
+cliban issue ls -p AYEAYE -s blocked --brief
+cliban activity -p AYEAYE --since 1d --brief
+```
+
+`--brief` needs a cliban new enough to have it; an older binary rejects the flag
+with exit 2, so fall back to `--json` on that exit.
+
 ## Blocking edges
 
 `--blocks` / `--blocked-by` on `issue add` / `issue edit`. Relations live on the
