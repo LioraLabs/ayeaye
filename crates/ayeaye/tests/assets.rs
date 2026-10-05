@@ -318,6 +318,7 @@ const window={innerHeight:812,addEventListener(){}};
 Object.assign(globalThis,{rec:null,busy:false});
 let sel='one', mode='term', panes=[{id:'one',session:'agent'},{id:'two',session:'other'},{id:'butler',session:'ayeaye-butler'}];
 function paneLabel(p){return p.session;}
+function paneHost(){return "fixture";}
 function renderKeyboard(){}
 function renderRecordingDock(){}
 function renderDropsPage(){}
@@ -594,11 +595,11 @@ let lastPick, session=null, space='agents', agentMode='ov', focused=false;
 function syncTarget(){} function loadSession(){return new Promise(()=>{})}
 function renderComposer(){$('footer').hidden=mode==='ov'}
 function startStream(){} function stopStream(){} function pollPrompt(){}
-function renderTxAsk(){} function loadOverview(){} function autoFit(){} function releaseFit(){}
+function renderTxAsk(){} function loadOverview(){} function autoFit(){} function releaseFit(){} function loadCrew(){}
 $('#draft').focus=()=>{assert.equal($('footer').hidden,false);focused=true};
 globalThis.press=async()=>true;
 // Use globals because the shipped functions live outside this async check.
-Object.assign(globalThis,{session,space,agentMode,syncTarget,loadSession,renderComposer,startStream,stopStream,pollPrompt,renderTxAsk,loadOverview,autoFit,releaseFit});
+Object.assign(globalThis,{session,space,agentMode,syncTarget,loadSession,renderComposer,startStream,stopStream,pollPrompt,renderTxAsk,loadOverview,autoFit,releaseFit,loadCrew});
 mode='ov'; sel='one'; $('footer').hidden=true;
 await answer({id:'two'},{key:'3',label:'Tell it what to do differently'});
 assert.equal(sel,'two');assert.equal(mode,'term');assert.equal(focused,true,'focus must not wait on session fetch');

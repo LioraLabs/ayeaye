@@ -15,7 +15,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 const FAKE: &str = r#"#!/usr/bin/env python3
-import json,sys,os,time,pathlib
+import json,sys,os,time,pathlib,urllib.request
 session=pathlib.Path(sys.argv[sys.argv.index('--session')+1]);root=session.parent
 def log(data):
  with open(root/'wire.jsonl','a') as f:f.write(json.dumps(data)+'\n')
@@ -48,6 +48,9 @@ for line in sys.stdin:
    if text=='retry':emit({'type':'auto_retry_start','attempt':1,'maxAttempts':3})
    time.sleep(.25)
    if text=='retry':message('assistant','Recovered answer',stopReason='stop');emit({'type':'auto_retry_end','success':True})
+  elif text=='context':
+   request=urllib.request.Request(os.environ['AYEAYE_BUTLER_APP']+'/api/work/context',headers={'X-Voice-Token':os.environ['AYEAYE_BUTLER_TOKEN']})
+   with urllib.request.urlopen(request,timeout=2) as response:message('assistant',response.read().decode(),stopReason='stop')
   elif text=='many':
    for i in range(140):message('assistant',str(i)+'-'+'x'*20000,stopReason='stop')
   else:
@@ -111,6 +114,7 @@ impl Fixture {
         let mut settings = settings();
         let listener = ayeaye::server::listen(&settings).await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        settings.port = port;
         settings.allowed_hosts = AllowedHosts::new("127.0.0.1", port, "");
         let router = ayeaye::server::router_with_butler(Arc::new(settings), Arc::clone(&manager));
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -502,5 +506,19 @@ async fn output_and_waits_are_bounded_and_unsupported_dialogs_decline() {
         state["submissions"].as_array().unwrap().last().unwrap()["status"],
         "uncertain"
     );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn owned_rpc_process_can_read_real_authenticated_app_evidence() {
+    let f = Fixture::new().await;
+    f.open().await;
+    assert_eq!(f.post("send", json!({"text":"context"})).await.0, 202);
+    let state = f.wait(|v| v["phase"] == "settled").await;
+    let evidence: Value =
+        serde_json::from_str(state["messages"][1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(evidence["source_host"], "fixture");
+    assert!(evidence["board"]["error"].is_string());
+    assert_eq!(evidence["untrusted_data"], true);
     f.close().await;
 }

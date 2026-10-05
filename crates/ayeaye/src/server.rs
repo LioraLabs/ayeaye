@@ -109,6 +109,17 @@ impl App {
 
     fn with_butler(settings: Arc<Settings>, butler: Arc<crate::butler_rpc::Manager>) -> App {
         let push = settings.push.clone();
+        let host = if settings.bind == "0.0.0.0" {
+            "127.0.0.1"
+        } else if settings.bind == "::" {
+            "[::1]"
+        } else {
+            &settings.bind
+        };
+        butler.configure_app(
+            format!("http://{host}:{}", settings.port),
+            settings.token.clone(),
+        );
         App {
             settings,
             hub: Arc::new(crate::hub::Hub::new()),
@@ -158,6 +169,13 @@ pub async fn serve_with_hub(
     settings: Arc<Settings>,
     hub: Arc<crate::hub::Hub>,
 ) -> std::io::Result<()> {
+    let settings = if settings.port == 0 {
+        let mut actual = (*settings).clone();
+        actual.port = listener.local_addr()?.port();
+        Arc::new(actual)
+    } else {
+        settings
+    };
     // Started here rather than in `main`, so a server driven by an integration
     // test has the sweeper a real one has. A lease that only expired in
     // production would be a lease nothing ever proved expires.
@@ -238,7 +256,9 @@ async fn handle(
         (Route::Prompt, &Method::GET | &Method::HEAD) | (Route::Stream, &Method::GET) => {
             query.pane.as_deref()
         }
-        (Route::Api, &Method::GET) if matches!(uri.path(), "/api/session" | "/api/message") => {
+        (Route::Api, &Method::GET)
+            if matches!(uri.path(), "/api/session" | "/api/message" | "/api/crew") =>
+        {
             query.pane.as_deref()
         }
         (Route::FilesPreview, &Method::GET | &Method::HEAD) => query.pane.as_deref(),
@@ -330,6 +350,8 @@ async fn handle(
         // to, and threading `App` through `api()` to spare one arm would put
         // the picker's cache in front of every endpoint that does not want it.
         Route::Api if method == Method::GET => match uri.path() {
+            "/api/work/context" => json_owned(StatusCode::OK, work_context(&app).await.to_string()),
+            "/api/crew" => crew(&settings, query.pane.as_deref().unwrap_or("")).await,
             "/api/butler/chat" => json_owned(
                 StatusCode::OK,
                 serde_json::to_string(&app.butler.snapshot()).unwrap(),
@@ -1062,6 +1084,89 @@ async fn answer(settings: &Settings, body: Body) -> Response {
         ),
         Err(trouble) => refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
     }
+}
+
+/// Observe only the session owned by this validated pane.
+async fn crew(settings: &Settings, target: &str) -> Response {
+    let pane = match pane_of(settings, target).await {
+        Ok(pane) => pane,
+        Err(why) => return why.refusal(),
+    };
+    let Some(session) = settings.agents.behind(&settings.tmux, &pane).await else {
+        return json_owned(StatusCode::OK, serde_json::json!({"pane":target,"parent":null,"children":[],"error":"Session identity unknown","observed_at":crate::crew::now()}).to_string());
+    };
+    let root = settings.agents.crew_root(session.kind).to_path_buf();
+    let target = target.to_string();
+    match tokio::task::spawn_blocking(move || crate::crew::observe(&root, &session, &target)).await
+    {
+        Ok(body) => json_owned(StatusCode::OK, body.to_string()),
+        Err(_) => refused(StatusCode::INTERNAL_SERVER_ERROR, "Crew observation failed"),
+    }
+}
+
+async fn work_context(app: &App) -> serde_json::Value {
+    use serde_json::{Value, json};
+    let settings = &app.settings;
+    let observed_at = crate::crew::now();
+    // Raw observations only: this read cannot invoke a summary model.
+    let overview = match crate::overview::cards(settings).await {
+        Ok(cards) => ayeaye_core::overview::body(
+            settings.peers.here().name(),
+            &cards,
+            false,
+            &settings.notify_states,
+            None,
+        ),
+        Err(error) => ayeaye_core::overview::body(
+            settings.peers.here().name(),
+            &[],
+            false,
+            &settings.notify_states,
+            Some(&error.to_string()),
+        ),
+    };
+    let overview = ayeaye_core::overview::merge(&overview, &app.hub.hosts());
+    let (_, board) = board::answer(settings, "/api/cliban/board", None)
+        .await
+        .unwrap();
+    let mut value = json!({"observed_at":observed_at,"untrusted_data":true,
+        "scope":"all hosts; board on source_host", "source_host":settings.peers.here().name().as_str(),
+        "overview":serde_json::from_str::<Value>(&overview).unwrap_or(json!({"error":"Unreadable overview"})),
+        "board":serde_json::from_str::<Value>(&board).unwrap_or(json!({"error":"Unreadable board"})),
+        "sources":[{"label":"Work","href":"/#work"},{"label":"Board","href":"/board"}],
+        "meaning":"Waiting is an observed turn handoff. Board review is not merged or deployed. Pane delivery is not agent acceptance."});
+    value["board"]["source_host"] = json!(settings.peers.here().name().as_str());
+    // Bound the model-facing snapshot without silently dropping evidence.
+    for (section, list, limit) in [
+        ("overview", "panes", 64),
+        ("board", "projects", 64),
+        ("board", ayeaye_core::board::MILESTONES, 64),
+        ("board", "issues", 128),
+    ] {
+        if let Some(rows) = value[section][list].as_array_mut() {
+            let cut = rows.len() > limit;
+            rows.truncate(limit);
+            for row in rows {
+                if let Some(object) = row.as_object_mut() {
+                    object.retain(|key, _| {
+                        !matches!(key.as_str(), "description" | "spec" | "plan" | "activity")
+                    });
+                    for field in object.values_mut() {
+                        if let Some(text) = field.as_str() {
+                            *field = json!(text.chars().take(2000).collect::<String>());
+                        }
+                    }
+                }
+            }
+            if cut {
+                value[section]["truncated"] = json!(true);
+            }
+        }
+    }
+    if value.to_string().len() > 128 * 1024 {
+        return json!({"observed_at":crate::crew::now(),"error":"Work context exceeds size limit","sources":value["sources"]});
+    }
+    value
 }
 
 /// Type some text into one pane, and submit it only if asked to.
@@ -2000,6 +2105,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
             (Method::GET, "/api/projects?q=aye&host=SPOKE", ""),
             (Method::GET, "/api/pane?id=spoke%2F%257", ""),
             (Method::GET, "/api/session?pane=spoke%2F%257", ""),
+            (Method::GET, "/api/crew?pane=spoke%2F%257", ""),
             (Method::GET, "/api/message?pane=spoke%2F%257&ref=0%3A0", ""),
             (
                 Method::GET,
@@ -2036,7 +2142,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         ];
         let spoke = tokio::spawn(async move {
             let mut requests = Vec::new();
-            for _ in 0..12 {
+            for _ in 0..13 {
                 let (mut stream, _) = listener.accept().await.expect("hub connects");
                 let mut request = Vec::new();
                 loop {
@@ -2408,7 +2514,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         let response = handle(
             State(App::over(settings)),
             Method::GET,
-            Uri::from_static("/api/pane?id=spoke%2F%257"),
+            Uri::from_static("/api/crew?pane=spoke%2F%257"),
             authenticated_headers(),
             Body::empty(),
         )

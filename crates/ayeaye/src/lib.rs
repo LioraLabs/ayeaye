@@ -21,6 +21,7 @@ pub mod butler_rpc;
 pub mod cliban;
 pub mod command;
 pub mod config;
+pub mod crew;
 pub mod dictate;
 pub mod drops;
 pub mod files;

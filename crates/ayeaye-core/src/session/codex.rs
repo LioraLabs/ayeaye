@@ -33,6 +33,9 @@
 use crate::json;
 use crate::paths::file_name;
 
+/// Canonical metadata field shared with filesystem observers.
+pub const PARENT_THREAD_ID: &str = "parent_thread_id";
+
 /// What a rollout file is called, at both ends.
 const ROLLOUT: &str = "rollout-";
 const JSONL: &str = ".jsonl";
@@ -114,7 +117,7 @@ pub fn meta(first_line: &str) -> Option<Meta> {
     Some(Meta {
         id,
         cwd: json::string_member(payload, "cwd"),
-        parent_thread_id: json::string_member(payload, "parent_thread_id"),
+        parent_thread_id: json::string_member(payload, PARENT_THREAD_ID),
         thread_source: json::string_member(payload, "thread_source"),
     })
 }

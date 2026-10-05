@@ -179,6 +179,7 @@ struct Running {
 }
 pub struct Manager {
     launch: Result<Launch, String>,
+    app: Mutex<Option<(String, String)>>,
     limits: Limits,
     state: Arc<Mutex<State>>,
     running: AsyncMutex<Option<Running>>,
@@ -224,10 +225,15 @@ impl Manager {
                 turn_deadline: None,
             })),
             launch,
+            app: Mutex::new(None),
             limits,
             running: AsyncMutex::new(None),
         })
     }
+    pub fn configure_app(&self, base: String, token: String) {
+        *self.app.lock().unwrap() = Some((base, token));
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         self.state.lock().unwrap().view.clone()
     }
@@ -255,7 +261,7 @@ impl Manager {
         self.stop(&mut running).await;
         let launch = self.launch.as_ref().map_err(Clone::clone)?.clone();
         let prepared = launch.clone();
-        let command = tokio::task::spawn_blocking(move || {
+        let mut command = tokio::task::spawn_blocking(move || {
             if reset && prepared.remote_session().exists() {
                 let stamp = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -271,6 +277,15 @@ impl Manager {
         })
         .await
         .map_err(|e| e.to_string())??;
+        // Only the owned interactive process receives this fixed authenticated app address.
+        command
+            .env_remove("AYEAYE_BUTLER_APP")
+            .env_remove("AYEAYE_BUTLER_TOKEN");
+        if let Some((base, token)) = self.app.lock().unwrap().as_ref() {
+            command
+                .env("AYEAYE_BUTLER_APP", base)
+                .env("AYEAYE_BUTLER_TOKEN", token);
+        }
         let mut child = tokio::process::Command::from(command)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -113,6 +113,9 @@
                   background:rgba(139,164,176,.08)}
   .note{color:var(--faint);font-size:12.5px;margin:10px 2px}
   .note.err{color:var(--danger-text);font-size:13px}
+  details.note.err{overflow-wrap:anywhere}
+  details.note.err summary{cursor:pointer;min-height:44px;padding:10px 0}
+  details.note.err button{min-height:44px;margin:8px 0}
   button.note.more{background:none;border:0;padding:0;cursor:pointer;
                    text-align:left;display:block;font-size:12.5px}
   .note button{margin-left:8px;padding:4px 12px;border:1px solid var(--line2);
@@ -446,23 +449,32 @@ function md(src){
 }
 
 // ---- board -----------------------------------------------------------------
-// An error owns the board area, looks like an error, and carries its own
-// retry instead of relying on the header refresh being noticed.
-function boardError(text){
-  const n = document.createElement('div');
+// Partial errors accompany loaded rows; total failures own the board area.
+function boardError(text, partial=false){
+  const n = document.createElement(partial ? 'details' : 'div');
   n.className = 'note err';
-  n.textContent = text;
+  n.setAttribute('aria-live', 'polite');
+  if(partial){
+    const summary = document.createElement('summary');
+    summary.textContent = 'Partial board · counts reflect loaded rows';
+    n.appendChild(summary);
+  }
+  const message = document.createElement('div');
+  message.textContent = text;
+  n.appendChild(message);
   const b = document.createElement('button');
   b.type = 'button'; b.textContent = '↻ retry';
   b.onclick = load;
   n.appendChild(b);
-  $('#board').innerHTML = ''; $('#board').appendChild(n);
+  if(!partial) $('#board').innerHTML = '';
+  $('#board').appendChild(n);
 }
 
 async function load(){
   try{
     const d = await (await fetch('/api/cliban/board')).json();
-    if(!d || d.error) return boardError(d && d.error || 'unreadable response');
+    if(!d || (d.error && !['projects','milestones','issues'].every(k=>Array.isArray(d[k]))))
+      return boardError(d && d.error || 'unreadable response');
     d.projects = d.projects || []; d.milestones = d.milestones || [];
     d.issues = d.issues || [];
     data = d; loadedAt = Date.now();
@@ -479,6 +491,7 @@ function render(){
   if(!data) return;
   renderChips();
   const box = $('#board'); box.innerHTML = '';
+  if(data.error) boardError(data.error, true);
   renderMilestones(box);
   renderIssues(box);
 }
@@ -531,7 +544,7 @@ function renderMilestones(box){
     const mine = data.issues.filter(x=>
       x.milestone===m.name && projOf(x.key)===m.project);
     const done = mine.filter(x=> x.status==='done').length;
-    const total = mine.length || m.issue_count || 0;
+    const total = data.error ? mine.length : mine.length || m.issue_count || 0;
     const sel = msSel && msSel.name===m.name && msSel.project===m.project;
     const el = document.createElement('button');
     el.type = 'button';
@@ -634,7 +647,7 @@ function renderIssues(box){
   if(cols.children.length) box.appendChild(cols);
   if(!iss.length){
     const n = document.createElement('div');
-    n.className = 'note'; n.textContent = 'no issues here';
+    n.className = 'note'; n.textContent = data.error ? 'no loaded issues here' : 'no issues here';
     box.appendChild(n);
   }
 }

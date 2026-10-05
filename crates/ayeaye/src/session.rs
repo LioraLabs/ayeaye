@@ -114,6 +114,13 @@ impl Agents {
         }
     }
 
+    pub fn crew_root(&self, kind: Kind) -> &Path {
+        match kind {
+            Kind::Claude => &self.claude_projects,
+            Kind::Codex => &self.codex_sessions,
+        }
+    }
+
     /// The session running in a pane, if the pane is running an agent.
     ///
     /// `pane` is a [`Pane`] rather than an id, and that is the membership check

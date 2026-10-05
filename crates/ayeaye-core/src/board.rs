@@ -6,6 +6,9 @@
 //! this daemon's. What is left here is the shaping: NDJSON in, one payload out,
 //! and a stated reason when there is nothing to shape.
 
+/// Canonical board collection field shared with the HTTP shell.
+pub const MILESTONES: &str = "milestones";
+
 /// The rows in a stream of cliban's NDJSON.
 ///
 /// Every line that is one well-formed JSON value, trimmed, in order; blank
@@ -38,7 +41,7 @@ pub fn payload(projects: &[&str], milestones: &[&str], issues: &[&str]) -> Strin
     let mut out = String::from("{");
     for (index, (name, rows)) in [
         ("projects", projects),
-        ("milestones", milestones),
+        (MILESTONES, milestones),
         ("issues", issues),
     ]
     .iter()

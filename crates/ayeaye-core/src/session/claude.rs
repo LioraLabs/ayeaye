@@ -18,6 +18,9 @@
 
 use crate::json;
 
+/// Canonical metadata field shared with filesystem observers.
+pub const SESSION_ID: &str = "sessionId";
+
 /// How far the start time recorded in a session file may sit from the
 /// process's own, in seconds.
 ///
@@ -94,7 +97,7 @@ pub fn session_id(file_text: &str, process_start: f64) -> Option<String> {
     if (recorded / 1000.0 - process_start).abs() > START_SKEW {
         return None;
     }
-    let id = json::string_member(file_text, "sessionId")?;
+    let id = json::string_member(file_text, SESSION_ID)?;
     valid_id(&id).then_some(id)
 }
 

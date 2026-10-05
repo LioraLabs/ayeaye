@@ -44,31 +44,103 @@ pub async fn answer(
 
 /// The whole board: projects, milestones and issues in one fetch.
 ///
-/// Only the first failure is a failure. The daemon ignores the errors from the
-/// other two calls, and that is worth keeping: a board with no milestones is
-/// still a board, where a board with no projects has nothing to render at all.
+/// Every failed or malformed source remains explicit; an unreadable list is
+/// not evidence that no work exists.
 async fn board(cliban: &Cliban) -> (StatusCode, String) {
-    let projects = match cliban.run(&["project", "ls", "--json"]).await {
-        Ok(said) => said,
-        Err(why) => return (StatusCode::INTERNAL_SERVER_ERROR, shape::failure(&why)),
+    use serde_json::{Value, json};
+    let mut result = json!({"projects":[],"issues":[],"errors":[]});
+    result[shape::MILESTONES] = json!([]);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(40);
+    async fn read(
+        cliban: &Cliban,
+        args: &[&str],
+        deadline: tokio::time::Instant,
+    ) -> Result<(Vec<Value>, bool), String> {
+        let text = tokio::time::timeout_at(deadline, cliban.run(args))
+            .await
+            .map_err(|_| "Board read timed out".to_string())??;
+        if text.len() > 2 * 1024 * 1024 {
+            return Err("Board source exceeds size limit".into());
+        }
+        let mut rows = Vec::new();
+        let mut partial = false;
+        for line in text.lines().filter(|s| !s.trim().is_empty()) {
+            match serde_json::from_str::<Value>(line) {
+                Ok(row) if row.is_object() => rows.push(row),
+                _ => partial = true,
+            }
+        }
+        Ok((rows, partial))
+    }
+    let (mut projects, partial) = match read(cliban, &["project", "ls", "--json"], deadline).await {
+        Ok(rows) => rows,
+        Err(error) => return (StatusCode::INTERNAL_SERVER_ERROR, shape::failure(&error)),
     };
-    let milestones = cliban
-        .run(&["milestone", "ls", "--json", "--sort", "activity"])
-        .await
-        .unwrap_or_default();
-    let issues = cliban
-        .run(&["issue", "ls", "--json", "--sort", "position"])
-        .await
-        .unwrap_or_default();
-
-    (
-        StatusCode::OK,
-        shape::payload(
-            &shape::rows(&projects),
-            &shape::rows(&milestones),
-            &shape::rows(&issues),
-        ),
-    )
+    if partial {
+        result["errors"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"source":"projects","error":"Incomplete project rows"}));
+    }
+    result["truncated"] = json!(projects.len() > 32);
+    projects.truncate(32);
+    for project in &projects {
+        let Some(key) = project["key"]
+            .as_str()
+            .filter(|key| !key.is_empty() && key.len() <= 128)
+        else {
+            continue;
+        };
+        for (field, kind, sort) in [
+            (shape::MILESTONES, "milestone", "activity"),
+            ("issues", "issue", "position"),
+        ] {
+            match read(
+                cliban,
+                &[kind, "ls", "--json", "--sort", sort, "--project", key],
+                deadline,
+            )
+            .await
+            {
+                Ok((rows, partial)) => {
+                    if partial {
+                        result["errors"].as_array_mut().unwrap().push(
+                            json!({"source":format!("{key}/{field}"),"error":"Incomplete rows"}),
+                        );
+                    }
+                    if rows.len() > 512 {
+                        result["truncated"] = json!(true);
+                    }
+                    let dest = result[field].as_array_mut().unwrap();
+                    for mut row in rows.into_iter().take(512) {
+                        row["project"] = json!(key);
+                        dest.push(row);
+                    }
+                }
+                Err(error) => result["errors"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({"source":format!("{key}/{field}"),"error":error})),
+            }
+        }
+    }
+    result["projects"] = json!(projects);
+    if !result["errors"].as_array().unwrap().is_empty() {
+        result["error"] = json!(
+            result["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| format!(
+                    "{}: {}",
+                    e["source"].as_str().unwrap(),
+                    e["error"].as_str().unwrap()
+                ))
+                .collect::<Vec<_>>()
+                .join("; ")
+        );
+    }
+    (StatusCode::OK, result.to_string())
 }
 
 /// The project keys, and never an error.

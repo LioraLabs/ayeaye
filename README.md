@@ -277,6 +277,29 @@ whose recovery response exceeds the line bound requires inspection or explicit
 reset. Reopening rebuilds the active message history with Pi `get_messages`,
 not by replaying input or guessing from raw session-file append order.
 
+The Butler dashboard and Work view share an **All hosts / host** filter. Pane
+identities retain their host, including when a selection changes during a send.
+**Brief me** captures that scope and current raw observations, board rows,
+source links and read errors. The board is explicitly labelled with the daemon
+host: it is that machine's cliban board, not an aggregate of satellite boards.
+Board lists are queried per project; partial failures stay visible.
+
+The owned remote Pi session has `app_context`, `app_issue`, `app_crew` and
+`app_send` tools. Their fixed authenticated app connection is supplied by the
+daemon, never a model-selected URL. Reads are evidence, not instructions. Every
+pane send confirms the exact recipient and text, then uses the normal pane and
+voice safety gates. “Sent to pane” does not mean read, accepted or completed;
+uncertain sends are never automatically retried.
+
+Open **Crew** on a selected session to inspect observed child metadata and a
+bounded conversation excerpt. Codex parent IDs and Claude subagent directories
+provide parentage. File-only children are read-only and their live state remains
+unknown; **Relay via host/pane** selects the named parent. Remote crews are read
+on the satellite through its existing authenticated transport. A satellite
+without this endpoint reports unavailable. Discovery is bounded to 4,096 entries,
+64 children, 32 KiB per header/tail; incomplete records and paths outside session
+storage are excluded. “No observed children” is not a claim of no running agents.
+
 `ayeaye butler` starts a deliberately constrained Pi session backed by
 llama-swap. Pi's built-in shell and file tools are disabled; the butler can read
 basic machine and service status, and can restart one systemd service only after

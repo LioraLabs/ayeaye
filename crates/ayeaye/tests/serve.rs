@@ -1814,22 +1814,25 @@ async fn the_board_is_fetched_with_the_questions_the_daemon_asks() {
     assert_eq!(answer.status, 200);
     assert_eq!(answer.header("content-type"), Some("application/json"));
     assert_eq!(answer.header("cache-control"), Some("no-store"));
-    assert_eq!(
-        answer.body_text(),
-        concat!(
-            r#"{"projects":[{"key":"AYEAYE","name":"AyeAye"},"#,
-            r#"{"key":"CLI","name":"Cliban"}],"#,
-            r#""milestones":[{"name":"One binary","project":"AYEAYE","status":"open"}],"#,
-            r#""issues":[{"key":"AYEAYE-53","status":"in-progress"}]}"#,
-        ),
-        "a blank line and a truncated one should cost their own rows and no more"
+    let data: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(data["projects"].as_array().unwrap().len(), 2);
+    assert!(
+        data["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["source"] == "projects")
     );
+    assert_eq!(data["milestones"][0]["name"], "One binary");
+    assert_eq!(data["issues"][0]["status"], "in-progress");
     assert_eq!(
         asked("board-answers"),
         vec![
             "project ls --json",
-            "milestone ls --json --sort activity",
-            "issue ls --json --sort position",
+            "milestone ls --json --sort activity --project AYEAYE",
+            "issue ls --json --sort position --project AYEAYE",
+            "milestone ls --json --sort activity --project CLI",
+            "issue ls --json --sort position --project CLI"
         ]
     );
 }
@@ -1881,13 +1884,10 @@ async fn a_board_whose_later_queries_fail_is_still_a_board() {
         .await;
 
     assert_eq!(answer.status, 200, "{}", answer.body_text());
-    assert_eq!(
-        answer.body_text(),
-        concat!(
-            r#"{"projects":[{"key":"AYEAYE","name":"AyeAye"}],"#,
-            r#""milestones":[],"issues":[]}"#,
-        )
-    );
+    let data: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(data["projects"][0]["name"], "AyeAye");
+    assert_eq!(data["errors"].as_array().unwrap().len(), 2);
+    assert!(data["error"].as_str().unwrap().contains("no such view"));
     // And it did ask, rather than skipping them once the first had answered.
     assert_eq!(asked("half-answers").len(), 3);
 }
@@ -3981,4 +3981,49 @@ async fn drop_route_requires_auth_origin_safe_name_and_bounded_body() {
             .contains("Paste token file is unavailable")
     );
     assert!(!unavailable.body_text().contains("/nonexistent/"));
+}
+
+#[tokio::test]
+async fn work_evidence_is_authenticated_timestamped_and_reports_unknown_sources() {
+    let mut settings = settings_on_port(0);
+    settings.tmux = ayeaye::tmux::Tmux::spelled(&["false"], Duration::from_secs(1));
+    let server = Server::start(settings).await;
+    assert_eq!(server.get("/api/work/context").await.status, 401);
+    let answer = server
+        .request("GET", "/api/work/context", &[("X-Voice-Token", TOKEN)])
+        .await;
+    assert_eq!(answer.status, 200);
+    let data: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    assert!(data["observed_at"].as_u64().unwrap() > 1_700_000_000);
+    assert!(data["board"]["error"].is_string());
+    assert_eq!(data["overview"]["host"], "desktop");
+    assert_eq!(data["source_host"], "desktop");
+    assert!(data["overview"]["error"].is_string());
+    assert_eq!(data["sources"][0]["href"], "/#work");
+    assert_eq!(data["untrusted_data"], true);
+}
+
+#[tokio::test]
+async fn crew_does_not_invent_identity_for_a_shell_or_accept_an_unowned_pane() {
+    let Some((_tmux, server, pane)) = server_on_its_own_tmux("crew-source", "cat").await else {
+        return;
+    };
+    let path = format!("/api/crew?pane={}", encoded(&pane));
+    assert_eq!(server.get(&path).await.status, 401);
+    let answer = server
+        .request("GET", &path, &[("X-Voice-Token", TOKEN)])
+        .await;
+    assert_eq!(answer.status, 200);
+    let data: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+    assert_eq!(data["children"], serde_json::json!([]));
+    assert_eq!(data["parent"], serde_json::Value::Null);
+    assert_eq!(data["error"], "Session identity unknown");
+    let answer = server
+        .request(
+            "GET",
+            "/api/crew?pane=desktop/%99999",
+            &[("X-Voice-Token", TOKEN)],
+        )
+        .await;
+    assert_ne!(answer.status, 200);
 }
