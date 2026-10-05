@@ -8,11 +8,16 @@ const stub = new Proxy(() => ({}), { get: () => stub });
 globalThis.clipboardTestType = stub;
 process.env.WAYLAND_DISPLAY = 'wayland-test';
 process.env.AYEAYE_BUTLER_BACKEND = 'https://backend.example';
+process.env.AYEAYE_HOMELAB = '/isolated/homelab';
+process.env.AYEAYE_BUTLER_EXE = '/isolated/ayeaye';
+delete process.env.AYEAYE_BUTLER_UNATTENDED;
 const commands = [];
+let toolIO = false;
 let types = 'text/plain';
 let value = Buffer.from('a note');
 globalThis.clipboardTestExec = async (program, args, options) => {
   commands.push({ program, args, options });
+  if(toolIO) return {stdout:'ok',stderr:''};
   assert.equal(options.timeout, 5000);
   assert.equal(options.maxBuffer, 10 * 1024 * 1024);
   return { stdout: args.includes('--list-types') ? Buffer.from(types) : value };
@@ -22,7 +27,8 @@ const transformed = stripTypeScriptTypes(source
   .replace('const exec = promisify(execFile);', 'const exec = globalThis.clipboardTestExec;'));
 const { default: register } = await import(`data:text/javascript;base64,${Buffer.from(transformed).toString('base64')}`);
 let tool;
-register({ registerTool(t) { if (t.name === 'clipboard') tool = t; } });
+const tools=new Map();
+register({ registerTool(t) { tools.set(t.name,t); if (t.name === 'clipboard') tool = t; } });
 const read = () => tool.execute('test', {});
 let fetches = [];
 globalThis.fetch = async (url, options) => {
@@ -97,3 +103,49 @@ globalThis.fetch = async () => new Response('<script>unsafe</script>', {headers:
 assert.match((await drop()).content[0].text, /Drop must be/);
 assert.equal(commands.length, before);
 console.log('Butler explicit drop boundary checks passed');
+
+// RPC supplies a real UI capability. No OS action occurs before its answer;
+// print/headless contexts remain fail-closed, including a forged mode string.
+toolIO=true;
+const dialogs=[];
+let answer;
+const rpc={mode:'rpc',hasUI:true,ui:{confirm:(title,message)=>{dialogs.push({title,message});return new Promise(resolve=>answer=resolve);}}};
+const headless={mode:'rpc',hasUI:false,ui:{confirm(){throw Error('headless must not request UI');}}};
+const execute=(name,args,ctx=rpc)=>tools.get(name).execute('check',args,undefined,undefined,ctx);
+let count=commands.length;
+const restart=execute('service_restart',{name:'demo.service'});
+assert.equal(commands.length,count,'restart cannot run before confirmation');
+assert.deepEqual(dialogs.at(-1),{title:'Restart system service?',message:'sudo systemctl restart -- demo.service'});
+answer(true);assert.equal((await restart).details.changed,true);
+assert.deepEqual(commands.at(-1).args,['/isolated/ayeaye','admin','service-restart','demo.service']);
+count=commands.length;
+assert.equal((await execute('service_restart',{name:'demo.service'},headless)).details.changed,false);
+assert.equal((await execute('bash',{command:'echo harmless'},headless)).details.ran,false);
+assert.equal((await execute('bash',{command:'sudo command'},headless)).details.ran,false);
+await execute('schedule_add',{after:'1h',prompt:'test'},headless);
+await execute('schedule_cancel',{id:4},headless);
+assert.equal(commands.length,count,'headless guards must prevent every state-changing OS call');
+const privileged=execute('bash',{command:'sudo exact command'});
+assert.equal(commands.length,count);assert.equal(dialogs.at(-1).message,'sudo exact command');answer(false);
+assert.equal((await privileged).details.ran,false);assert.equal(commands.length,count);
+const allowed=execute('bash',{command:'sudo exact command'});answer(true);assert.equal((await allowed).details.ran,true);
+assert.deepEqual(commands.at(-1).args,['-lc','sudo exact command']);
+const dialogCount=dialogs.length;
+assert.equal((await execute('bash',{command:'echo ordinary'})).details.ran,true);
+assert.equal(dialogs.length,dialogCount,'ordinary interactive commands preserve their existing direct behavior');
+const action=execute('homelab_action',{service:'demo',action:'restart'});
+assert.equal(dialogs.at(-1).message,'cook demo restart');answer(false);assert.equal((await action).details.changed,false);
+const approved=execute('homelab_action',{service:'demo',action:'restart'});answer(true);assert.equal((await approved).details.changed,true);
+assert.equal(commands.at(-1).program,'cook');assert.equal(commands.at(-1).options.cwd,'/isolated/homelab');
+count=commands.length;
+await execute('schedule_add',{after:'1h',prompt:'test'});await execute('schedule_cancel',{id:4});
+assert.equal(commands.length,count+2,'RPC retains interactive scheduling tools');
+// The scheduler's own opt-in still permits ordinary commands but never sudo.
+process.env.AYEAYE_BUTLER_UNATTENDED='1';
+const scheduled=new Map();register({registerTool(t){scheduled.set(t.name,t)}});
+assert.equal((await scheduled.get('bash').execute('check',{command:'echo scheduled'},undefined,undefined,headless)).details.ran,true);
+count=commands.length;
+assert.equal((await scheduled.get('bash').execute('check',{command:'sudo blocked'},undefined,undefined,headless)).details.ran,false);
+assert.equal(commands.length,count);
+delete process.env.AYEAYE_BUTLER_UNATTENDED;
+console.log('Butler RPC confirmation and unattended boundary checks passed');

@@ -1,0 +1,861 @@
+//! One lazy Pi RPC owner. HTTP exposes snapshots and specific actions, never RPC.
+use std::collections::{HashMap, VecDeque};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use ayeaye_core::transcript::ASSISTANT_ROLE;
+use rand_core::{OsRng, RngCore};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::ChildStdin;
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::task::JoinHandle;
+
+use crate::agent::Answered;
+use crate::butler::Launch;
+
+// ponytail: Pi returns all history in one record; oversized sessions fail closed
+// until its protocol offers paginated recovery. The visible snapshot stays much smaller.
+pub const MAX_LINE: usize = 8 * 1024 * 1024;
+pub const MAX_TEXT: usize = 16 * 1024;
+const MAX_MESSAGES: usize = 128;
+const MAX_PENDING: usize = 8;
+
+/// Deadlines are explicit so process tests can exercise real timeouts quickly.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    pub reply: Duration,
+    pub turn: Duration,
+    pub confirmation: Duration,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            reply: Duration::from_secs(150),
+            turn: Duration::from_secs(900),
+            confirmation: Duration::from_secs(120),
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+pub struct Message {
+    role: String,
+    text: String,
+    tool: Option<String>,
+    error: bool,
+    stop_reason: Option<String>,
+    truncated: bool,
+}
+#[derive(Clone, Serialize)]
+pub struct Submission {
+    id: String,
+    status: &'static str,
+    error: Option<String>,
+}
+#[derive(Clone, Serialize)]
+pub struct Confirmation {
+    id: String,
+    title: String,
+    message: String,
+    expires_at: u64,
+    #[serde(skip)]
+    rpc_id: String,
+    #[serde(skip)]
+    deadline: Instant,
+}
+#[derive(Clone, Serialize)]
+pub struct Snapshot {
+    version: u64,
+    generation: u64,
+    connected: bool,
+    phase: &'static str,
+    model: String,
+    provider: &'static str,
+    session: &'static str,
+    messages: VecDeque<Message>,
+    streaming: String,
+    tools: VecDeque<Value>,
+    confirmations: Vec<Confirmation>,
+    submissions: VecDeque<Submission>,
+    error: Option<String>,
+    notice: Option<String>,
+    truncated: bool,
+}
+struct Pending {
+    command: &'static str,
+    deadline: Instant,
+}
+struct State {
+    view: Snapshot,
+    nonce: String,
+    serial: u64,
+    pending: HashMap<String, Pending>,
+    turn_deadline: Option<Instant>,
+}
+impl State {
+    fn id(&mut self) -> String {
+        self.serial += 1;
+        format!("{}-{}-{}", self.nonce, self.view.generation, self.serial)
+    }
+    fn command(&mut self, kind: &'static str, limits: Limits) -> Result<Value, String> {
+        if self.pending.len() >= MAX_PENDING {
+            return Err("Too many pending Butler requests".into());
+        }
+        let id = self.id();
+        self.pending.insert(
+            id.clone(),
+            Pending {
+                command: kind,
+                deadline: Instant::now() + limits.reply,
+            },
+        );
+        Ok(json!({"id":id,"type":kind}))
+    }
+    fn fail(&mut self, error: impl Into<String>) {
+        let error = clip(&error.into(), MAX_TEXT).0;
+        self.view.connected = false;
+        self.view.phase = "offline";
+        self.view.error = Some(error.clone());
+        self.view.confirmations.clear();
+        self.pending.clear();
+        self.turn_deadline = None;
+        for receipt in &mut self.view.submissions {
+            if receipt.status == "submitted" {
+                receipt.status = "uncertain";
+                receipt.error = Some(error.clone());
+            }
+        }
+        self.view.version += 1;
+    }
+    fn message(&mut self, value: &Value) {
+        let role = value["role"].as_str().unwrap_or("");
+        if !matches!(role, "user" | ASSISTANT_ROLE | "toolResult") {
+            return;
+        }
+        let (text, truncated) = content_text(&value["content"]);
+        let error = value["isError"] == true || value["stopReason"] == "error";
+        if role == ASSISTANT_ROLE {
+            self.view.streaming.clear();
+            if value["stopReason"] == "aborted" {
+                self.view.phase = "interrupting";
+            }
+            self.view.error = if error {
+                Some(
+                    clip(
+                        value["errorMessage"]
+                            .as_str()
+                            .unwrap_or("Butler response failed"),
+                        MAX_TEXT,
+                    )
+                    .0,
+                )
+            } else {
+                None
+            };
+        }
+        if self.view.messages.len() == MAX_MESSAGES {
+            self.view.messages.pop_front();
+            self.view.truncated = true;
+        }
+        self.view.messages.push_back(Message {
+            role: if role == "toolResult" { "tool" } else { role }.into(),
+            text,
+            tool: value["toolName"].as_str().map(|s| clip(s, 256).0),
+            error,
+            stop_reason: value["stopReason"].as_str().map(|s| clip(s, 128).0),
+            truncated,
+        });
+    }
+}
+
+struct Running {
+    input: Arc<AsyncMutex<ChildStdin>>,
+    reader: JoinHandle<()>,
+    stderr: JoinHandle<()>,
+    owner: JoinHandle<()>,
+}
+pub struct Manager {
+    launch: Result<Launch, String>,
+    limits: Limits,
+    state: Arc<Mutex<State>>,
+    running: AsyncMutex<Option<Running>>,
+}
+impl Manager {
+    pub fn from_env() -> Arc<Self> {
+        Self::build(
+            Launch::from_env().map_err(|e| e.to_string()),
+            Limits::default(),
+        )
+    }
+    pub fn new(launch: Launch, limits: Limits) -> Arc<Self> {
+        Self::build(Ok(launch), limits)
+    }
+    fn build(launch: Result<Launch, String>, limits: Limits) -> Arc<Self> {
+        let mut random = [0u8; 16];
+        OsRng.fill_bytes(&mut random);
+        Arc::new(Self {
+            state: Arc::new(Mutex::new(State {
+                view: Snapshot {
+                    version: 0,
+                    generation: 0,
+                    connected: false,
+                    phase: "closed",
+                    model: launch
+                        .as_ref()
+                        .map(|l| l.settings.model.clone())
+                        .unwrap_or_default(),
+                    provider: "ayeaye",
+                    session: "remote",
+                    messages: VecDeque::new(),
+                    streaming: String::new(),
+                    tools: VecDeque::new(),
+                    confirmations: Vec::new(),
+                    submissions: VecDeque::new(),
+                    error: launch.as_ref().err().cloned(),
+                    notice: None,
+                    truncated: false,
+                },
+                nonce: random.iter().map(|b| format!("{b:02x}")).collect(),
+                serial: 0,
+                pending: HashMap::new(),
+                turn_deadline: None,
+            })),
+            launch,
+            limits,
+            running: AsyncMutex::new(None),
+        })
+    }
+    pub fn snapshot(&self) -> Snapshot {
+        self.state.lock().unwrap().view.clone()
+    }
+
+    pub async fn shutdown(&self) {
+        self.stop(&mut *self.running.lock().await).await;
+    }
+
+    async fn stop(&self, running: &mut Option<Running>) {
+        self.state.lock().unwrap().fail("Butler process stopped");
+        if let Some(old) = running.take() {
+            // The owner kills and reaps before a new process can reuse this file.
+            let _ = old.owner.await;
+            old.reader.abort();
+            old.stderr.abort();
+            let _ = old.reader.await;
+            let _ = old.stderr.await;
+        }
+    }
+    async fn start(&self, reset: bool) -> Result<(), String> {
+        let mut running = self.running.lock().await;
+        if !reset && self.state.lock().unwrap().view.connected {
+            return Ok(());
+        }
+        self.stop(&mut running).await;
+        let launch = self.launch.as_ref().map_err(Clone::clone)?.clone();
+        let prepared = launch.clone();
+        let command = tokio::task::spawn_blocking(move || {
+            if reset && prepared.remote_session().exists() {
+                let stamp = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_nanos();
+                std::fs::rename(
+                    prepared.remote_session(),
+                    prepared.root.join(format!("remote/session-{stamp}.jsonl")),
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            prepared.command(true).map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let mut child = tokio::process::Command::from(command)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| format!("Could not start Pi: {e}"))?;
+        let input = Arc::new(AsyncMutex::new(child.stdin.take().unwrap()));
+        let output = child.stdout.take().unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let generation = {
+            let mut s = self.state.lock().unwrap();
+            s.view.generation += 1;
+            s.view.version += 1;
+            s.view.connected = true;
+            s.view.phase = "starting";
+            s.view.error = None;
+            s.view.notice = None;
+            s.view.streaming.clear();
+            s.view.messages.clear();
+            s.view.tools.clear();
+            s.view.truncated = false;
+            s.view.generation
+        };
+        let state = Arc::clone(&self.state);
+        let writer = Arc::clone(&input);
+        let limits = self.limits;
+        let reader = tokio::spawn(async move {
+            let mut output = BufReader::new(output);
+            loop {
+                let event = match read_event(&mut output).await {
+                    Ok(Some(event)) => event,
+                    Ok(None) => {
+                        let mut s = state.lock().unwrap();
+                        if s.view.connected {
+                            s.fail("Pi closed its RPC output; reopen to recover the saved session. No message was resent.");
+                        }
+                        break;
+                    }
+                    Err(error) => {
+                        let mut s = state.lock().unwrap();
+                        if s.view.connected {
+                            s.fail(error);
+                        }
+                        break;
+                    }
+                };
+                let outgoing = {
+                    let mut s = state.lock().unwrap();
+                    if s.view.generation != generation || !s.view.connected {
+                        break;
+                    }
+                    consume(&mut s, event, limits)
+                };
+                for command in outgoing {
+                    if let Err(e) = write(&writer, &command).await {
+                        state.lock().unwrap().fail(e);
+                        return;
+                    }
+                }
+            }
+        });
+        let state = Arc::clone(&self.state);
+        let writer = Arc::clone(&input);
+        let owner = tokio::spawn(async move {
+            loop {
+                match tokio::time::timeout(Duration::from_millis(100), child.wait()).await {
+                    Ok(status) => {
+                        let mut s = state.lock().unwrap();
+                        if s.view.generation == generation && s.view.connected {
+                            s.fail(format!("Pi exited ({status:?}); reopen to recover the saved session. No message was resent."));
+                        }
+                        break;
+                    }
+                    Err(_) => {
+                        let outgoing = {
+                            let mut s = state.lock().unwrap();
+                            let now = Instant::now();
+                            if s.pending.values().any(|p| p.deadline <= now)
+                                || s.turn_deadline.is_some_and(|t| t <= now)
+                            {
+                                s.fail("Pi timed out; submission may have run. Reopen and inspect the recovered session before retrying.");
+                            }
+                            let mut out = Vec::new();
+                            s.view.confirmations.retain(|c|{if c.deadline<=now {out.push(json!({"type":"extension_ui_response","id":c.rpc_id,"cancelled":true}));false}else{true}});
+                            if !out.is_empty() {
+                                s.view.notice =
+                                    Some("Confirmation expired and was declined.".into());
+                                s.view.version += 1;
+                                if s.view.confirmations.is_empty() && s.view.phase == "confirming" {
+                                    s.view.phase = "running";
+                                }
+                            }
+                            out
+                        };
+                        if !state.lock().unwrap().view.connected {
+                            let _ = child.kill().await;
+                            break;
+                        }
+                        for command in outgoing {
+                            if let Err(e) = write(&writer, &command).await {
+                                state.lock().unwrap().fail(e);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        let stderr = tokio::spawn(async move {
+            let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
+        });
+        *running = Some(Running {
+            input: Arc::clone(&input),
+            reader,
+            stderr,
+            owner,
+        });
+        let command = self
+            .state
+            .lock()
+            .unwrap()
+            .command("get_messages", self.limits)?;
+        if let Err(error) = write(&input, &command).await {
+            self.state.lock().unwrap().fail(&error);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    /// Only these five typed actions reach the process; state reads never start it.
+    pub async fn action(&self, action: &str, body: &[u8]) -> Answered {
+        match self.apply(action, body).await {
+            Ok(value) => Answered {
+                status: if matches!(action, "start" | "send" | "interrupt" | "reset") {
+                    202
+                } else {
+                    200
+                },
+                body: value.to_string(),
+            },
+            Err((status, error)) => Answered {
+                status,
+                body: json!({"error":error}).to_string(),
+            },
+        }
+    }
+    async fn apply(&self, action: &str, body: &[u8]) -> Result<Value, (u16, String)> {
+        if body.len() > MAX_TEXT * 2 {
+            return Err((413, "Butler request is too large".into()));
+        }
+        if action == "start" || action == "reset" {
+            if action == "reset" {
+                let request: Reset = parse(body)?;
+                if !request.confirmed {
+                    return Err((400, "Reset needs explicit confirmation".into()));
+                }
+            } else {
+                let _: Empty = parse(body)?;
+            }
+            self.start(action == "reset").await.map_err(|e| {
+                self.state.lock().unwrap().fail(&e);
+                (503, e)
+            })?;
+            return Ok(json!({"snapshot":self.snapshot()}));
+        }
+        // Serialize writes with start/reset so no accepted write reaches an old owner.
+        let running = self.running.lock().await;
+        let Some(running) = running.as_ref() else {
+            return Err((409, "Open Butler first".into()));
+        };
+        let commands = {
+            let mut s = self.state.lock().unwrap();
+            if !s.view.connected {
+                return Err((
+                    409,
+                    "Butler is offline; reopen to recover its session".into(),
+                ));
+            }
+            match action {
+                "send" => {
+                    let request: Send = parse(body)?;
+                    if request.text.trim().is_empty() || request.text.len() > MAX_TEXT {
+                        return Err((400, "Message must contain 1–16384 bytes of text".into()));
+                    }
+                    if s.turn_deadline.is_some()
+                        || s.view.phase == "starting"
+                        || !s.pending.is_empty()
+                        || !s.view.confirmations.is_empty()
+                    {
+                        return Err((
+                            409,
+                            "Butler is still processing the previous request".into(),
+                        ));
+                    }
+                    let mut command = s.command("prompt", self.limits).map_err(|e| (429, e))?;
+                    command["message"] = json!(request.text);
+                    let id = command["id"].as_str().unwrap().to_string();
+                    if s.view.submissions.len() == 16 {
+                        s.view.submissions.pop_front();
+                    }
+                    s.view.submissions.push_back(Submission {
+                        id,
+                        status: "submitted",
+                        error: None,
+                    });
+                    s.view.phase = "running";
+                    s.view.error = None;
+                    s.view.notice = None;
+                    s.turn_deadline = Some(Instant::now() + self.limits.turn);
+                    vec![command]
+                }
+                "confirm" => {
+                    let request: Confirm = parse(body)?;
+                    let Some(index) = s
+                        .view
+                        .confirmations
+                        .iter()
+                        .position(|c| c.id == request.id && c.deadline > Instant::now())
+                    else {
+                        return Err((
+                            409,
+                            "Confirmation is unknown, expired, or already answered".into(),
+                        ));
+                    };
+                    let confirmation = s.view.confirmations.remove(index);
+                    if s.view.confirmations.is_empty() {
+                        s.view.phase = "running";
+                    }
+                    vec![
+                        json!({"type":"extension_ui_response","id":confirmation.rpc_id,"confirmed":request.confirmed}),
+                    ]
+                }
+                "interrupt" => {
+                    let _: Empty = parse(body)?;
+                    if s.view.phase == "interrupting" || s.view.phase == "starting" {
+                        return Err((409, "Butler is already changing state".into()));
+                    }
+                    s.view.phase = "interrupting";
+                    let mut commands = vec![
+                        s.command("clear_queue", self.limits)
+                            .map_err(|e| (429, e))?,
+                    ];
+                    for c in s.view.confirmations.drain(..) {
+                        commands.push(
+                            json!({"type":"extension_ui_response","id":c.rpc_id,"cancelled":true}),
+                        );
+                    }
+                    commands
+                }
+                _ => return Err((404, "Unknown Butler action".into())),
+            }
+        };
+        let request_id = commands
+            .first()
+            .filter(|_| action != "confirm")
+            .and_then(|c| c["id"].as_str())
+            .map(str::to_owned);
+        for command in commands {
+            if let Err(error) = write(&running.input, &command).await {
+                self.state.lock().unwrap().fail(&error);
+                return Err((503, error));
+            }
+        }
+        self.state.lock().unwrap().view.version += 1;
+        Ok(json!({"request_id":request_id,"snapshot":self.snapshot()}))
+    }
+}
+impl Drop for Manager {
+    fn drop(&mut self) {
+        self.state.lock().unwrap().fail("Butler owner closed");
+        if let Some(running) = self.running.get_mut().take() {
+            running.reader.abort();
+            running.stderr.abort();
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Send {
+    text: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Confirm {
+    id: String,
+    confirmed: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reset {
+    confirmed: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+fn parse<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, (u16, String)> {
+    serde_json::from_slice(if bytes.is_empty() { b"{}" } else { bytes })
+        .map_err(|_| (400, "Invalid Butler request".into()))
+}
+fn clip(text: &str, max: usize) -> (String, bool) {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    (text[..end].into(), text.len() > end)
+}
+fn content_text(value: &Value) -> (String, bool) {
+    if let Some(text) = value.as_str() {
+        return clip(text, MAX_TEXT);
+    }
+    let mut text = String::new();
+    let mut truncated = false;
+    if let Some(blocks) = value.as_array() {
+        for block in blocks {
+            if block["type"] == "text" {
+                if !text.is_empty() {
+                    if text.len() < MAX_TEXT {
+                        text.push('\n');
+                    } else {
+                        truncated = true;
+                    }
+                }
+                let (part, cut) = clip(
+                    block["text"].as_str().unwrap_or(""),
+                    MAX_TEXT.saturating_sub(text.len()),
+                );
+                text.push_str(&part);
+                truncated |= cut;
+            }
+        }
+    }
+    (text, truncated)
+}
+async fn write(input: &AsyncMutex<ChildStdin>, value: &Value) -> Result<(), String> {
+    let mut bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
+    bytes.push(b'\n');
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let mut input = input.lock().await;
+        input.write_all(&bytes).await?;
+        input.flush().await
+    })
+    .await
+    .map_err(|_| "Pi input timed out; request may have been delivered".to_string())?
+    .map_err(|e| format!("Pi input failed: {e}"))
+}
+async fn read_event(
+    output: &mut BufReader<tokio::process::ChildStdout>,
+) -> Result<Option<Value>, String> {
+    let mut line = Vec::new();
+    loop {
+        let bytes = output.fill_buf().await.map_err(|e| e.to_string())?;
+        if bytes.is_empty() {
+            return if line.is_empty() {
+                Ok(None)
+            } else {
+                Err("Pi ended within a JSONL record".into())
+            };
+        }
+        let end = bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .map(|i| i + 1)
+            .unwrap_or(bytes.len());
+        if line.len() + end > MAX_LINE {
+            return Err(
+                "Pi exceeded the 8 MiB JSONL limit; inspect or reset the remote session".into(),
+            );
+        }
+        line.extend_from_slice(&bytes[..end]);
+        output.consume(end);
+        if line.last() == Some(&b'\n') {
+            return serde_json::from_slice(&line)
+                .map(Some)
+                .map_err(|_| "Pi emitted invalid JSONL".into());
+        }
+    }
+}
+
+fn consume(s: &mut State, event: Value, limits: Limits) -> Vec<Value> {
+    s.view.version += 1;
+    let mut out = Vec::new();
+    match event["type"].as_str().unwrap_or("") {
+        "response" => {
+            let id = event["id"].as_str().unwrap_or("");
+            let Some(pending) = s.pending.remove(id) else {
+                return out;
+            };
+            if event["command"] != pending.command {
+                s.fail("Pi response did not match its request ID");
+                return out;
+            }
+            let success = event["success"] == true;
+            let error = clip(
+                event["error"].as_str().unwrap_or("Pi rejected the request"),
+                MAX_TEXT,
+            )
+            .0;
+            if pending.command == "prompt" {
+                if let Some(receipt) = s.view.submissions.iter_mut().find(|r| r.id == id) {
+                    receipt.status = if success { "accepted" } else { "rejected" };
+                    receipt.error = (!success).then_some(error.clone());
+                }
+                if !success {
+                    s.view.error = Some(error);
+                    s.view.phase = "error";
+                    s.turn_deadline = None;
+                }
+            } else if !success {
+                s.fail(error);
+            } else if pending.command == "get_messages" {
+                if let Some(messages) = event["data"]["messages"].as_array() {
+                    s.view.messages.clear();
+                    s.view.truncated = messages.len() > MAX_MESSAGES;
+                    for message in messages
+                        .iter()
+                        .skip(messages.len().saturating_sub(MAX_MESSAGES))
+                    {
+                        s.message(message);
+                    }
+                    s.view.phase = if s.view.confirmations.is_empty() {
+                        "idle"
+                    } else {
+                        "confirming"
+                    };
+                } else {
+                    s.fail("Pi returned no recoverable message list");
+                }
+            } else if pending.command == "clear_queue" {
+                match s.command("abort", limits) {
+                    Ok(command) => out.push(command),
+                    Err(error) => s.fail(error),
+                }
+            } else if pending.command == "abort" {
+                s.view.phase = "interrupted";
+                s.turn_deadline = None;
+            }
+        }
+        "agent_start" => {
+            if s.view.phase != "interrupting" {
+                s.view.phase = if s.view.confirmations.is_empty() {
+                    "running"
+                } else {
+                    "confirming"
+                };
+            }
+        }
+        "message_start" => {
+            if event["message"]["role"] == ASSISTANT_ROLE {
+                s.view.streaming = content_text(&event["message"]["content"]).0;
+            }
+        }
+        "message_update" => {
+            let delta = &event["assistantMessageEvent"];
+            if delta["type"] == "text_delta" {
+                let remaining = MAX_TEXT.saturating_sub(s.view.streaming.len());
+                let (text, truncated) = clip(delta["delta"].as_str().unwrap_or(""), remaining);
+                s.view.streaming.push_str(&text);
+                s.view.truncated |= truncated;
+            }
+        }
+        "message_end" => s.message(&event["message"]),
+        "agent_settled" => {
+            s.view.phase = if matches!(s.view.phase, "interrupting" | "interrupted") {
+                "interrupted"
+            } else if s.view.error.is_some() {
+                "error"
+            } else {
+                "settled"
+            };
+            s.turn_deadline = None;
+            s.view.confirmations.clear();
+        }
+        "auto_retry_start" => {
+            s.view.phase = "running";
+            s.view.notice = Some("Pi is retrying the response.".into());
+        }
+        "compaction_end" => {
+            if let Some(error) = event["errorMessage"].as_str() {
+                s.view.error = Some(clip(error, MAX_TEXT).0);
+            }
+            if event["willRetry"] == true {
+                s.view.notice = Some("Pi is retrying after compaction.".into());
+            }
+        }
+        "summarization_retry_scheduled" => {
+            s.view.notice = Some("Pi is retrying its context summary.".into());
+        }
+        "auto_retry_end" => {
+            if event["success"] == false {
+                s.view.error = Some(
+                    clip(
+                        event["finalError"]
+                            .as_str()
+                            .unwrap_or("Pi exhausted its retries"),
+                        MAX_TEXT,
+                    )
+                    .0,
+                );
+            } else {
+                s.view.error = None;
+            }
+        }
+        "extension_error" => {
+            s.view.error = Some(
+                clip(
+                    event["error"].as_str().unwrap_or("Butler extension failed"),
+                    MAX_TEXT,
+                )
+                .0,
+            )
+        }
+        "tool_execution_start" | "tool_execution_update" | "tool_execution_end" => {
+            let id = clip(event["toolCallId"].as_str().unwrap_or(""), 256).0;
+            let mut tool = json!({"id":id,"name":clip(event["toolName"].as_str().unwrap_or("tool"),256).0,"status":"running","text":""});
+            if event["type"] == "tool_execution_update" {
+                tool["text"] = json!(content_text(&event["partialResult"]["content"]).0);
+            }
+            if event["type"] == "tool_execution_end" {
+                tool["text"] = json!(content_text(&event["result"]["content"]).0);
+                tool["status"] = json!(if event["isError"] == true {
+                    "error"
+                } else {
+                    "finished"
+                });
+            }
+            if let Some(old) = s.view.tools.iter_mut().find(|t| t["id"] == id) {
+                *old = tool;
+            } else {
+                if s.view.tools.len() == 32 {
+                    s.view.tools.pop_front();
+                }
+                s.view.tools.push_back(tool);
+            }
+        }
+        "extension_ui_request" => {
+            let id = event["id"].as_str().unwrap_or("");
+            let method = event["method"].as_str().unwrap_or("");
+            if id.len() > 256 || id.is_empty() {
+                s.fail("Pi sent an invalid UI request ID");
+                return out;
+            }
+            if matches!(
+                method,
+                "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text"
+            ) {
+                if method == "notify" {
+                    s.view.notice = Some(clip(event["message"].as_str().unwrap_or(""), MAX_TEXT).0);
+                }
+            } else if method == "confirm"
+                && s.view.phase != "interrupting"
+                && s.view.confirmations.len() < 4
+                && event["title"].as_str().is_some_and(|t| t.len() <= 1024)
+                && event["message"].as_str().is_some_and(|t| t.len() <= 8192)
+            {
+                if s.view.confirmations.iter().any(|c| c.rpc_id == id) {
+                    s.fail("Pi reused an outstanding confirmation ID");
+                    return out;
+                }
+                let timeout = event["timeout"]
+                    .as_u64()
+                    .map(Duration::from_millis)
+                    .unwrap_or(limits.confirmation)
+                    .min(limits.confirmation);
+                let public = s.id();
+                let expires = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    + timeout;
+                s.view.confirmations.push(Confirmation {
+                    id: public,
+                    title: event["title"].as_str().unwrap().into(),
+                    message: event["message"].as_str().unwrap().into(),
+                    expires_at: expires.as_millis() as u64,
+                    rpc_id: id.into(),
+                    deadline: Instant::now() + timeout,
+                });
+                s.view.phase = "confirming";
+            } else {
+                out.push(json!({"type":"extension_ui_response","id":id,"cancelled":true}));
+                s.view.notice =
+                    Some("Unsupported, oversized, or interrupted dialog was declined.".into());
+            }
+        }
+        _ => {} // agent_end precedes retries; only agent_settled closes the run.
+    }
+    out
+}

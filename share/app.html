@@ -529,41 +529,59 @@
   #carLeave{align-self:center;border:0;background:none;color:var(--faint);
             font-size:11px;text-decoration:underline;padding:8px}
 
-  /* Kanagawa Dragon surfaces, with Wave blue for source and focus accents. */
+  /* Compact Kanagawa dashboard; controls keep their full touch targets. */
   body{background:var(--bg0)}
-  header{padding:12px 20px;background:var(--bg0)}
+  header{height:52px;padding:4px 16px;background:var(--bg0)}
   header .brand b{font-size:17px;letter-spacing:-.03em}
   #conn{border:0;background:none;padding:0;font-weight:400}
   #host{color:var(--muted);font-size:12px;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .shell-page{flex:1;min-height:0;overflow:auto;padding:28px 22px 32px}
-  .shell-page[hidden],#remoteArea[hidden]{display:none}
-  .eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:650}
-  .shell-page h1{font-size:34px;letter-spacing:-.045em;line-height:1.13;margin:18px 0 14px;font-weight:600;text-wrap:balance}
-  .shell-page h2{font-size:19px;letter-spacing:-.02em;margin:0;font-weight:600}
-  .shell-page p{color:var(--muted);line-height:1.65;margin:10px 0 18px;font-size:14px}
-  .shell-page .intro{font-size:16px;max-width:32ch}
-  .shell-action{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;
-    border:1px solid var(--line2);border-radius:12px;background:var(--panel);padding:12px 16px;
-    color:var(--fg);text-decoration:none;font-size:14px;text-align:left;font-weight:600}
-  .shell-action.primary{background:var(--green);border-color:var(--green);color:var(--bg0)}
-  .shell-action:disabled{opacity:.5;cursor:default}
-  .shell-action + .shell-action{margin-top:8px}
-  .shell-action svg,.app-nav svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
-  .section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:32px 0 14px}
+  .shell-page{flex:1;min-height:0;overflow:auto;padding:12px 16px 24px}
+  [hidden],.shell-page[hidden],#remoteArea[hidden]{display:none!important}
+  .shell-page h1{font-size:20px;letter-spacing:-.03em;margin:0;font-weight:600}
+  .shell-page h2{font-size:14px;margin:0;font-weight:600}
+  .shell-page p{color:var(--muted);margin:8px 0;font-size:13px}
+  .section-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;margin:0}
+  .shell-page a{min-width:44px}
   .section-heading a{color:var(--blue);font-size:13px;min-height:44px;display:flex;align-items:center}
-  .attention-row{display:block;padding:17px 0;border-top:1px solid var(--line);color:var(--fg);text-decoration:none}
-  .attention-row strong{display:block;font-size:15px;font-weight:600;overflow-wrap:anywhere}
-  .attention-row span{display:block;color:var(--muted);font-size:13px;margin-top:5px;overflow-wrap:anywhere}
-  .attention-row .source-state{color:var(--yellow);font-size:11px;letter-spacing:.07em;text-transform:uppercase;margin:0 0 5px}
-  .attention-row .source-link{color:var(--blue);margin-top:10px}
-  .quiet-card{padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
-  .quiet-card p:last-child{margin-bottom:0}
-  #homeAvailability{font-size:12px;margin-top:14px}
-  #homeAvailability.err{color:var(--danger-text)}
-  #homeRefresh{border:0;background:none;color:var(--blue);min-height:44px;padding:0 8px;font-size:13px}
+  .count{font:12px var(--mono);color:var(--muted);margin-left:6px}
+  .shell-page button,.shell-page summary{min-height:44px;border:1px solid var(--line2);border-radius:6px;background:none;padding:0 12px}
+  .shell-page summary{display:flex;align-items:center;cursor:pointer;font-size:13px}
+  .shell-page button:disabled{opacity:.5;cursor:default}
+  .shell-page button:hover,.shell-page summary:hover{background:var(--panel)}
+  .shell-page button.primary{background:var(--green);color:var(--bg0);border-color:var(--green)}
+  .shell-page .text-button{border:0;color:var(--blue);padding:0 8px}
+  .attention-row{display:block;min-height:66px;padding:10px 0;border-bottom:1px solid var(--line);color:var(--fg);text-decoration:none;overflow-wrap:anywhere}
+  .attention-row strong{font-size:14px;font-weight:600}
+  .attention-row .source-state{float:right;font-size:12px;color:var(--yellow)}
+  .attention-row .source-meta{display:block;color:var(--muted);font-size:12px;margin-top:4px}
+  #needsMe .attention-row{padding:10px 12px;border-left:2px solid var(--yellow);background:var(--panel2);margin:0 0 8px;border-radius:0 6px 6px 0}
+  .source-excerpt{display:block;font-size:14px;margin-top:6px}
+  #homeSummary,#homeAvailability{font-size:12px;color:var(--muted)}
+  #homeAvailability.err,.chat-error{color:var(--danger-text)}
+  #chatComposer{display:flex;gap:8px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);padding:5px;margin:4px 0 12px;align-items:flex-end}
+  #chatDraft{min-width:0;flex:1;resize:vertical;min-height:44px;max-height:180px;border:0;background:none;color:var(--fg);font:16px/22px var(--sans);padding:11px 6px}
+  #chatMic{width:44px;padding:10px;flex:none}
+  #chatMic svg,.app-nav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  #chatPhase{font-size:12px;color:var(--muted);margin-left:auto}
+  #chatOptions{margin-bottom:8px}
+  #chatOptions summary{width:max-content;border:0;color:var(--blue);padding:0 8px}
+  .chat-controls{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+  #chatModel,#chatSource{overflow-wrap:anywhere}
+  #chatHistory{max-height:52vh;overflow:auto;overscroll-behavior:contain}
+  #chatHistory .m{margin:8px 0;border-radius:6px;padding:8px 10px}
+  #chatHistory pre,#chatConfirmations pre{font:14px/1.5 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+  #chatHistory summary{border:0;padding:0;color:var(--muted)}
+  #chatTools summary{border:0;padding:0;color:var(--muted)}
+  #chatTools pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono)}
+  #chatConfirmations article{border-left:2px solid var(--yellow);padding:10px 12px;background:var(--panel2);margin:8px 0}
+  #chatConfirmations h3{font-size:14px;margin:0}
+  #chatError{margin:8px 0;overflow-wrap:anywhere}
+  #chatError pre{white-space:pre-wrap;font:13px/1.5 var(--mono)}
+  #chatNotice,#chatDelivery{font-size:12px;color:var(--muted);margin:4px 0}
+  #chatSource{font-size:12px;color:var(--muted)}
   #remoteArea{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
-  #workHeading{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px;gap:10px}
-  #workHeading h1{font-size:23px;font-weight:600;letter-spacing:-.035em;margin:0}
+  #workHeading{display:flex;align-items:center;justify-content:space-between;padding:4px 16px;gap:10px}
+  #workHeading h1{font-size:20px;font-weight:600;margin:0}
   #workHeading a{color:var(--blue);font-size:13px;min-height:44px;display:flex;align-items:center}
   #butlerHomeBack{border:0;background:none;color:var(--blue);min-height:44px;padding:0;font-size:13px}
   #butlerbar{padding:4px 16px;flex-wrap:wrap}
@@ -572,30 +590,26 @@
   .mode{min-height:44px;padding:6px 9px}
   #target{display:none}
   #ovstatus{position:static;width:auto;height:auto;clip-path:none;color:var(--danger-text);font-size:13px}
-  #spaces.app-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:none;
-    border-top:1px solid var(--line);border-bottom:0;padding:8px 16px;background:var(--bg0)}
-  #spaces.app-nav a{display:flex;flex-direction:column;align-items:center;gap:4px;justify-content:center;min-height:52px;
-    color:var(--muted);text-decoration:none;font-size:11px;border-radius:10px}
+  #spaces.app-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:none;border-top:1px solid var(--line);padding:6px 12px;background:var(--bg0)}
+  #spaces.app-nav a{display:flex;align-items:center;gap:7px;justify-content:center;min-height:44px;color:var(--muted);text-decoration:none;font-size:14px;border-radius:6px}
   #spaces.app-nav a[aria-current=page]{background:var(--panel);color:var(--green)}
   .app-nav a:active,.attention-row:active{background:var(--panel)}
   body:not(.remote-open) footer{display:none}
-  #recordingDock{display:flex;align-items:center;gap:12px;flex:none;padding:10px 16px;background:var(--panel);border-top:1px solid var(--line)}
-  #recordingDock[hidden]{display:none}
+  #recordingDock{display:flex;align-items:center;gap:12px;flex:none;padding:8px 16px;background:var(--panel);border-top:1px solid var(--line)}
   #recordingDock span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px;color:var(--muted)}
-  #stopDictation{min-height:44px;border:1px solid var(--red);border-radius:10px;background:none;color:var(--fg);padding:8px 12px}
-  #dropsList article{margin:12px 0;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel2);overflow-wrap:anywhere}
-  #dropsList h3{font-size:15px;margin:0 0 6px}
-  #dropsList a{color:var(--blue);display:block;padding:10px 0;min-height:44px}
-  #dropsList button{min-height:44px;border:1px solid var(--line2);background:var(--panel);border-radius:9px;padding:8px 12px}
+  #stopDictation{min-height:44px;border:1px solid var(--red);border-radius:6px;background:none;color:var(--fg);padding:8px 12px}
+  .drops-toolbar{display:flex;gap:8px;margin:4px 0 8px}
+  .drops-toolbar button{flex:1;padding:0 8px;font-size:13px}
+  #dropsList article{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+  #dropsList .drop-info{flex:1;min-width:100px}
+  #dropsList h3{font-size:14px;margin:0}
+  #dropsList p{font-size:12px;margin:4px 0}
+  #dropsList a{color:var(--blue);display:inline-flex;align-items:center;min-height:44px;font-size:13px}
   #dropTargetHint{font-size:12px;overflow-wrap:anywhere}
   #dropsRambleStatus.err{color:var(--danger-text)}
-  body.compact .shell-page{padding-top:16px}
-  body.compact #workHeading{padding-top:4px;padding-bottom:0}
   body.compact #spaces.app-nav{padding-top:3px;padding-bottom:3px}
-  body.compact #spaces.app-nav a{min-height:44px;flex-direction:row;gap:8px}
-  body.compact #spaces.app-nav svg{width:18px;height:18px}
   body.car #spaces,body.car .shell-page,body.car #remoteArea,body.car #recordingDock{display:none}
-  @media(max-width:350px){.shell-page{padding-left:16px;padding-right:16px}header{padding-left:16px;padding-right:16px}.shell-page h1{font-size:30px}}
+  @media(max-width:350px){.shell-page{padding-left:12px;padding-right:12px}#spaces.app-nav{padding-left:8px;padding-right:8px}}
 </style>
 </head>
 <body>
@@ -615,29 +629,41 @@
   <span id="host">…</span>
 </header>
 <main id="butlerHome" class="shell-page">
-  <span class="eyebrow">Butler / your workspace</span>
-  <h1 tabindex="-1">Your work,<br>within reach.</h1>
-  <p id="homeSummary" class="intro">Checking your sessions…</p>
-  <button id="openButler" class="shell-action primary" type="button">Talk to Butler <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
-  <p id="homeAvailability" role="status">Loading current overview…</p>
-  <div class="section-heading"><h2>Needs me</h2><button id="homeRefresh" type="button">Refresh</button></div>
-  <div id="needsMe"><p>Checking for waiting conversations…</p></div>
-  <div class="section-heading"><h2>Pick up a thread</h2><a href="#work" data-section="work" data-sessions>All work →</a></div>
-  <div class="quiet-card"><p>Open a session, read the source, or give the next direction.</p><a class="shell-action" href="#work" data-section="work" data-sessions>Go to Work <span aria-hidden="true">→</span></a></div>
+  <div class="section-heading"><h1 tabindex="-1">Butler</h1><span id="chatPhase" role="status">Loading…</span><button id="chatMore" class="text-button" type="button" aria-expanded="false" aria-controls="chatOptions">Session</button></div>
+  <form id="chatComposer">
+    <textarea id="chatDraft" rows="1" aria-label="Message Butler" aria-describedby="chatDelivery chatError" placeholder="Message Butler…"></textarea>
+    <button id="chatMic" type="button" aria-label="Dictate to Butler"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg></button>
+    <button id="chatSend" class="primary" type="submit">Send</button>
+  </form>
+  <div id="chatOptions" hidden>
+    <p id="chatModel"></p>
+    <p>Model: <code>AYEAYE_BUTLER_MODEL</code> in daemon configuration.</p>
+    <details><summary>Selected work</summary><p id="chatSource"></p><button id="chatAddSource" type="button">Add source to draft</button></details>
+    <div class="chat-controls"><button id="chatStart" type="button">Open chat</button><button id="chatReset" type="button">Reset chat</button><button id="openButler" type="button">Terminal Butler</button></div>
+    <p>Terminal Butler has separate history.</p>
+  </div>
+  <div id="chatDelivery" role="status" hidden></div>
+  <div id="chatError" class="chat-error" role="alert" hidden></div>
+  <button id="chatReview" type="button" hidden>History checked · unlock draft</button>
+  <p id="chatNotice" hidden></p>
+  <div id="chatConfirmations"></div>
+  <div id="chatHistory" role="log" aria-label="Butler conversation" aria-live="polite" hidden></div>
+  <div id="chatTools" hidden></div>
+  <button id="chatInterrupt" type="button" hidden>Interrupt</button>
+  <div class="section-heading"><h2>Waiting <span id="waitingCount" class="count"></span></h2><span id="homeSummary"></span></div>
+  <div id="needsMe">Loading…</div>
+  <div class="section-heading"><h2>Sessions <span id="sessionCount" class="count"></span></h2><a href="#work" data-section="work" data-sessions>Work ↗</a></div>
+  <div id="homeSessions"></div>
+  <section id="homeDropsSection" hidden><div class="section-heading"><h2>Drops <span id="homeDropsCount" class="count"></span></h2><a href="#drops" data-section="drops">All ↗</a></div><div id="homeDrops"></div></section>
+  <div class="section-heading"><span id="homeAvailability" role="status"></span><button id="homeRefresh" class="text-button" type="button">Refresh</button></div>
 </main>
 <main id="dropsPage" class="shell-page" hidden>
-  <span class="eyebrow">Capture / keep / share</span>
-  <h1 tabindex="-1">Drops</h1>
-  <p class="intro">Make room for an idea.</p>
-  <button id="ramble" class="shell-action primary" type="button">Capture a ramble <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg></button>
-  <p id="dropsRambleStatus">Record a thought and save it to the vault. You choose when to start.</p>
-  <div class="section-heading"><h2>Attach or share</h2><a href="#work" data-section="work" data-sessions>Choose conversation →</a></div>
-  <p id="dropTargetHint">Choose a conversation in Work first.</p>
-  <button id="dropsAttach" class="shell-action" type="button">Attach a file to its draft <span aria-hidden="true">+</span></button>
-  <button id="dropsShare" class="shell-action" type="button">Share its draft as text <span aria-hidden="true">↗</span></button>
-  <div class="section-heading"><h2>From this page</h2></div>
-  <p>Uploads and shares made here. This list resets when you reload; saved links and vault recordings remain at their destinations.</p>
-  <div id="dropsList"><p>No uploads or shares from this page yet.</p></div>
+  <div class="section-heading"><h1 tabindex="-1">Drops</h1><span id="dropsCount" class="count"></span></div>
+  <div class="drops-toolbar"><button id="ramble" class="primary" type="button">Ramble</button><button id="dropsAttach" type="button">Upload</button><button id="dropsShare" type="button">Share draft</button></div>
+  <div class="section-heading"><span id="dropTargetHint">No target</span><a href="#work" data-section="work" data-sessions>Choose ↗</a></div>
+  <p id="dropsRambleStatus" hidden></p>
+  <div class="section-heading"><h2>Recent</h2><span class="count">This page</span></div>
+  <div id="dropsList">No uploads yet.</div>
 </main>
 <section id="remoteArea" aria-label="Conversation remote" hidden>
 <div id="workHeading"><h1 tabindex="-1">Work</h1><a id="boardlink" href="/board">Open board ↗</a><a id="carlink" href="/?car=1">Car</a></div>
@@ -833,6 +859,7 @@ function renderShell(){
     else a.removeAttribute('aria-current');
   });
   renderRecordingDock();
+  if(!$('#butlerHome').hidden) resizeChatDraft();
 }
 function showSection(next, push=true){
   if(!['butler','work','drops'].includes(next)) return;
@@ -842,6 +869,7 @@ function showSection(next, push=true){
   if(push && location.hash!=='#'+next) history.pushState(null,'','#'+next);
   renderShell(); renderDropsPage();
   if(next==='butler' || (next==='work' && mode==='ov')) loadOverview();
+  if(next==='butler') loadChat();
   if(next!=='work'){releaseFit();stopStream();}
   else if(mode==='term'){autoFit();loadOut();}
   else if(mode==='tx'){startStream();pollPrompt();}
@@ -860,7 +888,7 @@ function openSource(pane, push=true){
 }
 function followLocation(){
   const hash=location.hash.slice(1), query=new URLSearchParams(location.search);
-  if(hash==='butler-chat'){openButlerConversation(false);return;}
+  if(hash==='butler-terminal'){openButlerConversation(false);return;}
   const pane=hash.startsWith('pane=') ? new URLSearchParams(hash).get('pane') : (!hash || hash==='work') ? query.get('pane') : null;
   if(pane){openSource(pane,false);return;}
   showSection(['butler','work','drops'].includes(hash)?hash:'butler',false);
@@ -874,85 +902,296 @@ window.addEventListener('popstate',followLocation);
 $('#butlerHomeBack').onclick=()=>showSection('butler');
 function openButlerConversation(push=true){
   appSection='butler'; butlerConversation=true;
-  if(push && location.hash!=='#butler-chat') history.pushState(null,'','#butler-chat');
+  if(push && location.hash!=='#butler-terminal') history.pushState(null,'','#butler-terminal');
   if(space==='butler') { renderShell(); if(mode==='term'){autoFit();loadOut();} }
   else {setSpace('butler');renderShell();}
 }
 $('#openButler').onclick=()=>openButlerConversation();
 $('#homeRefresh').onclick=()=>loadOverview();
 function renderHome(d, error=''){
-  const box=$('#needsMe');
-  const focusedPane=box.contains(document.activeElement) ? document.activeElement.dataset.pane : null;
+  const box=$('#needsMe'), sessions=$('#homeSessions');
   $('#homeAvailability').className=error?'err':'';
   if(error){
-    homeContentKey='';box.replaceChildren();
-    $('#homeSummary').textContent='The overview is unavailable.';
-    $('#homeAvailability').textContent=error+' Retrying automatically.';
-    box.textContent='Waiting conversations cannot be checked right now.';
+    homeContentKey='';box.textContent='Unavailable';sessions.replaceChildren();
+    $('#homeSummary').textContent='Overview unavailable';
+    $('#waitingCount').textContent=$('#sessionCount').textContent='';
+    $('#homeAvailability').textContent=error;
     return;
   }
   const agents=d.panes.filter(p=>p.session!==BUTLER_SESSION);
   const waiting=agents.filter(p=>p.state==='waiting' || p.state==='blocked');
   const hostErrors=(d.hosts||[]).filter(h=>h.error);
-  $('#homeSummary').textContent=agents.length+' conversation'+(agents.length===1?'':'s')+' in view. '+
-    (waiting.length ? waiting.length+' waiting for your attention.' : 'None reporting a request for input.');
+  $('#homeSummary').textContent='';
+  $('#waitingCount').textContent=waiting.length;
+  $('#sessionCount').textContent=agents.length;
   $('#homeAvailability').textContent=hostErrors.length
     ? 'Partial overview · '+hostErrors.map(h=>h.host+': '+h.error).join('; ')
-    : 'From the live session overview · checked '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+    : 'Updated '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   $('#homeAvailability').className=hostErrors.length?'err':'';
   const key=JSON.stringify([agents,hostErrors]);
   if(key===homeContentKey) return;
-  homeContentKey=key;box.replaceChildren();
-  if(!waiting.length){
-    box.className='quiet-card';
-    box.textContent=hostErrors.length?'Some hosts are unavailable. Other sessions may need attention.':'No sessions are reporting that they need you. Open Work to inspect any conversation.';
-  }else{
-    box.className='';
-    waiting.forEach(p=>{
-      const a=document.createElement('a');a.className='attention-row';a.dataset.pane=p.id;a.href='/?pane='+encodeURIComponent(p.id)+'#work';
-      const state=document.createElement('span');state.className='source-state';state.textContent=(STATE_LABEL[p.state]||p.state)+' · '+(p.kind||'shell')+' · '+ago(p.age);
-      const title=document.createElement('strong');title.textContent=paneLabel(p);
-      const detail=document.createElement('span');detail.textContent=p.prompt?.question || (p.last?'Source excerpt: '+p.last:'Open the source conversation for context.');
-      const source=document.createElement('span');source.className='source-link';source.textContent='Open conversation →';
-      a.append(state,title,detail,source);
-      a.onclick=event=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();openSource(p.id);}};
-      box.append(a);
-      if(p.id===focusedPane) a.focus({preventScroll:true});
-    });
+  homeContentKey=key;
+  const focused=document.activeElement, focusedPane=focused?.dataset.pane;
+  const focusedList=focused?.parentElement;
+  box.replaceChildren();sessions.replaceChildren();
+  function row(p, attention){
+    const a=document.createElement('a');a.className='attention-row';a.dataset.pane=p.id;a.href='/?pane='+encodeURIComponent(p.id)+'#work';
+    const state=document.createElement('span');state.className='source-state';state.textContent=STATE_LABEL[p.state]||p.state||'';
+    const title=document.createElement('strong');title.textContent=paneLabel(p);
+    const meta=document.createElement('span');meta.className='source-meta';meta.textContent=[p.kind||p.cmd||'shell',p.host||d.host,ago(p.age)].filter(Boolean).join(' · ');
+    a.append(state,title,meta);
+    if(attention && (p.prompt?.question || p.last)){
+      const detail=document.createElement('span');detail.className='source-excerpt';detail.textContent=p.prompt?.question || p.last;a.append(detail);
+    }
+    a.onclick=event=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();openSource(p.id);}};
+    const list=attention?box:sessions;list.append(a);
+    if(p.id===focusedPane && list===focusedList) a.focus({preventScroll:true});
   }
+  if(!waiting.length) box.textContent=hostErrors.length?'Some hosts unavailable':'Nothing waiting';
+  waiting.forEach(p=>row(p,true));
+  if(!agents.length) sessions.textContent='No sessions';
+  agents.forEach(p=>row(p,false));
 }
 function renderRecordingDock(){
   $('#recordingDock').hidden=(!rec && !busy) || (document.body.classList.contains('remote-open') && !$('footer').hidden);
   $('#recordingTarget').textContent=(rec?'Recording':busy?'Microphone / transcription in progress':'')+
-    (dictationTarget?' · '+(panes.find(p=>p.id===dictationTarget)?.session || dictationTarget):'');
+    (dictationTarget?' · '+(dictationTarget===CHAT_TARGET?'Butler':panes.find(p=>p.id===dictationTarget)?.session || dictationTarget):'');
   $('#stopDictation').disabled=!rec || busy;
   $('#stopDictation').textContent=rec?'Stop dictation':'Please wait…';
+  renderChatControls();
 }
 $('#stopDictation').onclick=()=>{if(rec&&!busy){stopRec();renderRecordingDock();}};
 function renderDropsPage(){
   const pane=panes.find(p=>p.id===sel), drop=drops.get(sel);
-  $('#dropTargetHint').textContent=sel?'To: '+(pane?paneLabel(pane):sel)+' · uploading does not send a message.':'Choose a conversation in Work first.';
+  $('#dropTargetHint').textContent=sel?(pane?paneLabel(pane):sel):'No target';
   $('#dropsAttach').disabled=!sel || !!drop?.busy;
   $('#dropsShare').disabled=!sel || !!drop?.busy || !draftFor(sel).text.trim();
   const list=$('#dropsList'), key=JSON.stringify([...drops].map(([target,d])=>[target,d.name,d.busy,d.error,d.url,d.kind]));
   if(key===dropsContentKey) return;
   dropsContentKey=key;list.replaceChildren();
-  if(!drops.size){list.textContent='No uploads or shares from this page yet.';return;}
+  const known=[...drops.values()].filter(d=>d.url), home=$('#homeDrops');
+  $('#homeDropsSection').hidden=!known.length;$('#homeDropsCount').textContent=known.length;home.replaceChildren();
+  for(const result of known){
+    const link=document.createElement('a');link.className='attention-row';link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';
+    const title=document.createElement('strong');title.textContent=result.name+' ↗';
+    const detail=document.createElement('span');detail.className='source-meta';detail.textContent='This page · '+(result.kind==='attach'?'Uploaded':'Shared');
+    link.append(title,detail);home.append(link);
+  }
+  $('#dropsCount').textContent=drops.size;
+  if(!drops.size){list.textContent='No uploads yet.';return;}
   for(const [target,result] of drops){
-    const card=document.createElement('article'), title=document.createElement('h3'), status=document.createElement('p');
-    title.textContent=result.name;status.textContent=result.busy?'Uploading…':result.error?'Upload failed: '+result.error:result.kind==='attach'?'Uploaded · link added to its draft.':'Shared · original draft kept.';
-    card.append(title,status);
+    const card=document.createElement('article'), info=document.createElement('div'), title=document.createElement('h3'), status=document.createElement('p');info.className='drop-info';
+    title.textContent=result.name;status.textContent=result.busy?'Uploading…':result.error?'Upload failed: '+result.error:(result.kind==='attach'?'Uploaded':'Shared')+' · '+(panes.find(p=>p.id===target)?.session||target);
+    info.append(title,status);card.append(info);
     if(result.url){
-      const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent=result.url;card.append(link);
-      const copy=document.createElement('button');copy.textContent='Copy link';copy.onclick=async()=>{try{await navigator.clipboard.writeText(result.url);copy.textContent='Copied';}catch{copy.textContent='Long-press the link to copy';}};card.append(copy);
+      const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open';link.setAttribute('aria-label','Open '+result.name);card.append(link);
+      const copy=document.createElement('button');copy.textContent='Copy';copy.setAttribute('aria-label','Copy '+result.name+' link');copy.onclick=async()=>{try{await navigator.clipboard.writeText(result.url);copy.textContent='Copied';}catch{copy.textContent='Long-press the link to copy';}};card.append(copy);
     }
     if(result.error){const retry=document.createElement('button');retry.textContent='Retry upload';retry.onclick=()=>uploadDrop(target,result);card.append(retry);}
-    const context=document.createElement('a');context.href='/?pane='+encodeURIComponent(target)+'#work';context.textContent='Conversation: '+(panes.find(p=>p.id===target)?.session||target);context.onclick=event=>{event.preventDefault();openSource(target);};card.append(context);
     list.append(card);
   }
 }
 $('#dropsAttach').onclick=()=>$('#attachDrop').click();
 $('#dropsShare').onclick=()=>$('#shareDrop').click();
+
+// ---- structured Butler conversation --------------------------------------
+const CHAT_TARGET = 'butler-chat';
+let chatSnapshot=null, chatFetching=false, chatWriting=false, chatEpoch=0;
+let chatRevision=0, chatPending=null, chatError='', chatOffline=false, chatHistoryKey='', chatConfirmKey='', chatToolsKey='';
+function chatBusy(){return ['starting','running','confirming','interrupting'].includes(chatSnapshot?.phase);}
+function renderChatControls(){
+  $('#chatSend').disabled=chatWriting || !!chatPending || chatBusy() || !$('#chatDraft').value.trim();
+  $('#chatSend').textContent=chatWriting?'Sending…':'Send';
+  $('#chatMic').disabled=busy || (!rec && !voiceOK) || (!!rec && dictationTarget!==CHAT_TARGET);
+  $('#chatMic').setAttribute('aria-label',rec && dictationTarget===CHAT_TARGET?'Stop Butler dictation':'Dictate to Butler');
+  $('#chatMic').classList.toggle('primary',!!rec);
+  $('#chatStart').disabled=chatWriting || !!chatSnapshot?.connected;
+  $('#chatStart').textContent=chatSnapshot?.phase==='closed'?'Open chat':'Reconnect';
+  $('#chatReset').disabled=chatWriting;
+  $('#chatInterrupt').hidden=!chatBusy();
+  $('#chatInterrupt').disabled=chatWriting || chatSnapshot?.phase==='interrupting';
+  $('#chatReview').hidden=!chatPending?.uncertain;
+  $('#chatReview').disabled=chatWriting || chatOffline;
+  $('#chatPhase').textContent=chatOffline?'Unavailable':chatSnapshot?.phase || 'Loading…';
+  const error=chatError || chatSnapshot?.error || '', box=$('#chatError');
+  if(box.dataset.error!==error){
+    box.dataset.error=error;box.replaceChildren();
+    if(error.length>160){
+      const details=document.createElement('details'), summary=document.createElement('summary'), text=document.createElement('pre');
+      summary.textContent=error.slice(0,120)+'…';text.textContent=error;details.append(summary,text);box.append(details);
+    }else box.textContent=error;
+  }
+  box.hidden=!error;
+  $('#chatDelivery').textContent=chatPending
+    ? chatPending.uncertain?'Delivery uncertain · draft kept. Check recovered history before retrying.':'Submitted · awaiting acceptance. Draft kept.'
+    : '';
+  $('#chatDelivery').hidden=!chatPending;
+}
+function chatSourceText(){
+  const pane=panes.find(p=>p.id===(space==='agents'?sel:agentPane));
+  return pane ? 'Source: '+paneLabel(pane)+' · '+(pane.host||overviewHost)+' · '+pane.id : '';
+}
+function renderChatSource(){
+  const source=chatSourceText();
+  $('#chatSource').textContent=source || 'No work selected';
+  $('#chatAddSource').disabled=!source;
+}
+function appendChatDraft(text){
+  const field=$('#chatDraft');
+  chatRevision++;
+  field.value+=(field.value && !/\s$/.test(field.value)?'\n':'')+text;
+  resizeChatDraft();renderChatControls();
+}
+function resizeChatDraft(){
+  const field=$('#chatDraft');field.style.height='auto';field.style.height=Math.min(field.scrollHeight,180)+'px';
+}
+function applyChat(snapshot){
+  if(chatOffline) chatError='';
+  chatSnapshot=snapshot;chatOffline=false;
+  if(chatPending?.id){
+    const receipt=snapshot.submissions.find(r=>r.id===chatPending.id);
+    if(receipt?.status==='accepted'){
+      if(chatRevision===chatPending.revision && $('#chatDraft').value===chatPending.text) $('#chatDraft').value='';
+      chatPending=null;resizeChatDraft();
+    }else if(receipt?.status==='rejected'){
+      chatError=receipt.error || 'Message rejected. Draft kept.';chatPending=null;
+    }else if(receipt?.status==='uncertain' || !receipt){
+      chatPending.uncertain=true;
+    }
+  }
+  $('#chatModel').textContent=snapshot.model+' · '+snapshot.provider;
+  $('#chatNotice').textContent=[snapshot.notice,snapshot.truncated?'Older content omitted from this view.':null].filter(Boolean).join(' ');
+  $('#chatNotice').hidden=!$('#chatNotice').textContent;
+  const history=$('#chatHistory'), key=JSON.stringify([snapshot.messages,snapshot.streaming]);
+  if(key!==chatHistoryKey){
+    chatHistoryKey=key;
+    const follow=history.scrollTop+history.clientHeight>=history.scrollHeight-60;
+    const opened=[...history.querySelectorAll('details')].map(d=>d.open);
+    history.replaceChildren();
+    for(const message of snapshot.messages){
+      const article=document.createElement('article');article.className='m '+message.role;
+      const label=document.createElement('div');label.className='h';label.textContent=message.role==='user'?'You':message.role==='assistant'?'Butler':message.tool || 'Tool';
+      const text=document.createElement('pre');text.textContent=message.text;
+      if(message.role==='tool'){
+        const details=document.createElement('details'), summary=document.createElement('summary');summary.textContent=message.tool || 'Tool result';details.append(summary,text);article.append(details);
+      }else article.append(label,text);
+      if(message.error || message.truncated || message.stop_reason==='aborted'){
+        const note=document.createElement('p');note.textContent=[message.error?'Response failed':null,message.truncated?'Content truncated':null,message.stop_reason==='aborted'?'Interrupted':null].filter(Boolean).join(' · ');article.append(note);
+      }
+      history.append(article);
+    }
+    if(snapshot.streaming){
+      const article=document.createElement('article');article.className='m assistant';
+      const label=document.createElement('div');label.className='h';label.textContent='Butler · responding';
+      const text=document.createElement('pre');text.textContent=snapshot.streaming;article.append(label,text);history.append(article);
+    }
+    history.hidden=!history.children.length;
+    history.querySelectorAll('details').forEach((d,i)=>d.open=!!opened[i]);
+    if(follow) history.scrollTop=history.scrollHeight;
+  }
+  const toolsKey=JSON.stringify(snapshot.tools), tools=$('#chatTools');
+  if(toolsKey!==chatToolsKey){
+    chatToolsKey=toolsKey;const open=tools.querySelector('details')?.open;tools.replaceChildren();
+    if(snapshot.tools.length){
+      const details=document.createElement('details'), summary=document.createElement('summary');summary.textContent='Tools · '+snapshot.tools.length;details.append(summary);details.open=!!open;
+      for(const tool of snapshot.tools){
+        const title=document.createElement('p'), text=document.createElement('pre');title.textContent=tool.name+' · '+tool.status;text.textContent=tool.text || '';details.append(title,text);
+      }
+      tools.append(details);
+    }
+    tools.hidden=!snapshot.tools.length;
+  }
+  const confirmations=$('#chatConfirmations'), confirmKey=JSON.stringify(snapshot.confirmations);
+  if(confirmKey!==chatConfirmKey){
+    chatConfirmKey=confirmKey;const hadFocus=confirmations.contains(document.activeElement);confirmations.replaceChildren();
+    for(const confirmation of snapshot.confirmations){
+      const article=document.createElement('article'), title=document.createElement('h3'), message=document.createElement('pre'), actions=document.createElement('div');actions.className='chat-controls';
+      title.textContent=confirmation.title;message.textContent=confirmation.message;article.append(title,message,actions);
+      for(const [label,confirmed] of [['Decline',false],['Confirm',true]]){
+        const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.expires=confirmation.expires_at;
+        button.onclick=async()=>{
+          if(chatWriting) return;
+          actions.querySelectorAll('button').forEach(b=>b.disabled=true);
+          await chatAction('confirm',{id:confirmation.id,confirmed});
+          // Always refresh outstanding server IDs, including a rejected/stale answer.
+          await loadChat();
+        };
+        actions.append(button);
+      }
+      confirmations.append(article);
+    }
+    if(hadFocus && !snapshot.confirmations.length) $('#chatDraft').focus({preventScroll:true});
+  }
+  confirmations.querySelectorAll('button').forEach(b=>b.disabled=chatWriting || Number(b.dataset.expires)<=Date.now());
+  renderChatSource();renderChatControls();
+}
+async function chatRequest(action, body){
+  const response=await fetch('/api/butler/chat'+(action?'/'+action:''),{
+    ...(action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{}),
+    signal:AbortSignal.timeout(15000)
+  });
+  const result=await response.json();
+  if(!response.ok){const error=new Error(result.error || 'Butler request failed');error.rejected=response.status>=400 && response.status<500;throw error;}
+  return result;
+}
+async function loadChat(){
+  if(chatFetching || chatWriting) return;
+  chatFetching=true;const epoch=chatEpoch;
+  try{const snapshot=await chatRequest();if(epoch===chatEpoch) applyChat(snapshot);}
+  catch(error){if(epoch===chatEpoch){chatOffline=true;chatError=error.message;renderChatControls();}}
+  finally{chatFetching=false;}
+}
+async function chatAction(action,body={}){
+  if(chatWriting) return;
+  chatWriting=true;chatEpoch++;chatError='';renderChatControls();
+  try{const result=await chatRequest(action,body);if(action==='reset') chatPending=null;applyChat(result.snapshot);}
+  catch(error){chatError=error.message;}
+  finally{chatWriting=false;renderChatControls();}
+}
+async function sendChat(){
+  const text=$('#chatDraft').value, revision=chatRevision;
+  if(chatWriting || chatPending || chatBusy() || !text.trim()) return;
+  if(new TextEncoder().encode(text).length>16384){chatError='Message exceeds 16 KiB. Draft kept.';renderChatControls();return;}
+  chatWriting=true;chatEpoch++;chatError='';renderChatControls();
+  let sending=false;
+  try{
+    if(!chatSnapshot?.connected){
+      const opened=await chatRequest('start',{});applyChat(opened.snapshot);
+      // Launch is explicit through Send. Wait only for readiness; never retry a prompt.
+      const deadline=Date.now()+15000;
+      while(chatSnapshot.phase==='starting' && Date.now()<deadline){
+        await new Promise(resolve=>setTimeout(resolve,300));applyChat(await chatRequest());
+      }
+      if(!chatSnapshot.connected || chatBusy()) throw new Error('Chat is not ready. Draft kept; send when ready.');
+    }
+    sending=true;
+    const result=await chatRequest('send',{text});
+    chatPending={id:result.request_id,text,revision,uncertain:false};applyChat(result.snapshot);
+  }catch(error){
+    chatError=error.message;
+    if(sending && !error.rejected) chatPending={text,revision,uncertain:true};
+  }finally{chatWriting=false;renderChatControls();}
+}
+$('#chatComposer').onsubmit=event=>{event.preventDefault();sendChat();};
+$('#chatDraft').oninput=()=>{chatRevision++;resizeChatDraft();renderChatControls();};
+$('#chatDraft').onkeydown=event=>{
+  if(event.key==='Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing){event.preventDefault();sendChat();}
+};
+$('#chatMore').onclick=()=>{
+  const panel=$('#chatOptions');panel.hidden=!panel.hidden;$('#chatMore').setAttribute('aria-expanded',String(!panel.hidden));renderChatSource();
+};
+$('#chatAddSource').onclick=()=>appendChatDraft(chatSourceText());
+$('#chatStart').onclick=()=>chatAction('start');
+$('#chatInterrupt').onclick=()=>chatAction('interrupt');
+$('#chatReset').onclick=()=>{
+  if(confirm('Reset Butler chat? Its remote history will be archived. Terminal Butler is separate.')) chatAction('reset',{confirmed:true});
+};
+$('#chatReview').onclick=()=>{chatPending=null;chatError='';renderChatControls();$('#chatDraft').focus();};
+$('#chatMic').onclick=()=>{if(rec) stopRec();else startRec(CHAT_TARGET);};
+setInterval(()=>{
+  if(!document.hidden && appSection==='butler' && !butlerConversation && !carMode) loadChat();
+  document.querySelectorAll('#chatConfirmations button').forEach(b=>{if(Number(b.dataset.expires)<=Date.now()) b.disabled=true;});
+},1000);
 
 // ---- notifications -------------------------------------------------------
 const notificationButton = $('#notifications');
@@ -1612,8 +1851,10 @@ function stopStream(){
   $('#live').textContent = ''; $('#live').className = '';
 }
 
+function remoteVisible(){ return !document.hidden && !carMode && !$('#remoteArea').hidden; }
 function startStream(){
   stopStream();
+  if(!remoteVisible() || mode!=='tx') return;
   $('#txrows').innerHTML = ''; $('#txnote').textContent = '';
   if(!sel || !session) return;
   es = new EventSource('/api/stream?pane='+encodeURIComponent(sel));
@@ -2091,13 +2332,13 @@ function renderTxAsk(prompt){
 }
 
 async function pollPrompt(){
-  if(mode!=='tx' || !sel) return renderTxAsk(null);
+  if(!remoteVisible() || mode!=='tx' || !sel) return renderTxAsk(null);
   const pane = sel;
   try{
     const r = await fetch('/api/prompt?pane='+encodeURIComponent(pane));
     if(!r.ok) return;
     const d = await r.json();
-    if(mode==='tx' && sel===pane) renderTxAsk(d && d.prompt);
+    if(remoteVisible() && mode==='tx' && sel===pane) renderTxAsk(d && d.prompt);
   }catch(e){ /* keep the last card; the next poll retries */ }
 }
 
@@ -3116,10 +3357,10 @@ async function carDictated(text){
 }
 
 // ---- recording ------------------------------------------------------------
-async function startRec(){
+async function startRec(destination=sel){
   if(busy || rec) return;
   if(rambling || rambleOpening) return msg('Finish the ramble before dictating.', true);
-  const pane = sel;
+  const pane = destination;
   dictationTarget = pane;
   busy = true;
   $('#talklbl').textContent = 'Opening mic…';
@@ -3174,12 +3415,13 @@ async function sendClip(blob, pane=sel){
   const ctl = new AbortController();
   const bail = setTimeout(()=>ctl.abort(), 90000);
   try{
-    const r = await fetch(`/api/dictate?pane=${encodeURIComponent(pane||'')}&ext=${ext}`,
+    const r = await fetch(`/api/dictate?pane=${encodeURIComponent(pane===CHAT_TARGET?'':pane||'')}&ext=${ext}`,
                           {method:'POST', body:blob, signal:ctl.signal});
     const d = await r.json();
     if(!r.ok || d.error){ msg(d.error || 'dictation failed', true); }
     // Car mode has no review step: the driver cannot read a draft, so the
     // dictated text goes straight to the pane and the outcome is spoken.
+    else if(pane===CHAT_TARGET){ appendChatDraft(d.final); msg('Review and send'); }
     else if(carMode){ carDictated(d.final); }
     else{
       appendToDraft(pane, d.final);
@@ -3333,6 +3575,7 @@ function rambleStatus(text, error=false){
   $('#rambleStatus').textContent = text;
   $('#rambleStatus').className = error ? 'err' : '';
   $('#dropsRambleStatus').textContent = text;
+  $('#dropsRambleStatus').hidden = !text;
   $('#dropsRambleStatus').className = error ? 'err' : '';
 }
 function renderRamble(){
@@ -3403,10 +3646,10 @@ $('#clearButler').onclick = ()=> {
 // Poll the overview only while it is on screen; it costs a transcript tail
 // per agent pane, which is wasted work behind another view. Never mid-swipe:
 // a redraw would yank the card out from under the finger.
-setInterval(()=>{ if((appSection==='butler' && !butlerConversation || mode==='ov' || carMode) && !document.hidden && !swipeDrag) loadOverview(); }, 5000);
+setInterval(()=>{ if((appSection==='butler' && !butlerConversation || remoteVisible() && mode==='ov' || carMode) && !document.hidden && !swipeDrag) loadOverview(); }, 5000);
 // Between full redraws, the cheap liveness check keeps the list honest:
 // a session killed anywhere disappears within a couple of seconds.
-setInterval(()=>{ if(mode==='ov' && !document.hidden && !swipeDrag) reconcileOv(); }, 2000);
+setInterval(()=>{ if(remoteVisible() && mode==='ov' && !swipeDrag) reconcileOv(); }, 2000);
 // The prompt dock is one capture-pane per poll — cheap enough to keep the
 // transcript view honest about a waiting prompt within a few seconds.
 setInterval(()=>{ if(mode==='tx' && !document.hidden) pollPrompt(); }, 4000);
@@ -3452,7 +3695,8 @@ document.addEventListener('visibilitychange', ()=>{
   // user with whatever was true before the phone went to sleep.
   if(!document.hidden){
     loadPanes();
-    if(appSection==='butler' || mode==='ov' || carMode) loadOverview();
+    if(appSection==='butler' || remoteVisible() && mode==='ov' || carMode) loadOverview();
+    if(appSection==='butler' && !butlerConversation) loadChat();
     if(mode==='term' && !$('#remoteArea').hidden){ autoFit(); loadOut(); }
   }
 });

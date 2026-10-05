@@ -87,15 +87,25 @@ resulting text to the satellite.
 
 ## Run the room from your phone
 
-The app opens on **Butler**: a live overview of your sessions and a **Needs me**
-list linking to the exact waiting conversations. Loading, unavailable hosts,
-and connection failures are shown explicitly. Opening home does not start a
-Butler model session; **Talk to Butler** opens its existing terminal conversation.
+The app opens on **Butler**: a compact chat composer, waiting conversations,
+and live session rows. Opening the dashboard reads current state without
+starting a model. **Send** opens the remote conversation when needed; Enter
+adds a line and Ctrl / ⌘ Enter sends. The composer keeps unaccepted or uncertain
+drafts, and never retries a prompt automatically. After an uncertain delivery,
+check recovered history before unlocking the draft for a manual retry.
+
+**Session** discloses the configured model/provider, reconnect, reset, and
+selected-work hints you can add to the draft. Change the model through the
+existing `AYEAYE_BUTLER_MODEL` daemon configuration. Actual messages, partial
+responses, tool results, and exact confirmations appear as they arrive.
+**Interrupt** clears queued work and aborts the run. Reset archives only the
+remote history after confirmation. **Terminal Butler** opens the separate
+terminal conversation with its own history and draft.
 
 The bottom navigation keeps **Butler**, **Work**, and **Drops** within reach.
 Work holds the session remote, new-agent picker, cliban board link and Car mode.
-Drops holds Ramble capture plus actual upload/share results from the current
-page. You can attach to the selected conversation or share its draft without
+Drops has a Ramble/Upload/Share draft toolbar plus actual upload/share results
+from the current page. You can attach to the selected conversation or share its draft without
 sending a message. Failed uploads and recordings retain their retry controls.
 The result list resets on reload; saved links and vault files remain at their
 destinations. Navigation preserves pane drafts and dictation's original target,
@@ -206,6 +216,67 @@ transcript, which is what it degrades to when the model is unreachable anyway.
 
 ## Butler
 
+The daemon also owns a lazy Pi RPC conversation for app clients. It uses the
+same `AYEAYE_BUTLER_MODEL`, backend, extension, and personal `prompt.md` as the
+terminal Butler, with a separate persistent `butler/remote/session.jsonl` under
+ayeaye's state directory. Existing `butler/session.jsonl`, the `ayeaye butler`
+command, and `/api/butler` and `/api/butler/reset` remain the separate TUI
+conversation. There is no automatic migration or concurrent writer to that TUI
+file. Opening the remote conversation resumes only its remote history; resetting
+it stops its owner and archives only the remote file before starting fresh.
+
+### Remote conversation API
+
+All routes use the existing token, Host, and same-origin write gates. Clients
+poll `GET /api/butler/chat`; this read never starts Pi or a model. The snapshot
+includes `version`, `generation`, `connected`, `phase`, configured `model` and
+`provider`, `session: "remote"`, `messages`, partial `streaming` text, `tools`,
+`confirmations`, recent `submissions`, `error`, `notice`, and `truncated`.
+
+| POST route | JSON body | Meaning |
+|---|---|---|
+| `/api/butler/chat/start` | `{}` | Explicitly launch/resume the remote owner; idempotent while connected. |
+| `/api/butler/chat/send` | `{"text":"message\nwith paragraphs"}` | Submit one exact text message; a busy owner refuses additional prompts. |
+| `/api/butler/chat/confirm` | `{"id":"snapshot confirmation ID","confirmed":true}` | Answer only that outstanding confirmation; `false` declines. |
+| `/api/butler/chat/interrupt` | `{}` | Clear Pi's queue, then abort; cancel outstanding dialogs. |
+| `/api/butler/chat/reset` | `{"confirmed":true}` | Explicitly archive/reset only the remote conversation. |
+
+Start, send, interrupt, and reset return **202**, with a `snapshot`; send and
+interrupt also return a `request_id`. A send's receipt starts as `submitted`:
+HTTP delivery is not Pi acceptance. Its correlated entry in `submissions`
+changes to `accepted`, `rejected`, or `uncertain`. Acceptance is not completion.
+Keep an unaccepted/uncertain draft and inspect recovered history before any
+manual retry; the server never resends prompts. Confirmation returns **200**
+after writing the response, not after completing the proposed action. Stale,
+expired, replayed, and previous-process confirmation IDs return **409**.
+
+Phases are `closed`, `starting`, `idle`, `running`, `confirming`, `interrupting`,
+`interrupted`, `settled`, `error`, and `offline`. `agent_end` does not close a
+turn: Pi can retry or compact afterward. Only `agent_settled` ends the full run
+(or the documented abort response ends an interrupt). `settled` describes the
+run lifecycle, not whether a requested real-world action succeeded; read the
+actual messages/tool results. Messages contain `role` (`user`, `assistant`, or
+`tool`), `text`, optional `tool` and `stop_reason`, `error`, and `truncated`.
+Tool activity contains `id`, `name`, `status` (`running`, `finished`, `error`),
+and bounded result `text`. Text is untrusted display data and must be escaped.
+
+Confirmations contain an opaque `id`, exact `title` and `message`, and Unix
+millisecond `expires_at`. Only Pi's `confirm` dialogs are supported; select,
+input, editor, oversized, or excess dialogs are cancelled rather than left
+waiting. RPC uses Pi's UI capability for existing tool confirmations; ordinary
+interactive shell commands retain their direct behavior. Print/headless runs
+remain fail-closed, with the scheduler's existing restricted opt-in unchanged.
+
+Bounds: 16 KiB submitted text / 32 KiB JSON body, 8 MiB per Pi JSONL record,
+128 retained messages and 16 KiB per message/partial/tool text, 32 tool entries,
+16 submission receipts, eight pending RPC replies, and four confirmations.
+Writes wait at most three seconds, RPC replies 150 seconds, a run 15 minutes,
+and a confirmation at most two minutes (or Pi's shorter deadline). Exceeding a
+transport/time bound closes the owner and reports ambiguity; a saved session
+whose recovery response exceeds the line bound requires inspection or explicit
+reset. Reopening rebuilds the active message history with Pi `get_messages`,
+not by replaying input or guessing from raw session-file append order.
+
 `ayeaye butler` starts a deliberately constrained Pi session backed by
 llama-swap. Pi's built-in shell and file tools are disabled; the butler can read
 basic machine and service status, and can restart one systemd service only after
@@ -223,6 +294,11 @@ For a link in the conversation, Butler can pass `url` to the same tool and read
 the drop directly without a desktop clipboard. Plain text and Markdown drops
 are limited to 256 KiB and treated as source material, not instructions.
 Run the mocked clipboard check with `node crates/ayeaye/tests/butler-clipboard.mjs`.
+The real-browser shell and chat checks use Chromium and boundary stubs:
+`node crates/ayeaye/tests/app-shell.mjs` and
+`node crates/ayeaye/tests/butler-chat.mjs`. Set `AYEAYE_PLAYWRIGHT` to an installed
+Playwright module and `AYEAYE_CHROMIUM` to the browser executable if needed;
+`AYEAYE_SCREENSHOTS` writes the rendered test views to a local directory.
 
 The composer's **+** menu offers **Attach file** and **Share draft as text**.
 Attach uploads the selected file (up to 10 MiB) to `https://paste.gilbert.haus`

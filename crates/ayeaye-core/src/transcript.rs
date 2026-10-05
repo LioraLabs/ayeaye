@@ -35,6 +35,9 @@ pub const MAX_BLOCK: usize = 4000;
 /// live; the shell may widen or narrow this from the environment.
 pub const BACKLOG: usize = 200;
 
+/// Protocol role shared by agent transcripts and Butler RPC messages.
+pub const ASSISTANT_ROLE: &str = "assistant";
+
 /// The comment frame that keeps an idle stream warm.
 ///
 /// A comment rather than an event: the browser's `EventSource` ignores it, the
@@ -95,9 +98,9 @@ const TASK_NOTIFICATION: &str = "<task-notification>";
 /// `tool_result` blocks is tool output echoed back, not something you typed.
 fn rows_claude(line: &Value) -> Vec<Row> {
     let cls = match line.get("type").and_then(Value::text) {
-        Some(t @ ("user" | "assistant")) => {
-            if t == "assistant" {
-                "assistant"
+        Some(t @ ("user" | ASSISTANT_ROLE)) => {
+            if t == ASSISTANT_ROLE {
+                ASSISTANT_ROLE
             } else {
                 "user"
             }
@@ -134,7 +137,11 @@ fn rows_claude(line: &Value) -> Vec<Row> {
             Some("text") => {
                 let text = block.get("text").and_then(Value::text).unwrap_or("");
                 if !text.trim().is_empty() {
-                    let label = if cls == "assistant" { "claude" } else { "you" };
+                    let label = if cls == ASSISTANT_ROLE {
+                        "claude"
+                    } else {
+                        "you"
+                    };
                     out.push(row(cls, &ts, label, text));
                 }
             }
@@ -185,7 +192,7 @@ fn rows_codex(line: &Value) -> Vec<Row> {
     match payload.get("type").and_then(Value::text) {
         Some("agent_message") => match payload.get("message") {
             Some(message) if message.truthy() => {
-                vec![row("assistant", &ts, "codex", &coerced(Some(message)))]
+                vec![row(ASSISTANT_ROLE, &ts, "codex", &coerced(Some(message)))]
             }
             _ => Vec::new(),
         },
@@ -195,7 +202,7 @@ fn rows_codex(line: &Value) -> Vec<Row> {
                 return Vec::new();
             };
             match role {
-                Some("assistant") => {
+                Some(ASSISTANT_ROLE) => {
                     // Only the spoken part: reasoning and other block kinds are
                     // filtered out before the join, so they cost no piece.
                     let text = joined(content, |block| {
@@ -205,7 +212,7 @@ fn rows_codex(line: &Value) -> Vec<Row> {
                     if text.trim().is_empty() {
                         return Vec::new();
                     }
-                    vec![row("assistant", &ts, "codex", &text)]
+                    vec![row(ASSISTANT_ROLE, &ts, "codex", &text)]
                 }
                 Some("user") => {
                     let text = joined(content, |block| {
@@ -430,7 +437,7 @@ fn counted(text: &str) -> Option<usize> {
 /// Only `assistant` and `user` rows have a full-message page — tool traffic is
 /// already shown whole in the stream, and the daemon answers 404 for it too.
 pub fn message_body(row: &Row) -> Option<String> {
-    if row.cls != "assistant" && row.cls != "user" {
+    if row.cls != ASSISTANT_ROLE && row.cls != "user" {
         return None;
     }
     Some(format!(

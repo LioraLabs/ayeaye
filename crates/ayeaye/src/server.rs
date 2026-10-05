@@ -70,6 +70,17 @@ pub fn router(settings: Arc<Settings>) -> Router {
     router_with_hub(settings, Arc::new(crate::hub::Hub::new()))
 }
 
+/// The real router with an explicitly configured RPC owner (also used by
+/// isolated process tests). All ordinary authentication/origin gates apply.
+pub fn router_with_butler(
+    settings: Arc<Settings>,
+    butler: Arc<crate::butler_rpc::Manager>,
+) -> Router {
+    let app = App::with_butler(Arc::clone(&settings), butler);
+    app.hub.start(settings);
+    Router::new().fallback(handle).with_state(app)
+}
+
 fn router_with_hub(settings: Arc<Settings>, hub: Arc<crate::hub::Hub>) -> Router {
     Router::new()
         .fallback(handle)
@@ -88,16 +99,22 @@ pub struct App {
     hub: Arc<crate::hub::Hub>,
     projects: Arc<projects::Picker>,
     push: Option<Arc<Mutex<crate::push::Store>>>,
+    butler: Arc<crate::butler_rpc::Manager>,
 }
 
 impl App {
     fn over(settings: Arc<Settings>) -> App {
+        Self::with_butler(settings, crate::butler_rpc::Manager::from_env())
+    }
+
+    fn with_butler(settings: Arc<Settings>, butler: Arc<crate::butler_rpc::Manager>) -> App {
         let push = settings.push.clone();
         App {
             settings,
             hub: Arc::new(crate::hub::Hub::new()),
             projects: Arc::new(projects::Picker::new(projects::Settings::from_env())),
             push,
+            butler,
         }
     }
 
@@ -313,6 +330,10 @@ async fn handle(
         // to, and threading `App` through `api()` to spare one arm would put
         // the picker's cache in front of every endpoint that does not want it.
         Route::Api if method == Method::GET => match uri.path() {
+            "/api/butler/chat" => json_owned(
+                StatusCode::OK,
+                serde_json::to_string(&app.butler.snapshot()).unwrap(),
+            ),
             "/api/push/public-key" => push_public_key(&app),
             "/api/projects" => {
                 let body = app
@@ -343,6 +364,17 @@ async fn handle(
         Route::Events if method == Method::GET => events(settings, Arc::clone(&app.hub)),
         Route::Api if method == Method::POST && uri.path() == "/api/butler" => {
             answered(crate::butler::start(&settings).await)
+        }
+        Route::Api if method == Method::POST && uri.path().starts_with("/api/butler/chat/") => {
+            let action = uri.path().trim_start_matches("/api/butler/chat/");
+            if !matches!(action, "start" | "send" | "interrupt" | "reset" | "confirm") {
+                json(StatusCode::NOT_FOUND, r#"{"error":"not found"}"#)
+            } else {
+                match body_bytes(body).await {
+                    Ok(bytes) => answered(app.butler.action(action, &bytes).await),
+                    Err(response) => response,
+                }
+            }
         }
         Route::Api if method == Method::POST && uri.path() == "/api/drop" => {
             drop_upload(&settings, &uri, body).await

@@ -454,14 +454,14 @@ assert.ok($('#rambleStatus').textContent.includes('ramble.md'));
 fn microphone_start_is_exclusive_and_releases_stream_on_recorder_failure() {
     let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
     let source = page
-        .split_once("async function startRec(){")
+        .split_once("async function startRec(destination=sel){")
         .unwrap()
         .1
         .split_once("async function sendClip(")
         .unwrap()
         .0;
     run_ui_behavior(
-        &format!("async function startRec(){{{source}"),
+        &format!("async function startRec(destination=sel){{{source}"),
         r#"
 Object.assign(globalThis,{busy:false,rec:null,rambling:null,rambleOpening:false,voiceOK:true});
 globalThis.updateFooter=()=>{};
@@ -530,14 +530,16 @@ fn dictation_controls_survive_view_target_and_voice_changes() {
         .unwrap()
         .0;
     let recording = page
-        .split_once("async function startRec(){")
+        .split_once("async function startRec(destination=sel){")
         .unwrap()
         .1
         .split_once("async function sendClip(")
         .unwrap()
         .0;
     run_ui_behavior(
-        &format!("function updateFooter(){{{composer}\nasync function startRec(){{{recording}"),
+        &format!(
+            "function updateFooter(){{{composer}\nasync function startRec(destination=sel){{{recording}"
+        ),
         r#"
 Object.assign(globalThis,{rambling:null,rambleOpening:false,voiceOK:true});
 let permission, stopped=0, captured;

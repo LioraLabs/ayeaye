@@ -181,7 +181,7 @@ export default function butler(pi: ExtensionAPI) {
 		description: "Restart one systemd service. Always requires the user to confirm the exact unit first.",
 		parameters: Type.Object({ name: unit }),
 		async execute(_id, { name }, _signal, _update, ctx) {
-			if (ctx.mode !== "tui" || !(await ctx.ui.confirm("Restart system service?", `sudo systemctl restart -- ${name}`))) {
+			if (!ctx.hasUI || !(await ctx.ui.confirm("Restart system service?", `sudo systemctl restart -- ${name}`))) {
 				return { content: [{ type: "text", text: "Restart declined by the user." }], details: { name, changed: false } };
 			}
 			const ayeaye = process.env.AYEAYE_BUTLER_EXE;
@@ -208,7 +208,7 @@ export default function butler(pi: ExtensionAPI) {
 		parameters: Type.Object({ command: Type.String({ minLength: 1, maxLength: 2000 }) }),
 		async execute(_id, { command }, _signal, _update, ctx) {
 			const privileged = SUDOISH.test(command);
-			if (ctx.mode === "tui") {
+			if (ctx.hasUI) {
 				if (privileged && !(await ctx.ui.confirm("Run privileged command?", command))) {
 					return {
 						content: [{ type: "text", text: `Declined. If wanted, the user can run it themselves: ${command}` }],
@@ -260,7 +260,7 @@ export default function butler(pi: ExtensionAPI) {
 			prompt: Type.String({ minLength: 1, maxLength: 8192 }),
 		}),
 		async execute(_id, { at, after, every, prompt }, _signal, _update, ctx) {
-			if (ctx.mode !== "tui") {
+			if (!ctx.hasUI) {
 				return { content: [{ type: "text", text: "Scheduling changes are interactive-only." }], details: {} };
 			}
 			const args = ["add", "--prompt", prompt];
@@ -289,7 +289,7 @@ export default function butler(pi: ExtensionAPI) {
 		description: "Cancel one pending scheduled job by id (from schedule_list).",
 		parameters: Type.Object({ id: Type.Integer({ minimum: 1 }) }),
 		async execute(_id, { id }, _signal, _update, ctx) {
-			if (ctx.mode !== "tui") {
+			if (!ctx.hasUI) {
 				return { content: [{ type: "text", text: "Scheduling changes are interactive-only." }], details: { id } };
 			}
 			const text = await schedulerCli(["cancel", String(id)]);
@@ -332,7 +332,7 @@ export default function butler(pi: ExtensionAPI) {
 				action: Type.String({ ...word, description: "One cook action, e.g. restart" }),
 			}),
 			async execute(_id, { service, action }, _signal, _update, ctx) {
-				if (ctx.mode !== "tui" || !(await ctx.ui.confirm("Run homelab action?", `cook ${service} ${action}`))) {
+				if (!ctx.hasUI || !(await ctx.ui.confirm("Run homelab action?", `cook ${service} ${action}`))) {
 					return { content: [{ type: "text", text: "Action declined by the user." }], details: { service, action, changed: false } };
 				}
 				const text = await run("cook", [service, action], 300_000, HOMELAB);

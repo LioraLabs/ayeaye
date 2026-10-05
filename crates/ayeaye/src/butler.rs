@@ -62,79 +62,110 @@ impl fmt::Display for Error {
     }
 }
 
-/// Start Pi with only ayeaye's fixed machine tools.
-pub fn run(args: &[String]) -> Result<ExitCode, Error> {
-    // Everything configurable lives in the settings file (or the environment),
-    // so the butler agrees with `ayeaye check` no matter how it was started:
-    // the systemd unit injects the file with `EnvironmentFile=`, a terminal
-    // and the voice app inject nothing.
-    let env = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
-    let config_home = env("XDG_CONFIG_HOME")
-        .unwrap_or_else(|| format!("{}/.config", env("HOME").unwrap_or_default()));
-    let config_file = Path::new(&config_home).join("ayeaye/env");
-    let lookup = crate::config::env_then_file(&config_file);
-    let settings = Settings::resolve(&lookup, &env("HOME").unwrap_or_default());
-    let root = crate::config::state_dir()
-        .ok_or(Error::NoStateDirectory)?
-        .join("butler");
-    prepare(&root, &settings)?;
-    let executable = std::env::current_exe().map_err(|why| Error::Io(why.to_string()))?;
-    let mut prompt = String::from(
-        "You are a careful Unix butler. Inspect before changing anything. Use only the provided tools, state exactly what changed, and never claim success without a successful tool result. \
-The bash tool runs one command at a time, each confirmed by the user; other homelab machines are reachable through the ssh aliases in ~/.ssh/config.",
-    );
-    if let Some(context) = homelab_context(Path::new(&settings.homelab)) {
-        prompt.push_str(&context);
+/// All launch inputs are explicit so the daemon and isolated process tests use
+/// the same provider, tools and persona without changing the process environment.
+#[derive(Debug, Clone)]
+pub struct Launch {
+    pub settings: Settings,
+    pub root: std::path::PathBuf,
+    pub executable: std::path::PathBuf,
+    pub ntfy: Option<String>,
+    pub ideas: Option<String>,
+}
+
+impl Launch {
+    pub fn from_env() -> Result<Self, Error> {
+        let env = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+        let config_home = env("XDG_CONFIG_HOME")
+            .unwrap_or_else(|| format!("{}/.config", env("HOME").unwrap_or_default()));
+        let config_file = Path::new(&config_home).join("ayeaye/env");
+        let lookup = crate::config::env_then_file(&config_file);
+        Ok(Self {
+            settings: Settings::resolve(&lookup, &env("HOME").unwrap_or_default()),
+            root: crate::config::state_dir()
+                .ok_or(Error::NoStateDirectory)?
+                .join("butler"),
+            executable: std::env::current_exe().map_err(io)?,
+            ntfy: lookup("BUTLER_NTFY"),
+            ideas: lookup("BUTLER_IDEAS"),
+        })
     }
-    // Everything personal (who the user is, device names, house conventions)
-    // lives in this file, not in the published source.
-    if let Ok(personal) = fs::read_to_string(root.join("prompt.md")) {
-        let personal = personal.trim();
-        if !personal.is_empty() {
-            prompt.push('\n');
-            prompt.push_str(personal);
+
+    pub fn remote_session(&self) -> std::path::PathBuf {
+        self.root.join("remote/session.jsonl")
+    }
+
+    /// Preparation happens only for an explicit start, never a state read.
+    pub fn command(&self, rpc: bool) -> Result<Command, Error> {
+        prepare(&self.root, &self.settings)?;
+        let mut prompt = String::from(
+            "You are a careful Unix butler. Lead with the answer or the next useful action. Use short, clear sentences; no ceremonial greetings, filler, or exaggerated dialect. Inspect before changing anything. Use only the provided tools, state exactly what changed, and never claim success without a successful tool result. \
+The bash tool runs ordinary commands directly in interactive conversations; privileged commands require confirmation of the exact command. Headless runs remain restricted. Other homelab machines are reachable through configured ssh aliases.",
+        );
+        if let Some(context) = homelab_context(Path::new(&self.settings.homelab)) {
+            prompt.push_str(&context);
         }
+        if let Ok(personal) = fs::read_to_string(self.root.join("prompt.md")) {
+            if !personal.trim().is_empty() {
+                prompt.push('\n');
+                prompt.push_str(personal.trim());
+            }
+        }
+        let mut command = Command::new(&self.settings.pi);
+        command
+            .args([
+                "--provider",
+                "ayeaye",
+                "--model",
+                &self.settings.model,
+                "--no-builtin-tools",
+                "--no-extensions",
+                "--no-skills",
+                "--no-context-files",
+                "--extension",
+            ])
+            .arg(self.root.join("butler.ts"))
+            .arg("--append-system-prompt")
+            .arg(prompt)
+            .env("PI_CODING_AGENT_DIR", self.root.join("pi"))
+            .env("AYEAYE_BUTLER_EXE", &self.executable)
+            .env("AYEAYE_BUTLER_BACKEND", &self.settings.backend)
+            .env("AYEAYE_HOMELAB", &self.settings.homelab);
+        if let Some(ntfy) = &self.ntfy {
+            command.env("AYEAYE_BUTLER_NTFY", ntfy);
+        }
+        if let Some(ideas) = &self.ideas {
+            command.env("AYEAYE_BUTLER_IDEAS", ideas);
+        }
+        if rpc {
+            let remote = self.root.join("remote");
+            fs::create_dir_all(&remote).map_err(io)?;
+            private(&remote)?;
+            command
+                .args(["--mode", "rpc", "--name", "Ayeaye remote Butler"])
+                .arg("--session")
+                .arg(self.remote_session());
+            // Interactive RPC must never inherit the scheduler's opt-in.
+            command.env_remove("AYEAYE_BUTLER_UNATTENDED");
+        }
+        Ok(command)
     }
-    let mut command = Command::new(&settings.pi);
-    command
-        .args([
-            "--provider",
-            "ayeaye",
-            "--model",
-            &settings.model,
-            "--no-builtin-tools",
-            "--no-extensions",
-            "--no-skills",
-            "--no-context-files",
-            "--extension",
-        ])
-        .arg(root.join("butler.ts"));
-    // Interactive chats share and resume one session; a headless run gets its
-    // own auto-saved session file, which is the flight recorder a scheduled
-    // job leaves behind.
+}
+
+/// Start the existing terminal/print Butler; its session remains independent.
+pub fn run(args: &[String]) -> Result<ExitCode, Error> {
+    let launch = Launch::from_env()?;
+    let mut command = launch.command(false)?;
     let headless = args.iter().any(|arg| arg == "-p" || arg == "--print");
     if !headless {
-        command.arg("--session").arg(root.join("session.jsonl"));
-    }
-    command
-        .arg("--append-system-prompt")
-        .arg(prompt)
-        .args(args)
-        .env("PI_CODING_AGENT_DIR", root.join("pi"))
-        .env("AYEAYE_BUTLER_EXE", executable)
-        .env("AYEAYE_BUTLER_BACKEND", &settings.backend)
-        .env("AYEAYE_HOMELAB", &settings.homelab);
-    // The ntfy URL is personal, so it lives in the settings file (or the
-    // environment), never in the source.
-    if let Some(ntfy) = lookup("BUTLER_NTFY") {
-        command.env("AYEAYE_BUTLER_NTFY", ntfy);
-    }
-    if let Some(ideas) = lookup("BUTLER_IDEAS") {
-        command.env("AYEAYE_BUTLER_IDEAS", ideas);
+        command
+            .arg("--session")
+            .arg(launch.root.join("session.jsonl"));
     }
     let status = command
+        .args(args)
         .status()
-        .map_err(|why| Error::Pi(format!("{}: {why}", settings.pi)))?;
+        .map_err(|why| Error::Pi(format!("{}: {why}", launch.settings.pi)))?;
     Ok(if status.success() {
         ExitCode::SUCCESS
     } else {

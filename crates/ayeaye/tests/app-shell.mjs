@@ -40,6 +40,7 @@ await page.route('**/*',async route=>{
   }else if(url.pathname==='/api/panes')body={host:'desk',panes};
   else if(url.pathname==='/api/session')body=transcript?{kind:'claude'}:{};
   else if(url.pathname==='/api/pane')body={text:'Actual terminal output'};
+  else if(url.pathname==='/api/butler/chat')body={version:1,generation:0,connected:false,phase:'closed',model:'local',provider:'llama-swap',messages:[],tools:[],confirmations:[],submissions:[]};
   else if(url.pathname==='/api/butler')body={pane:'desk/butler'};
   else if(url.pathname==='/api/drop')body=uploadFailure?{error:'upload unavailable'}:{url:'https://paste.gilbert.haus/'+(url.searchParams.get('name')==='ayeaye-draft.txt'?'draft.txt':'photo.png')};
   else if(url.pathname==='/api/ramble')body=rambleFailure?{error:'disk full'}:{saved:'ideas/ramble.md'};
@@ -52,10 +53,11 @@ await page.route('**/*',async route=>{
 try{
   await page.goto('http://ayeaye.test/');
   assert.equal(await page.getByRole('navigation',{name:'App sections'}).isVisible(),true,'thumb navigation is present');
-  await page.getByRole('heading',{name:'Your work, within reach.'}).waitFor();
-  await page.getByRole('heading',{name:'Needs me'}).waitFor();
+  await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
+  await page.getByRole('heading',{name:/^Waiting/}).waitFor();
   assert.equal(requests.some(r=>r.path==='/api/butler'),false,'home must not start a model session');
-  await page.locator('#homeSummary').filter({hasText:'2 conversations in view. 1 waiting for your attention.'}).waitFor();
+  await page.locator('#sessionCount').filter({hasText:'2'}).waitFor();
+  await page.locator('#waitingCount').filter({hasText:'1'}).waitFor();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(24, 22, 22)');
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),'#181616');
   assert.equal(JSON.parse(fs.readFileSync(root+'/share/manifest.webmanifest','utf8')).theme_color,'#181616');
@@ -82,7 +84,7 @@ try{
   await page.locator('#dropsList').getByRole('button',{name:'Retry upload'}).click();
   await page.locator('#dropsList a[href="https://paste.gilbert.haus/photo.png"]').waitFor();
   assert.equal(requests.filter(r=>r.path==='/api/send').length,0,'upload must not send the draft');
-  await page.getByRole('button',{name:'Share its draft as text'}).click();
+  await page.getByRole('button',{name:'Share draft',exact:true}).click();
   await page.locator('#dropsList a[href="https://paste.gilbert.haus/draft.txt"]').waitFor();
   assert.ok(requests.some(r=>r.path==='/api/drop' && r.body==='first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png'),'sharing sends the exact preserved draft');
   assert.equal(requests.filter(r=>r.path==='/api/send').length,0,'sharing must not send the draft');
@@ -110,7 +112,7 @@ try{
   await page.locator('#sendEnter').click();
   await page.getByRole('button',{name:'Sending…',exact:true}).waitFor();
   await page.locator('#spaceDrops').click();
-  await page.getByRole('link',{name:'Choose conversation →',exact:true}).click();
+  await page.getByRole('link',{name:'Choose ↗',exact:true}).click();
   await page.getByRole('button',{name:'open cook:tests',exact:true}).click();
   await page.getByLabel('Message cook:tests').waitFor();
   assert.ok(heldSend,'send is in flight at the HTTP boundary');
@@ -119,7 +121,7 @@ try{
   assert.equal(JSON.parse(requests.find(r=>r.path==='/api/send').body).pane,'desk/one','section navigation cannot retarget a captured send');
   assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
   await page.locator('#spaceDrops').click();
-  await page.getByRole('button',{name:'Capture a ramble'}).click();
+  await page.getByRole('button',{name:'Ramble',exact:true}).click();
   await page.getByRole('button',{name:'Start recording',exact:true}).click();
   await page.getByRole('button',{name:'Stop & save',exact:true}).click();
   await page.getByRole('button',{name:'Retry saving'}).waitFor();
@@ -130,13 +132,14 @@ try{
   assert.match(await page.locator('#dropsRambleStatus').textContent(),/Saved: ideas\/ramble.md/);
   if(shots)await page.screenshot({path:shots+'/drops.png'});
   await page.locator('#spaceButler').click();
-  await page.getByRole('button',{name:'Talk to Butler',exact:true}).click();
+  await page.locator('#chatMore').click();
+  await page.getByRole('button',{name:'Terminal Butler',exact:true}).click();
   await page.getByLabel('Message ayeaye-butler:butler').waitFor();
   assert.equal(requests.filter(r=>r.path==='/api/butler').length,1);
   await page.locator('#draft').fill('Butler draft');
   await page.goBack();
-  await page.getByRole('heading',{name:'Your work, within reach.'}).waitFor();
-  await page.getByRole('button',{name:'Talk to Butler',exact:true}).click();
+  await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Terminal Butler',exact:true}).click();
   assert.equal(await page.locator('#draft').inputValue(),'Butler draft');
   assert.equal(requests.filter(r=>r.path==='/api/butler').length,1,'returning to the conversation keeps the same Butler session');
   await page.locator('#spaceAgents').click();
@@ -144,7 +147,7 @@ try{
   await page.locator('#spaceButler').click();
   offline=true;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
-  await page.locator('#homeSummary').filter({hasText:'The overview is unavailable.'}).waitFor();
+  await page.locator('#homeSummary').filter({hasText:'Overview unavailable'}).waitFor();
   assert.equal(await page.locator('#needsMe a').count(),0,'offline must not retain actionable stale facts');
   if(shots)await page.screenshot({path:shots+'/overview-unavailable.png'});
   offline=false;
@@ -153,7 +156,7 @@ try{
   partial=true;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.locator('#homeAvailability').filter({hasText:'Partial overview · laptop: connection refused'}).waitFor();
-  assert.match(await page.locator('#homeSummary').textContent(),/2 conversations in view/);
+  assert.equal(await page.locator('#sessionCount').textContent(),'2');
   partial=false;
   for(const viewport of [{width:320,height:568},{width:375,height:812},{width:812,height:375}]){
     await page.setViewportSize(viewport);
