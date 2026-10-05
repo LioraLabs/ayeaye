@@ -116,8 +116,11 @@ What is left here:
 - **A speech model has to be one.** The proxy will happily list a language
   model, and nothing but the smoke test can tell that it is the wrong kind —
   which is why `choose` runs one. On the llama-swap side a speech model is
+  anything answering OpenAI's `/v1/audio/transcriptions` with `{"text": ...}`:
   whisper.cpp's `whisper-server` with `--request-path /v1/audio/transcriptions
-  --inference-path ""`.
+  --inference-path ""`, or a CPU server such as Parakeet TDT over sherpa-onnx.
+  Switching between two of them is `ayeaye model use speech NAME` and a
+  restart of the service; nothing else in ayeaye changes.
 - **Cleanup is optional.** Without `AYEAYE_CLEANUP_MODEL` dictation types the
   raw transcript, which is what it degrades to when the model is unreachable
   anyway. That is a worse dictation, not a broken one.

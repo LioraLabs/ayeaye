@@ -168,10 +168,12 @@ Plain HTTP still runs the app; browsers simply refuse notifications there.
 ## Voice
 
 Voice needs `ffmpeg` and a running [llama-swap](https://github.com/mostlygeek/llama-swap)
-serving two models: a speech model (whisper.cpp's `whisper-server`, which
-llama-swap proxies at `/v1/audio/transcriptions`) and a language model for
-cleaning transcripts up. ayeaye downloads nothing and loads nothing — llama-swap
-owns the weights, the acceleration, and the swapping in and out.
+serving two models: a speech model (anything that answers OpenAI's
+`/v1/audio/transcriptions` with `{"text": ...}` — whisper.cpp's `whisper-server`
+on a graphics card, or Parakeet TDT on the CPU through a small sherpa-onnx
+server) and a language model for cleaning transcripts up. ayeaye downloads
+nothing and loads nothing — llama-swap owns the weights, the acceleration, and
+the swapping in and out.
 
 Point ayeaye at it, then pick which of its models plays which part:
 
