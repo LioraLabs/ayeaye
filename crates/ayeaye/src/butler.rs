@@ -15,12 +15,21 @@ use crate::config::Settings as AppSettings;
 
 const EXTENSION: &str = include_str!("butler.ts");
 const DEFAULT_MODEL: &str = "qwen3.6-35b-a3b";
+const DEFAULT_PHRASER: &str = "qwen3.5-4b";
+pub const PI: &str = "pi";
+pub const ROUTE: &str = "route";
 pub const SESSION: &str = "ayeaye-butler";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub backend: String,
+    /// The Kev router's base address; defaults to the Butler backend's `upstream/kev-4b`.
+    pub router: String,
     pub model: String,
+    /// Which request path answers the phone chat: `pi` or `route`.
+    pub path: String,
+    /// The model that phrases a route-path answer.
+    pub phraser: String,
     pub pi: String,
     /// The cook-managed homelab checkout; empty means no homelab tools.
     pub homelab: String,
@@ -32,11 +41,16 @@ impl Settings {
     /// setting and so carries no prefix.
     pub fn resolve(get: impl Fn(&str) -> Option<String>, home: &str) -> Settings {
         let value = |name: &str| get(name).filter(|value| !value.trim().is_empty());
+        let backend = value("BUTLER_BACKEND")
+            .or_else(|| value(LLAMA_SWAP))
+            .unwrap_or_else(|| DEFAULT_BACKEND.to_string());
         Settings {
-            backend: value("BUTLER_BACKEND")
-                .or_else(|| value(LLAMA_SWAP))
-                .unwrap_or_else(|| DEFAULT_BACKEND.to_string()),
+            router: value("BUTLER_ROUTER")
+                .unwrap_or_else(|| format!("{}/upstream/kev-4b", backend.trim_end_matches('/'))),
+            backend,
             model: value("BUTLER_MODEL").unwrap_or_else(|| DEFAULT_MODEL.to_string()),
+            path: value("BUTLER_PATH").unwrap_or_else(|| PI.to_string()),
+            phraser: value("BUTLER_PHRASER").unwrap_or_else(|| DEFAULT_PHRASER.to_string()),
             pi: value("BUTLER_PI").unwrap_or_else(|| "pi".to_string()),
             homelab: value("BUTLER_HOMELAB")
                 .or_else(|| (!home.is_empty()).then(|| format!("{home}/dev/nas-management")))
@@ -45,9 +59,20 @@ impl Settings {
     }
 }
 
+impl Settings {
+    /// Fails closed: a misspelt path must not quietly become the other one.
+    pub fn check_path(&self) -> Result<(), Error> {
+        match self.path.as_str() {
+            PI | ROUTE => Ok(()),
+            other => Err(Error::BadPath(other.to_string())),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum Error {
     NoStateDirectory,
+    BadPath(String),
     Io(String),
     Pi(String),
 }
@@ -56,6 +81,10 @@ impl fmt::Display for Error {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::NoStateDirectory => write!(out, "HOME and XDG_STATE_HOME are both empty"),
+            Error::BadPath(path) => write!(
+                out,
+                "BUTLER_PATH {path:?} is not a request path; use {PI} or {ROUTE}"
+            ),
             Error::Io(why) => write!(out, "could not prepare the butler: {why}"),
             Error::Pi(why) => write!(out, "could not run pi: {why}"),
         }
@@ -80,8 +109,10 @@ impl Launch {
             .unwrap_or_else(|| format!("{}/.config", env("HOME").unwrap_or_default()));
         let config_file = Path::new(&config_home).join("ayeaye/env");
         let lookup = crate::config::env_then_file(&config_file);
+        let settings = Settings::resolve(&lookup, &env("HOME").unwrap_or_default());
+        settings.check_path()?;
         Ok(Self {
-            settings: Settings::resolve(&lookup, &env("HOME").unwrap_or_default()),
+            settings,
             root: crate::config::state_dir()
                 .ok_or(Error::NoStateDirectory)?
                 .join("butler"),
@@ -432,6 +463,12 @@ mod tests {
         assert_eq!(defaults.backend, DEFAULT_BACKEND);
         assert_eq!(defaults.model, DEFAULT_MODEL);
         assert_eq!(defaults.pi, "pi");
+        assert_eq!(defaults.path, "pi");
+        assert_eq!(defaults.phraser, "qwen3.5-4b");
+        assert_eq!(
+            defaults.router,
+            format!("{DEFAULT_BACKEND}/upstream/kev-4b")
+        );
         assert_eq!(defaults.homelab, "");
 
         let configured = Settings::resolve(
@@ -439,6 +476,7 @@ mod tests {
                 "BUTLER_BACKEND" => Some("https://llama.example".to_string()),
                 "BUTLER_MODEL" => Some("local-model".to_string()),
                 "BUTLER_PI" => Some("/opt/pi".to_string()),
+                "BUTLER_ROUTER" => Some("http://kev.example".to_string()),
                 "BUTLER_HOMELAB" => Some("/srv/lab".to_string()),
                 _ => None,
             },
@@ -447,10 +485,22 @@ mod tests {
         assert_eq!(configured.backend, "https://llama.example");
         assert_eq!(configured.model, "local-model");
         assert_eq!(configured.pi, "/opt/pi");
+        assert_eq!(configured.router, "http://kev.example");
         assert_eq!(configured.homelab, "/srv/lab");
 
         let home_derived = Settings::resolve(|_| None, "/home/alex");
         assert_eq!(home_derived.homelab, "/home/alex/dev/nas-management");
+    }
+
+    #[test]
+    fn an_unknown_request_path_is_refused() {
+        let with = |path: &'static str| {
+            Settings::resolve(move |n| (n == "BUTLER_PATH").then(|| path.to_string()), "")
+        };
+        assert!(with("route").check_path().is_ok());
+        assert!(with("pi").check_path().is_ok());
+        let why = with("rout").check_path().unwrap_err().to_string();
+        assert!(why.contains("rout") && why.contains("pi or route"), "{why}");
     }
 
     // The regression: the butler dialled the 127.0.0.1:8080 default and

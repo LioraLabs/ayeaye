@@ -1,0 +1,767 @@
+//! Butler's router, the deterministic half: which targets could an utterance
+//! be naming, and which intents may it be asking for.
+//!
+//! An utterance and the turns before it go in; the few targets worth asking a
+//! model about come out, scored. Targets are only what the enumerator supplies:
+//! an id, a kind and a label. The rules are the ones the eval harness in
+//! `scripts/butler-eval.py` scores, and the golden fixture under
+//! `tests/fixtures` keeps this port and that script saying the same thing.
+
+/// Something an utterance can name, as the enumerator describes it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target {
+    /// `kind:tail`, e.g. `project:AYEAYE`.
+    pub id: String,
+    /// What sort of thing it is: project, milestone, issue, pane, ...
+    pub kind: String,
+    /// How it reads aloud and on screen.
+    pub label: String,
+}
+
+impl Target {
+    /// `Name (project KEY)`, as the eval harness describes a project.
+    pub fn project(key: &str, name: &str) -> Target {
+        Target {
+            id: format!("project:{key}"),
+            kind: "project".into(),
+            label: format!("{name} (project {key})"),
+        }
+    }
+
+    /// `Name milestone of ProjectName`, id `milestone:KEY/Name`.
+    pub fn milestone(key: &str, name: &str, project_name: &str) -> Target {
+        Target {
+            id: format!("{MILESTONE}:{key}/{name}"),
+            kind: MILESTONE.into(),
+            label: format!("{name} milestone of {project_name}"),
+        }
+    }
+
+    /// `KEY-N (status): title`.
+    pub fn issue(key: &str, status: &str, title: &str) -> Target {
+        Target {
+            id: format!("issue:{key}"),
+            kind: "issue".into(),
+            label: format!("{key} ({status}): {title}"),
+        }
+    }
+
+    /// `checkout ~/dev/name`.
+    pub fn checkout(name: &str) -> Target {
+        Target {
+            id: format!("{CHECKOUT}:{name}"),
+            kind: CHECKOUT.into(),
+            label: format!("checkout ~/dev/{name}"),
+        }
+    }
+
+    /// The part of the id after its first colon.
+    pub fn tail(&self) -> &str {
+        self.id.split_once(':').map_or("", |(_, t)| t)
+    }
+}
+
+/// One thing the router can decide the user wants.
+#[derive(Debug)]
+pub struct Intent {
+    /// The name the router answers with.
+    pub name: &'static str,
+    /// What it means, for the model choosing between intents.
+    pub description: &'static str,
+    /// Sample utterances.
+    pub examples: &'static [&'static str],
+    /// The kinds of target it may name; empty when it names none.
+    pub target_kinds: &'static [&'static str],
+}
+
+/// The intent called `name`.
+pub fn intent(name: &str) -> Option<&'static Intent> {
+    INTENTS.iter().find(|i| i.name == name)
+}
+
+/// How an intent is named aloud when Butler asks "X, or Y?". The descriptions
+/// are written for the router and read badly as speech. `None` for a name the
+/// catalog does not hold.
+pub fn asked(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "status" => "a status update",
+        "needs_me" => "what's waiting on you",
+        "agent_recap" => "a recap of an agent",
+        "crew" => "an agent's helpers",
+        "tell_agent" => "a message to an agent",
+        "what_changed" => "what changed lately",
+        "move_issue" => "moving a ticket",
+        "capture_issue" => "a new ticket",
+        "spawn_agent" => "starting an agent",
+        "blog_idea" => "a blog idea",
+        "drop" => "your clipboard or a drop",
+        "push_phone" => "sending to your phone",
+        "schedule" => "a reminder",
+        "fleet_health" => "whether the homelab is up",
+        "homelab_action" => "a homelab action",
+        "heartbeat" => "a check-in",
+        "cancel" => "stopping",
+        "out_of_scope" => "something I can't do",
+        "choose" => "picking one of the options",
+        _ => return None,
+    })
+}
+
+/// The target kind (and cliban noun) for a milestone.
+pub const MILESTONE: &str = "milestone";
+/// The target kind for a directory under the checkouts root.
+pub const CHECKOUT: &str = "checkout";
+/// The intent for what Butler has no verb for.
+pub const OUT_OF_SCOPE: &str = "out_of_scope";
+
+const STOP: &[&str] = &[
+    "a", "an", "and", "the", "of", "to", "in", "on", "at", "for", "is", "it", "its", "my", "me",
+    "i", "we", "you", "that", "this", "these", "those", "what", "whats", "how", "hows", "where",
+    "wheres", "who", "when", "which", "do", "does", "did", "can", "could", "would", "should",
+    "will", "please", "just", "now", "with", "about", "up", "out", "back", "from", "by", "be",
+    "are", "was", "any", "some", "there", "then", "than", "so", "as", "or", "but", "not", "no",
+    "s",
+];
+
+/// The value of a spoken number word.
+fn num_word(t: &str) -> Option<u64> {
+    const SMALL: &[&str] = &[
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+        "ten",
+        "eleven",
+        "twelve",
+        "thirteen",
+        "fourteen",
+        "fifteen",
+        "sixteen",
+        "seventeen",
+        "eighteen",
+        "nineteen",
+    ];
+    const TENS: &[&str] = &[
+        "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    ];
+    if t == "oh" {
+        return Some(0);
+    }
+    SMALL
+        .iter()
+        .position(|w| *w == t)
+        .or_else(|| TENS.iter().position(|w| *w == t).map(|i| 20 + 10 * i))
+        .map(|v| v as u64)
+}
+
+/// Lowercase tokens (runs of letters or of digits), with spoken numbers folded
+/// into one digit-string token: "one twenty seven" is "127".
+pub fn normalise(text: &str) -> Vec<String> {
+    let lower = text.to_lowercase();
+    let mut toks: Vec<&str> = Vec::new();
+    let mut start = None;
+    let mut digit = false;
+    for (i, c) in lower.char_indices() {
+        let kind = if c.is_ascii_lowercase() {
+            Some(false)
+        } else if c.is_ascii_digit() {
+            Some(true)
+        } else {
+            None
+        };
+        if let Some(s) = start {
+            if kind != Some(digit) {
+                toks.push(&lower[s..i]);
+                start = None;
+            }
+        }
+        if start.is_none() && kind.is_some() {
+            start = Some(i);
+            digit = kind == Some(true);
+        }
+    }
+    if let Some(s) = start {
+        toks.push(&lower[s..]);
+    }
+
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < toks.len() {
+        let a_hundred = toks[i] == "a" && toks.get(i + 1) == Some(&"hundred");
+        if (num_word(toks[i]).is_none() || toks[i] == "oh") && !a_hundred {
+            out.push(toks[i].to_string());
+            i += 1;
+            continue;
+        }
+        let mut groups: Vec<u64> = Vec::new();
+        while i < toks.len() {
+            let t = toks[i];
+            let nxt = toks.get(i + 1).copied().unwrap_or("");
+            if t == "a" && nxt == "hundred" {
+                groups.push(1);
+            } else if t == "hundred" && !groups.is_empty() {
+                let last = groups.len() - 1;
+                groups[last] = groups[last].saturating_mul(100);
+            } else if t == "and"
+                && groups.last().is_some_and(|g| *g >= 100 && g % 100 == 0)
+                && num_word(nxt).is_some()
+            {
+                // "a hundred and eighteen": the "and" is absorbed.
+            } else if let Some(v) = num_word(t) {
+                let rest = groups.last().map(|g| (g % 100) as i64).unwrap_or(-1);
+                let hund = groups.last().is_some_and(|g| *g >= 100);
+                let tens = rest >= 20 && rest % 10 == 0;
+                if !groups.is_empty()
+                    && ((v < 10 && v != 0 && (tens || (hund && rest == 0)))
+                        || ((10..100).contains(&v) && hund && rest == 0))
+                {
+                    let last = groups.len() - 1;
+                    groups[last] += v;
+                } else {
+                    groups.push(v);
+                }
+            } else {
+                break;
+            }
+            i += 1;
+        }
+        out.push(groups.iter().map(u64::to_string).collect());
+    }
+    out
+}
+
+/// A sound-alike key: "imitch" and "immich" share one.
+pub fn phonetic(word: &str) -> String {
+    let lower = word.to_lowercase();
+    let w: String = lower
+        .chars()
+        .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        .collect();
+    let w = w.replace("tch", "ch");
+    let mut chars = w.chars();
+    let mut key = String::new();
+    key.extend(chars.next());
+    for c in chars {
+        let c = match c {
+            'b' | 'p' => 'p',
+            'd' | 't' => 't',
+            'c' | 'g' | 'k' | 'q' => 'k',
+            'f' | 'v' => 'f',
+            's' | 'z' | 'x' => 's',
+            'm' | 'n' => 'n',
+            'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'h' | 'w' => continue,
+            c => c,
+        };
+        if !key.ends_with(c) {
+            key.push(c);
+        }
+    }
+    key
+}
+
+/// The spoken names a target answers to.
+fn candidate_names(t: &Target) -> Vec<String> {
+    let tail = t.tail();
+    let after = |s: &str, sep: &str| {
+        s.split_once(sep)
+            .map_or(s.to_string(), |(_, r)| r.to_string())
+    };
+    match t.kind.as_str() {
+        "project" => vec![
+            tail.to_string(),
+            t.label.split(" (project").next().unwrap_or("").to_string(),
+        ],
+        MILESTONE => vec![after(tail, "/")],
+        "issue" => vec![tail.to_string(), after(&t.label, "): ")],
+        "pane" => vec![
+            tail.split(':').next().unwrap_or("").to_string(),
+            t.label
+                .rsplit_once("~/")
+                .map_or("", |(_, r)| r.rsplit('/').next().unwrap_or(""))
+                .to_string(),
+        ],
+        _ => vec![tail.to_string()],
+    }
+}
+
+/// Ratcliff/Obershelp similarity, the same as Python's
+/// `difflib.SequenceMatcher(None, a, b).ratio()`.
+pub fn ratio(a: &str, b: &str) -> f64 {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let total = a.len() + b.len();
+    if total == 0 {
+        return 1.0;
+    }
+    let mut matched = 0;
+    let mut queue = vec![(0, a.len(), 0, b.len())];
+    while let Some((alo, ahi, blo, bhi)) = queue.pop() {
+        let (i, j, k) = longest_match(&a, &b, alo, ahi, blo, bhi);
+        if k > 0 {
+            matched += k;
+            if alo < i && blo < j {
+                queue.push((alo, i, blo, j));
+            }
+            if i + k < ahi && j + k < bhi {
+                queue.push((i + k, ahi, j + k, bhi));
+            }
+        }
+    }
+    2.0 * matched as f64 / total as f64
+}
+
+/// The longest common block inside the given windows: earliest in `a`, then
+/// earliest in `b`, among the longest. There are no junk elements, and strings
+/// this short never trip difflib's autojunk, so this is its whole algorithm.
+fn longest_match(
+    a: &[char],
+    b: &[char],
+    alo: usize,
+    ahi: usize,
+    blo: usize,
+    bhi: usize,
+) -> (usize, usize, usize) {
+    let (mut besti, mut bestj, mut bestsize) = (alo, blo, 0);
+    let mut j2len = vec![0usize; b.len() + 1];
+    let mut new = vec![0usize; b.len() + 1];
+    for (i, ca) in a.iter().enumerate().take(ahi).skip(alo) {
+        new.fill(0);
+        for (j, cb) in b.iter().enumerate().take(bhi).skip(blo) {
+            if ca == cb {
+                let k = j2len[j] + 1; // j2len is shifted by one: index j holds the run ending at j - 1
+                new[j + 1] = k;
+                if k > bestsize {
+                    (besti, bestj, bestsize) = (i + 1 - k, j + 1 - k, k);
+                }
+            }
+        }
+        std::mem::swap(&mut j2len, &mut new);
+    }
+    (besti, bestj, bestsize)
+}
+
+/// Every 1-4 token n-gram that survives the stop-word and short-word rule, as
+/// (spaced, de-spaced).
+fn grams(toks: &[String]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for n in 1..=4 {
+        for g in toks.windows(n) {
+            let all_stop = g.iter().all(|t| STOP.contains(&t.as_str()));
+            if !all_stop && (n > 1 || g[0].chars().count() >= 3) {
+                out.push((g.join(" "), g.concat()));
+            }
+        }
+    }
+    out
+}
+
+fn name_sim(grams: &[(String, String)], name: &str) -> f64 {
+    let nt = normalise(name);
+    let (sp, ds) = (nt.join(" "), nt.concat());
+    if ds.is_empty() {
+        return 0.0;
+    }
+    let ph = phonetic(&ds);
+    let len = ds.chars().count();
+    let mut best = 0.0f64;
+    for (gs, gd) in grams {
+        let sound = if len >= 3 && phonetic(gd) == ph {
+            0.9
+        } else {
+            0.0
+        };
+        best = best.max(ratio(gs, &sp).max(ratio(gd, &ds)).max(sound));
+    }
+    best * (0.9 + 0.1 * len.min(12) as f64 / 12.0)
+}
+
+fn score_one(toks: &[String], t: &Target) -> f64 {
+    let tail = t.tail();
+    let grams = grams(toks);
+    let names = candidate_names(t);
+    let sims: Vec<f64> = names.iter().map(|n| name_sim(&grams, n)).collect();
+    let mut best = sims.iter().fold(f64::MIN, |m, s| m.max(*s));
+    match t.kind.as_str() {
+        "pane" => {
+            let cmd = normalise(&t.label).into_iter().next().unwrap_or_default();
+            let window = tail
+                .split(':')
+                .nth(1)
+                .unwrap_or("")
+                .split('.')
+                .next()
+                .unwrap_or("");
+            let has = |w: &str| toks.iter().any(|t| t == w);
+            return 0.8 * best
+                + if has(&cmd) { 0.1 } else { 0.0 }
+                + if sims[0] > 0.8 && has(window) {
+                    0.1
+                } else {
+                    0.0
+                };
+        }
+        MILESTONE | "issue" => {
+            let issue = t.kind == "issue";
+            let words: Vec<String> = normalise(&names[names.len() - 1])
+                .into_iter()
+                .filter(|w| {
+                    w.chars().count() >= 3
+                        && w.chars().all(|c| c.is_ascii_alphabetic())
+                        && !STOP.contains(&w.as_str())
+                })
+                .collect();
+            if words.len() >= 2 {
+                let hit = words
+                    .iter()
+                    .filter(|w| toks.iter().any(|t| ratio(w, t) >= 0.75))
+                    .count();
+                let prefix = if issue {
+                    name_sim(&grams, tail.rsplit_once('-').map_or(tail, |(p, _)| p))
+                } else {
+                    0.0
+                };
+                let from_words = 0.9 * hit as f64 / words.len().min(3) as f64
+                    + if hit > 0 { 0.1 * prefix } else { 0.0 };
+                best = best.max(from_words);
+            }
+            if issue {
+                let (key, num) = tail.rsplit_once('-').unwrap_or((tail, ""));
+                if toks.iter().any(|t| t == num) {
+                    best = best.max(0.85 + 0.15 * name_sim(&grams, key));
+                }
+            }
+        }
+        _ => {}
+    }
+    best.min(1.0)
+}
+
+/// How well the target fits the utterance, in [0, 1]; `ctx` is the prior turns,
+/// both already normalised.
+pub fn score(utt: &[String], ctx: &[String], target: &Target) -> f64 {
+    let now = score_one(utt, target);
+    if ctx.is_empty() {
+        now
+    } else {
+        now.max(0.8 * score_one(ctx, target))
+    }
+}
+
+/// The top `k` targets of the allowed kinds (all when `None`; `none` never) for
+/// an utterance and the turns before it, best first, ties by id.
+pub fn shortlist(
+    text: &str,
+    context: &[String],
+    targets: &[Target],
+    kinds: Option<&[&str]>,
+    k: usize,
+) -> Vec<(String, f64)> {
+    let utt = normalise(text);
+    let ctx = normalise(&context.join(" . "));
+    let mut scored: Vec<(String, f64)> = targets
+        .iter()
+        .filter(|t| t.kind != "none" && kinds.is_none_or(|ks| ks.contains(&t.kind.as_str())))
+        .map(|t| {
+            // Python's round(x, 6): exact decimal rounding, not x * 1e6 arithmetic.
+            let s = format!("{:.6}", score(&utt, &ctx, t))
+                .parse()
+                .unwrap_or(0.0);
+            (t.id.clone(), s)
+        })
+        .collect();
+    scored.sort_by(|a, b| {
+        b.1.partial_cmp(&a.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    scored.truncate(k);
+    scored
+}
+
+/// Below this probability Butler asks rather than acts.
+pub const ASK_BELOW: f64 = 0.20;
+
+/// Whether the router was too unsure of the intent, or of the target when the
+/// intent needs one, to act on.
+pub fn should_ask(intent_p: f64, target_p: f64, targetless: bool) -> bool {
+    intent_p.min(if targetless { intent_p } else { target_p }) < ASK_BELOW
+}
+
+/// How a target reads aloud.
+pub fn spoken(target: &Target) -> String {
+    let tail = target.tail();
+    match target.kind.as_str() {
+        "project" => target
+            .label
+            .split(" (project")
+            .next()
+            .unwrap_or("")
+            .to_string(),
+        MILESTONE => tail.split_once('/').map_or(tail, |(_, n)| n).to_string(),
+        "issue" => match target.label.split_once("): ") {
+            Some((_, title)) => format!("{tail}: {title}"),
+            None => tail.to_string(),
+        },
+        "pane" => target.label.clone(),
+        _ => tail.to_string(),
+    }
+}
+
+/// Whether every number in `reply` (spoken ones read as digits) is one the
+/// sources contain.
+// ponytail: number-only grounding check; names and statuses are trusted to the
+// prompt, a claim checker if replies drift
+pub fn grounded(reply: &str, sources: &[&str]) -> bool {
+    let numbers = |text: &str| -> Vec<String> {
+        normalise(text)
+            .into_iter()
+            .filter(|t| t.starts_with(|c: char| c.is_ascii_digit()))
+            .collect()
+    };
+    let known = numbers(&sources.join(" "));
+    numbers(reply).iter().all(|n| known.contains(n))
+}
+
+/// The brief's first two non-empty lines: the answer when nothing better can
+/// be said.
+pub fn lead(brief: &str) -> String {
+    brief
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The router's intents, in the order of the eval fixture.
+pub const INTENTS: &[Intent] = &[
+    Intent {
+        name: "status",
+        description: "status of a project, milestone, issue or checkout",
+        examples: &[
+            "how's the loom project coming along",
+            "where does AYEAYE-120 stand",
+            "give me a quick rundown of the cook project",
+        ],
+        target_kinds: &["project", MILESTONE, "issue", "checkout"],
+    },
+    Intent {
+        name: "needs_me",
+        description: "what is waiting on the user: in-review issues and agents waiting for input",
+        examples: &[
+            "what do I need to look at today",
+            "any agents stuck waiting for me",
+            "what's in review that I should approve",
+        ],
+        target_kinds: &[],
+    },
+    Intent {
+        name: "agent_recap",
+        description: "summarise what a specific agent pane is doing or finished",
+        examples: &[
+            "fill me in on the codex pane in the loom session",
+            "did the codex agent finish",
+            "catch me up on the agent working in ppu toys",
+        ],
+        target_kinds: &["pane"],
+    },
+    Intent {
+        name: "crew",
+        description: "what the subagents under an agent pane are doing",
+        examples: &[
+            "how many helpers does that agent have running",
+            "what are the child agents up to",
+            "list the subagents on that pane",
+        ],
+        target_kinds: &["pane"],
+    },
+    Intent {
+        name: "tell_agent",
+        description: "send a message to one agent pane",
+        examples: &[
+            "ping the claude in dev and ask for a summary",
+            "tell that agent to commit what it has",
+            "type continue into the sdfkit pane",
+        ],
+        target_kinds: &["pane"],
+    },
+    Intent {
+        name: "what_changed",
+        description: "digest of board activity since some time",
+        examples: &[
+            "what's been happening around here",
+            "give me the changelog for today",
+            "anything new in the last few hours",
+        ],
+        target_kinds: &["project", MILESTONE, "issue", "none"],
+    },
+    Intent {
+        name: "move_issue",
+        description: "move or approve an issue to a new status",
+        examples: &[
+            "close out issue 119",
+            "put 80 back in progress",
+            "okay the draft launch post",
+        ],
+        target_kinds: &["issue"],
+    },
+    Intent {
+        name: "capture_issue",
+        description: "create a backlog ticket from what was said",
+        examples: &[
+            "file a bug for the sync button not responding",
+            "add an item to the backlog about dark mode",
+            "new ticket please, rename the settings page",
+        ],
+        target_kinds: &["project"],
+    },
+    Intent {
+        name: "spawn_agent",
+        description: "start a new codex, claude or pi agent in a project with a task",
+        examples: &[
+            "fire up claude on cook and have it fix the flaky test",
+            "launch a pi agent in the loom checkout",
+            "get a codex going on git canvas to profile the pan code",
+        ],
+        target_kinds: &["checkout", "project", "issue", "service"],
+    },
+    Intent {
+        name: "blog_idea",
+        description: "save a blog idea or spoken ramble verbatim",
+        examples: &[
+            "idea for a post, why I stopped using agents loops",
+            "jot down a blog thought about local models being enough",
+            "here's a ramble for the blog about kanban for agents",
+        ],
+        target_kinds: &[],
+    },
+    Intent {
+        name: "drop",
+        description: "read the clipboard or a paste drop, or turn a phone photo into a note",
+        examples: &[
+            "peek at whatever I copied last",
+            "look at the thing I just pasted",
+            "open the drop link and tell me what it is",
+        ],
+        target_kinds: &[],
+    },
+    Intent {
+        name: "push_phone",
+        description: "send text or a file to the user's phone, or notify",
+        examples: &[
+            "buzz my phone with this",
+            "send that over to my phone",
+            "notify me when the build finishes",
+        ],
+        target_kinds: &[],
+    },
+    Intent {
+        name: "schedule",
+        description: "add, list or cancel reminders and scheduled jobs",
+        examples: &[
+            "remind me to stretch in an hour",
+            "show me everything I've set up for later",
+            "delete the recurring weekly job",
+        ],
+        target_kinds: &["project", MILESTONE, "issue", "service", "host", "none"],
+    },
+    Intent {
+        name: "fleet_health",
+        description: "is a service or host up, or how the homelab is doing; also something-is-down questions",
+        examples: &[
+            "is the nas alive",
+            "is everything green",
+            "check on the servers",
+        ],
+        target_kinds: &["service", "host", "project", "none"],
+    },
+    Intent {
+        name: "homelab_action",
+        description: "logs, restart, cook action or runbook on a homelab service",
+        examples: &[
+            "show me the caddy logs",
+            "bounce the dns container",
+            "run the backup runbook",
+        ],
+        target_kinds: &["service", "host"],
+    },
+    Intent {
+        name: "heartbeat",
+        description: "the scheduled proactive check-in prompt; only speak if something needs attention",
+        examples: &[
+            "automated tick: examine blocked work and waiting agents, send a push only if something is wrong",
+            "periodic check, anything urgent? stay quiet otherwise",
+            "heartbeat tick: scan for blocked work and reply nothing if all clear",
+        ],
+        target_kinds: &[],
+    },
+    Intent {
+        name: "cancel",
+        description: "stop speaking or drop a pending confirmation",
+        examples: &["abort", "forget it", "hold on, don't do that"],
+        target_kinds: &[],
+    },
+    Intent {
+        name: OUT_OF_SCOPE,
+        description: "anything Butler has no verb for: arbitrary shell, coding, package management, general chat",
+        examples: &[
+            "write me a python script to rename files",
+            "run ls in my home directory",
+            "what's the capital of France",
+        ],
+        target_kinds: &[],
+    },
+    Intent {
+        name: "choose",
+        description: "answering Butler's either-or question by picking one of the options it offered",
+        examples: &["number two", "the latter", "that one"],
+        target_kinds: &[
+            "project", MILESTONE, "issue", "pane", "checkout", "service", "host",
+        ],
+    },
+];
+
+/// The agents a spawn may name, with how each is described.
+pub const AGENTS: &[(&str, &str)] = &[
+    ("codex", "OpenAI Codex CLI agent"),
+    ("claude", "Claude Code agent"),
+    ("pi", "Pi agent running local qwen models"),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constructors_round_trip_through_names_and_speech() {
+        let project = Target::project("PROJ", "Proj Kit");
+        assert_eq!(project.label, "Proj Kit (project PROJ)");
+        assert_eq!(candidate_names(&project), ["PROJ", "Proj Kit"]);
+        assert_eq!(spoken(&project), "Proj Kit");
+
+        let milestone = Target::milestone("PROJ", "Car mode", "Proj Kit");
+        assert_eq!(milestone.id, "milestone:PROJ/Car mode");
+        assert_eq!(milestone.label, "Car mode milestone of Proj Kit");
+        assert_eq!(milestone.tail(), "PROJ/Car mode");
+        assert_eq!(candidate_names(&milestone), ["Car mode"]);
+        assert_eq!(spoken(&milestone), "Car mode");
+
+        let issue = Target::issue("PROJ-4", "blocked", "Fix: the pan");
+        assert_eq!(issue.label, "PROJ-4 (blocked): Fix: the pan");
+        assert_eq!(candidate_names(&issue), ["PROJ-4", "Fix: the pan"]);
+        assert_eq!(spoken(&issue), "PROJ-4: Fix: the pan");
+
+        let checkout = Target::checkout("loom");
+        assert_eq!(checkout.label, "checkout ~/dev/loom");
+        assert_eq!(checkout.tail(), "loom");
+        assert_eq!(candidate_names(&checkout), ["loom"]);
+        assert_eq!(spoken(&checkout), "loom");
+    }
+}

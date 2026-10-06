@@ -27,6 +27,7 @@ fn main() -> ExitCode {
         Some("model") => model_verb(&args[1..]),
         Some("dictate") => dictate_verb(&args[1..]),
         Some("butler") => butler_verb(&args[1..]),
+        Some("ask") => ask_verb(&args[1..]),
         Some("admin") => admin_verb(&args[1..]),
         Some("setup") => setup_verb(&args[1..]),
         Some("check") => check_verb(),
@@ -52,6 +53,7 @@ usage: ayeaye [serve [--bind ADDR] [--port N]]
        ayeaye model <ls|choose [speech|cleanup]|use [speech|cleanup] NAME>
        ayeaye dictate <pane> [client-pid]
        ayeaye butler [opening prompt]
+       ayeaye ask <what to ask> | --eval
 
   serve      run the HTTP server
   setup      make this computer ready to run ayeaye, and check that it is
@@ -60,6 +62,8 @@ usage: ayeaye [serve [--bind ADDR] [--port N]]
   model      choose which of the backend's models plays which part
   dictate    toggle dictation for one pane; bind it to a key in tmux
   butler     talk to a constrained local-model agent that manages this machine
+  ask        answer one question the way the route path does, trace on stderr;
+             --eval routes {text, context} lines on stdin, one JSON reply per line
   --version  print the version
   --help     this
 
@@ -88,6 +92,9 @@ environment (AYEAYE_*, or the legacy VOICE_REMOTE_*):
   AYEAYE_BUTLER_BACKEND llama-swap for the butler (otherwise AYEAYE_LLAMA_SWAP)
   AYEAYE_BUTLER_MODEL   Pi model id (default qwen3.6-35b-a3b)
   AYEAYE_BUTLER_PI      Pi executable (default pi)
+  AYEAYE_BUTLER_PATH    which path answers the phone chat: pi (default) or route
+  AYEAYE_BUTLER_ROUTER  the router's address (default <butler backend>/upstream/kev-4b)
+  AYEAYE_BUTLER_PHRASER model that phrases route answers (default qwen3.5-4b)
   AYEAYE_BUTLER_HOMELAB cook-managed homelab checkout (default ~/dev/nas-management)
   AYEAYE_BUTLER_NTFY    ntfy topic URL for the butler's notify tool (unset disables it)
   AYEAYE_PROJECT_ROOTS  colon-separated roots the picker walks (default ~)
@@ -105,6 +112,114 @@ fn butler_verb(args: &[String]) -> ExitCode {
         Ok(code) => code,
         Err(why) => complain(&format!("ayeaye: {why}")),
     }
+}
+
+/// The router eval protocol: targets from `BUTLER_EVAL_CANDIDATES`, one
+/// `{text, context}` line in, one reply line out.
+fn ask_verb(args: &[String]) -> ExitCode {
+    use std::io::{BufRead, Write};
+    if args.is_empty() {
+        return complain("usage: ayeaye ask \"what to ask\" | ayeaye ask --eval");
+    }
+    if args != ["--eval"] {
+        return ask_once(&args.join(" "));
+    }
+    let launch = match butler::Launch::from_env() {
+        Ok(launch) => launch,
+        Err(why) => return complain(&format!("ayeaye: {why}")),
+    };
+    let kev = match ayeaye::swap::Swap::at(&launch.settings.router) {
+        Ok(kev) => kev,
+        Err(why) => return complain(&format!("ayeaye: BUTLER_ROUTER: {why}")),
+    };
+    let targets = match eval_targets() {
+        Ok(targets) => targets,
+        Err(why) => return complain(&format!("ayeaye: {why}")),
+    };
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(why) => return complain(&format!("ayeaye: could not start the async runtime: {why}")),
+    };
+    let router = ayeaye::router::Router::new(kev);
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let Ok(row) = serde_json::from_str::<serde_json::Value>(&line) else {
+            return complain("ayeaye: a stdin line that is not JSON");
+        };
+        let text = row["text"].as_str().unwrap_or_default();
+        let context: Vec<String> = row["context"]
+            .as_array()
+            .map(|all| {
+                all.iter()
+                    .filter_map(|c| c.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let routed = match runtime.block_on(router.route(
+            text,
+            &context,
+            &targets,
+            std::time::Instant::now() + ayeaye::butler_rpc::Limits::default().route,
+        )) {
+            Ok(routed) => routed,
+            Err(why) => return complain(&format!("ayeaye: router: {why}")),
+        };
+        let reply = serde_json::json!({
+            "intent": routed.intent, "target": routed.target, "agent": routed.agent,
+            "intent_p": routed.intent_p, "target_p": routed.target_p, "shortlist": routed.shortlist,
+        });
+        if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() {
+            return ExitCode::FAILURE;
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// One question through route, act and phrase: the reply on stdout, the trace
+/// as a JSON line on stderr.
+fn ask_once(text: &str) -> ExitCode {
+    let launch = match butler::Launch::from_env() {
+        Ok(launch) => launch,
+        Err(why) => return complain(&format!("ayeaye: {why}")),
+    };
+    let pipeline =
+        match ayeaye::verbs::Pipeline::from_settings(&launch.settings, config::locate_cliban()) {
+            Ok(pipeline) => pipeline,
+            Err(why) => return complain(&format!("ayeaye: {why}")),
+        };
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(why) => return complain(&format!("ayeaye: could not start the async runtime: {why}")),
+    };
+    let answer = runtime.block_on(pipeline.answer(
+        text,
+        &[],
+        std::time::Instant::now() + ayeaye::butler_rpc::Limits::default().route,
+    ));
+    println!("{}", answer.reply);
+    eprintln!("{}", serde_json::json!(answer.trace));
+    ExitCode::SUCCESS
+}
+
+/// The candidate targets of the eval fixture, in file order.
+fn eval_targets() -> Result<Vec<ayeaye_core::route::Target>, String> {
+    let path = std::env::var("BUTLER_EVAL_CANDIDATES")
+        .map_err(|_| "BUTLER_EVAL_CANDIDATES is not set".to_string())?;
+    let read = std::fs::read_to_string(&path).map_err(|why| format!("{path}: {why}"))?;
+    let file: serde_json::Value =
+        serde_json::from_str(&read).map_err(|why| format!("{path}: {why}"))?;
+    let all = file["targets"]
+        .as_object()
+        .ok_or(format!("{path}: no targets"))?;
+    Ok(all
+        .iter()
+        .map(|(id, t)| ayeaye_core::route::Target {
+            id: id.clone(),
+            kind: t["kind"].as_str().unwrap_or_default().to_string(),
+            label: t["label"].as_str().unwrap_or_default().to_string(),
+        })
+        .collect())
 }
 
 fn admin_verb(args: &[String]) -> ExitCode {

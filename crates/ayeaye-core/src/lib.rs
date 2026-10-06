@@ -34,6 +34,7 @@ pub mod projects;
 pub mod prompt;
 pub mod quoting;
 pub mod risk;
+pub mod route;
 pub mod service;
 pub mod session;
 pub mod setup;

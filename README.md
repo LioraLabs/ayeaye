@@ -379,6 +379,27 @@ The backend falls back to `AYEAYE_LLAMA_SWAP`, then
 Service restart currently supports Linux/systemd and uses ordinary sudo policy,
 so the terminal may ask for your password.
 
+### Route path (preview)
+
+`AYEAYE_BUTLER_PATH=route` makes the phone chat answer without Pi or an agent
+loop: the router (`AYEAYE_BUTLER_ROUTER`, default `<backend>/upstream/kev-4b`)
+picks an intent and a target from the live board, a verb reads cliban's
+`--brief`, and a small phraser model (`AYEAYE_BUTLER_PHRASER`, default
+`qwen3.5-4b`, no tools) says it in one to three sentences the app speaks. Only
+the last three exchanges ride along. Today the verb is status; anything out of
+scope gets a one-line "that's not something I can do directly", other intents
+say they are not available yet, an unsure router asks "did you mean X, or Y?",
+and a router or board that is down is reported plainly. A reply that states a
+number the brief does not contain is replaced by the brief's own opening lines.
+The default is `pi`, which keeps everything else until the cutover; any other
+value is refused. Try it from a terminal:
+
+```sh
+ayeaye ask "How's SDF kit going?"
+```
+
+The reply goes to stdout and the timings to stderr as one JSON line.
+
 The phone records in the web app. For dictation from another SSH client,
 `bin/voice-dictate-setup` prints the client-side setup and `bin/voice-agent`
 captures that device's microphone.

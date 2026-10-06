@@ -55,7 +55,8 @@ sysinfo = { version = "0.36", default-features = false, features = ["system"] }
 # the hand-rolled scanner it does carry answers only the two questions cliban's
 # output poses. A serde-shaped reader is the thing that would put a dependency
 # on the allowlist, which is why this sits on this side of the line.
-serde_json = "1"
+# preserve_order: the order of a question's choices is part of the question.
+serde_json = { version = "1", features = ["preserve_order"] }
 serde = { version = "1", features = ["derive"] }
 base64 = "0.22"
 p256 = "0.13"
@@ -69,4 +70,4 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 # The suite builds request bodies containing paths and prompts full of quotes;
 # spelling those by hand in a format string is how a test asserts against a
 # body it did not send.
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }

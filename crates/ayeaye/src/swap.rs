@@ -302,6 +302,22 @@ impl Swap {
             .ok_or_else(|| Unreachable::Garbled("an answer with no message in it".to_string()))
     }
 
+    /// A JSON body in, a JSON answer out.
+    pub async fn post(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+        limit: Duration,
+    ) -> Result<serde_json::Value, Unreachable> {
+        let payload = serde_json::to_vec(body).map_err(|why| {
+            Unreachable::Garbled(format!("a request that will not serialise: {why}"))
+        })?;
+        let said = self
+            .call(path, Some(("application/json".to_string(), payload)), limit)
+            .await?;
+        serde_json::from_str(&said).map_err(|why| Unreachable::Garbled(why.to_string()))
+    }
+
     /// One request, and the body it answered with.
     async fn call(
         &self,
@@ -402,6 +418,12 @@ impl Swap {
         }
         Ok(said.to_string())
     }
+}
+
+/// A call's limit cut to the time left before a deadline, but never under a
+/// second: curl's `--max-time` takes whole seconds, and 0 means no limit.
+pub fn within(limit: Duration, left: Duration) -> Duration {
+    limit.min(left).max(Duration::from_secs(1))
 }
 
 /// As much of an error as belongs in a log line.

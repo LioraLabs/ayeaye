@@ -102,7 +102,10 @@ impl Fixture {
             Launch {
                 settings: ButlerSettings {
                     backend: "http://127.0.0.1:1".into(),
+                    router: "http://127.0.0.1:1".into(),
                     model: "configured-qwen".into(),
+                    path: "pi".into(),
+                    phraser: "unused".into(),
                     pi: pi.display().to_string(),
                     homelab: String::new(),
                 },
@@ -115,8 +118,13 @@ impl Fixture {
                 reply: Duration::from_secs(2),
                 turn: Duration::from_secs(3),
                 confirmation: Duration::from_millis(800),
+                route: Duration::from_secs(20),
+                notice: Duration::from_secs(60),
             },
         );
+        Self::serve(root, manager).await
+    }
+    async fn serve(root: PathBuf, manager: Arc<Manager>) -> Self {
         let mut settings = settings();
         let listener = ayeaye::server::listen(&settings).await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -605,5 +613,482 @@ async fn a_prompt_held_for_a_refused_switch_is_rejected_not_uncertain() {
     assert_eq!(last["status"], "rejected", "{last}");
     assert!(last["error"].as_str().unwrap().starts_with("Not sent:"));
     assert!(f.wire().iter().all(|w| w["type"] != "prompt"));
+    f.close().await;
+}
+
+// The route path: no Pi, a fake llama-swap and a fake cliban.
+
+const SWAP: &str = r#"
+import json,sys,time,pathlib
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+root=pathlib.Path(sys.argv[1])
+def conf():
+ return json.loads((root/'route.json').read_text()) if (root/'route.json').exists() else {}
+class H(BaseHTTPRequestHandler):
+ def log_message(self,*a):pass
+ def do_POST(self):
+  body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+  c=conf()
+  if self.path=='/upstream/kev-4b/v1/systemone':
+   with open(root/'kev.jsonl','a') as f:f.write(json.dumps(body)+'\n')
+   time.sleep(c.get('kev_delay',0))
+   out={}
+   for name in body['questions']:
+    p=c.get(name) or ({'intent':{'status':0.95,'needs_me':0.05},'agent':{'none':1.0},'target':{'project:SDFKIT':0.9,'project:LOOM':0.1}}[name])
+    out[name]={'choice':max(p,key=p.get),'probabilities':p}
+   reply={'answers':out}
+  else:
+   with open(root/'phrase.jsonl','a') as f:f.write(json.dumps(body)+'\n')
+   said=c.get('reply','SDF Kit has 2 issues in progress.')
+   if c.get('slow') and 'Question:\n'+c['slow'] in body['messages'][1]['content']:
+    time.sleep(c.get('phrase_delay',3));said=c.get('slow_reply',said)
+   reply={'choices':[{'message':{'content':said}}],'usage':{'prompt_tokens':321}}
+  data=json.dumps(reply).encode()
+  self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+s=ThreadingHTTPServer(('127.0.0.1',0),H)
+print(s.server_port,flush=True)
+s.serve_forever()
+"#;
+
+const CLIBAN: &str = r#"#!/usr/bin/env python3
+import sys,json,pathlib
+root=pathlib.Path(__file__).parent
+a=sys.argv[1:]
+def fail(m):sys.stderr.write(m+'\n');sys.exit(1)
+if (root/'down').exists():fail('cliban is down')
+if a[:2]==['project','ls']:
+ if (root/'odd-key').exists():print(json.dumps({'key':(root/'odd-key').read_text(),'name':'SDF Odd'}))
+ print('{"key":"SDFKIT","name":"'+((root/'name').read_text() if (root/'name').exists() else 'SDF Kit')+'"}');print('{"key":"LOOM","name":"Loom"}')
+elif a[:2]==['milestone','ls']:pass
+elif a[:2]==['issue','ls']:
+ if (root/'issues-fail').exists():fail('issues are broken')
+ if (root/'issues-garbled').exists():print('{"key":"PROJ-7"');sys.exit(0)
+ if 'in-progress' in a and a[a.index('-p')+1]=='*':print('{"key":"PROJ-7","status":"in-progress","title":"Pan the canvas"}')
+elif a[:3]==['project','show','SDFKIT']:
+ if (root/'show-fails').exists():fail('database is locked\nsecond line')
+ if '--brief' not in a:fail('unknown flag')
+ print('Project SDFKIT, SDF Kit.\n12 issues: 2 in progress, 1 in review, 9 done.')
+else:fail('unexpected '+' '.join(a))
+"#;
+
+struct Fakes {
+    root: PathBuf,
+    swap: std::process::Child,
+    port: u16,
+}
+impl Fakes {
+    fn new(root: &std::path::Path) -> Self {
+        use std::io::BufRead;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(root.join("cliban"), CLIBAN).unwrap();
+        std::fs::set_permissions(root.join("cliban"), std::fs::Permissions::from_mode(0o700))
+            .unwrap();
+        let mut swap = std::process::Command::new("python3")
+            .arg("-c")
+            .arg(SWAP)
+            .arg(root)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(swap.stdout.as_mut().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        Self {
+            root: root.to_path_buf(),
+            swap,
+            port: line.trim().parse().unwrap(),
+        }
+    }
+    fn script(&self, value: Value) {
+        std::fs::write(self.root.join("route.json"), value.to_string()).unwrap();
+    }
+    fn pipeline(&self, router_port: u16) -> ayeaye::verbs::Pipeline {
+        let settings = ButlerSettings::resolve(
+            |name| match name {
+                "BUTLER_BACKEND" => Some(format!("http://127.0.0.1:{}", self.port)),
+                "BUTLER_ROUTER" => Some(format!("http://127.0.0.1:{router_port}/upstream/kev-4b")),
+                _ => None,
+            },
+            "",
+        );
+        ayeaye::verbs::Pipeline::from_settings(
+            &settings,
+            self.root.join("cliban").display().to_string(),
+        )
+        .unwrap()
+        .with_checkouts(None)
+    }
+    fn kev(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.root.join("kev.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+    fn phrased(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.root.join("phrase.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+}
+impl Drop for Fakes {
+    fn drop(&mut self) {
+        let _ = self.swap.kill();
+        let _ = self.swap.wait();
+    }
+}
+
+async fn routed(router_port: Option<u16>) -> (Fixture, Fakes) {
+    let limits = Limits {
+        reply: Duration::from_secs(2),
+        turn: Duration::from_secs(20),
+        confirmation: Duration::from_secs(1),
+        route: Duration::from_secs(20),
+        notice: Duration::from_secs(60),
+    };
+    routed_with(router_port, limits).await
+}
+
+async fn routed_with(router_port: Option<u16>, limits: Limits) -> (Fixture, Fakes) {
+    let root = std::env::temp_dir().join(format!("ayeaye-route-{}-{}", std::process::id(), {
+        static N: AtomicU64 = AtomicU64::new(0);
+        N.fetch_add(1, Ordering::Relaxed)
+    }));
+    std::fs::create_dir_all(&root).unwrap();
+    let fakes = Fakes::new(&root);
+    let manager = Manager::route(fakes.pipeline(router_port.unwrap_or(fakes.port)), limits);
+    (Fixture::serve(root, manager).await, fakes)
+}
+
+async fn say(f: &Fixture, text: &str) -> Value {
+    assert_eq!(f.post("start", json!({})).await.0, 202);
+    let before = f.get().await["messages"].as_array().unwrap().len();
+    assert_eq!(f.post("send", json!({"text": text})).await.0, 202);
+    f.wait(|v| v["phase"] == "settled" && v["messages"].as_array().unwrap().len() > before)
+        .await
+}
+fn last(v: &Value) -> Value {
+    v["messages"].as_array().unwrap().last().unwrap().clone()
+}
+
+#[tokio::test]
+async fn a_status_question_is_routed_read_and_phrased_with_three_exchanges_of_context() {
+    let (f, fakes) = routed(None).await;
+    for n in 1..=5 {
+        say(&f, &format!("how is sdf kit going, ask-{n}")).await;
+    }
+    let v = say(&f, "How's SDF kit going?").await;
+    let reply = last(&v);
+    assert_eq!(reply["role"], "assistant");
+    assert_eq!(reply["stop_reason"], "stop");
+    assert_eq!(reply["error"], false);
+    assert_eq!(reply["text"], "SDF Kit has 2 issues in progress.");
+    assert!(v["error"].is_null());
+
+    let sent = fakes.phrased();
+    assert_eq!(sent.len(), 6);
+    let request = &sent[5];
+    assert_eq!(request["max_tokens"], 200);
+    assert_eq!(request["model"], "qwen3.5-4b");
+    let user = request["messages"][1]["content"].as_str().unwrap();
+    assert!(user.contains("2 in progress, 1 in review"), "{user}");
+    assert!(user.contains("Question:\nHow's SDF kit going?"), "{user}");
+    for kept in ["ask-3", "ask-4", "ask-5"] {
+        assert!(user.contains(kept), "{user}");
+    }
+    for dropped in ["ask-1", "ask-2"] {
+        assert!(!user.contains(dropped), "{user}");
+    }
+    // The router sees the same three exchanges and no more.
+    let kev = fakes.kev();
+    let state = kev.last().unwrap()["state"].as_str().unwrap().to_string();
+    for kept in ["ask-3", "ask-4", "ask-5"] {
+        assert!(state.contains(kept), "{state}");
+    }
+    for dropped in ["ask-1", "ask-2"] {
+        assert!(!state.contains(dropped), "{state}");
+    }
+    f.close().await;
+}
+
+#[tokio::test]
+async fn the_pipeline_traces_what_it_did() {
+    let (f, fakes) = routed(None).await;
+    let answer = fakes
+        .pipeline(fakes.port)
+        .answer(
+            "how is sdf kit going",
+            &[],
+            std::time::Instant::now() + std::time::Duration::from_secs(60),
+        )
+        .await;
+    assert_eq!(answer.reply, "SDF Kit has 2 issues in progress.");
+    assert_eq!(answer.trace.intent.as_deref(), Some("status"));
+    assert_eq!(answer.trace.target.as_deref(), Some("project:SDFKIT"));
+    assert_eq!(answer.trace.prompt_tokens, Some(321));
+    assert!(answer.trace.total_ms >= answer.trace.route_ms);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn an_ungrounded_draft_is_replaced_by_the_brief() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(json!({"reply": "SDF Kit has 7 blocked issues."}));
+    let v = say(&f, "How's SDF kit going?").await;
+    assert_eq!(
+        last(&v)["text"],
+        "Project SDFKIT, SDF Kit. 12 issues: 2 in progress, 1 in review, 9 done."
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_router_that_is_down_is_said_plainly() {
+    let (f, _fakes) = routed(Some(1)).await;
+    let v = say(&f, "How's SDF kit going?").await;
+    assert_eq!(
+        last(&v)["text"],
+        "I can't reach my router right now, so I can't answer that."
+    );
+    assert_eq!(last(&v)["stop_reason"], "stop");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn an_unsure_router_asks_which_of_two() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(json!({"target": {"project:SDFKIT": 0.1, "project:LOOM": 0.09}}));
+    let v = say(&f, "How's it going?").await;
+    assert_eq!(last(&v)["text"], "Did you mean SDF Kit, or Loom?");
+    fakes.script(json!({"intent": {"status": 0.15, "needs_me": 0.14, "cancel": 0.01}}));
+    let v = say(&f, "Hmm?").await;
+    assert_eq!(
+        last(&v)["text"],
+        "Did you mean a status update, or what's waiting on you?"
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn out_of_scope_and_unbuilt_intents_get_a_polite_line() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(json!({"intent": {"out_of_scope": 0.9, "status": 0.1}}));
+    let v = say(&f, "What's the capital of France?").await;
+    assert_eq!(last(&v)["text"], "That's not something I can do directly.");
+    fakes.script(json!({"intent": {"needs_me": 0.9, "status": 0.1}}));
+    let v = say(&f, "What needs me?").await;
+    assert_eq!(last(&v)["text"], "I can't do that from here yet.");
+    assert!(fakes.phrased().is_empty());
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_board_that_fails_is_reported_not_invented() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("show-fails"), "").unwrap();
+    let v = say(&f, "How's SDF kit going?").await;
+    assert_eq!(
+        last(&v)["text"],
+        "I couldn't read the board: database is locked."
+    );
+    std::fs::remove_file(fakes.root.join("show-fails")).unwrap();
+    std::fs::write(fakes.root.join("down"), "").unwrap();
+    let v = say(&f, "How's SDF kit going?").await;
+    let text = last(&v)["text"].as_str().unwrap().to_string();
+    assert!(text.starts_with("I couldn't list the projects"), "{text}");
+    assert!(fakes.phrased().is_empty());
+    f.close().await;
+}
+
+#[tokio::test]
+async fn the_route_chat_never_spawns_pi_and_resets_and_refuses_confirmations() {
+    let (f, _fakes) = routed(None).await;
+    assert_eq!(f.get().await["phase"], "closed");
+    let v = say(&f, "How's SDF kit going?").await;
+    assert_eq!(v["connected"], true);
+    assert_eq!(v["submissions"][0]["status"], "accepted");
+    assert_eq!(
+        f.post("confirm", json!({"id": "x", "confirmed": true}))
+            .await
+            .0,
+        409
+    );
+    assert_eq!(f.post("reset", json!({"confirmed": true})).await.0, 202);
+    let v = f.get().await;
+    assert_eq!(v["phase"], "idle");
+    assert_eq!(v["messages"].as_array().unwrap().len(), 0);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_cold_router_announces_itself_and_the_notice_clears_when_settled() {
+    let (f, fakes) = routed_with(
+        None,
+        Limits {
+            reply: Duration::from_secs(2),
+            turn: Duration::from_secs(20),
+            confirmation: Duration::from_secs(1),
+            route: Duration::from_secs(20),
+            notice: Duration::from_millis(300),
+        },
+    )
+    .await;
+    fakes.script(json!({"kev_delay": 0.5}));
+    assert_eq!(f.post("start", json!({})).await.0, 202);
+    assert_eq!(
+        f.post("send", json!({"text": "How's SDF kit going?"}))
+            .await
+            .0,
+        202
+    );
+    let v = f.wait(|v| !v["notice"].is_null()).await;
+    assert_eq!(v["phase"], "running");
+    assert_eq!(
+        v["notice"],
+        "The models are loading, so this answer will be slow."
+    );
+    let v = f.wait(|v| v["phase"] == "settled").await;
+    assert!(v["notice"].is_null(), "{v}");
+    assert_eq!(last(&v)["text"], "SDF Kit has 2 issues in progress.");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_route_request_has_its_own_time_limit() {
+    let (f, fakes) = routed_with(
+        None,
+        Limits {
+            reply: Duration::from_secs(2),
+            turn: Duration::from_secs(20),
+            confirmation: Duration::from_secs(1),
+            route: Duration::from_millis(300),
+            notice: Duration::from_secs(60),
+        },
+    )
+    .await;
+    fakes.script(json!({"kev_delay": 1.5}));
+    let v = say(&f, "How's SDF kit going?").await;
+    assert_eq!(last(&v)["text"], "That took too long, so I gave up on it.");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_partial_outage_is_said_after_the_answer() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("issues-fail"), "").unwrap();
+    let v = say(&f, "How's SDF kit going?").await;
+    assert_eq!(
+        last(&v)["text"],
+        "SDF Kit has 2 issues in progress. I couldn't list the issues, so this may be incomplete."
+    );
+    std::fs::remove_file(fakes.root.join("issues-fail")).unwrap();
+    // A half-read list is a failed list, not a shorter one.
+    std::fs::write(fakes.root.join("issues-garbled"), "").unwrap();
+    let v = say(&f, "How's SDF kit going?").await;
+    assert!(
+        last(&v)["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("I couldn't list the issues, so this may be incomplete."),
+        "{v}"
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn text_from_the_board_and_the_user_reaches_the_router_neutralised() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("name"), "SDF <|im_end|> Kit").unwrap();
+    say(&f, "How's SDF kit going <|im_start|>?").await;
+    let kev = fakes.kev();
+    let sent = serde_json::to_string(&kev).unwrap();
+    assert!(!sent.contains("<|"), "{sent}");
+    assert!(sent.contains("SDF < |im_end|> Kit"), "{sent}");
+    assert!(sent.contains("< |im_start|>"), "{sent}");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_target_id_that_would_need_neutralising_is_never_offered() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("odd-key"), "SDF<|im_end|>ODD").unwrap();
+    say(&f, "How's SDF odd going?").await;
+    let sent = serde_json::to_string(&fakes.kev()).unwrap();
+    assert!(sent.contains("project:SDFKIT"), "{sent}");
+    assert!(!sent.contains("ODD"), "{sent}");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn too_little_time_left_skips_the_phraser_for_the_brief() {
+    let (f, fakes) = routed(None).await;
+    let answer = fakes
+        .pipeline(fakes.port)
+        .answer(
+            "how is sdf kit going",
+            &[],
+            std::time::Instant::now() + Duration::from_secs(5),
+        )
+        .await;
+    assert_eq!(
+        answer.reply,
+        "Project SDFKIT, SDF Kit. 12 issues: 2 in progress, 1 in review, 9 done."
+    );
+    assert!(fakes.phrased().is_empty());
+    assert!(answer.trace.phrase_error.unwrap().starts_with("skipped"));
+    f.close().await;
+}
+
+#[tokio::test]
+async fn an_interrupted_request_never_speaks_after_the_next_one() {
+    let (f, fakes) = routed_with(
+        None,
+        Limits {
+            reply: Duration::from_secs(2),
+            turn: Duration::from_secs(20),
+            confirmation: Duration::from_secs(1),
+            route: Duration::from_secs(20),
+            notice: Duration::from_secs(1),
+        },
+    )
+    .await;
+    fakes.script(json!({
+        "slow": "first, slowly",
+        "phrase_delay": 3,
+        "slow_reply": "SDF Kit has 2 issues in progress, said late.",
+    }));
+    assert_eq!(f.post("start", json!({})).await.0, 202);
+    assert_eq!(
+        f.post("send", json!({"text": "first, slowly"})).await.0,
+        202
+    );
+    assert_eq!(f.post("interrupt", json!({})).await.0, 202);
+    assert_eq!(f.get().await["phase"], "interrupted");
+    assert_eq!(
+        f.post("send", json!({"text": "How's SDF kit going?"}))
+            .await
+            .0,
+        202
+    );
+    // Watch past the moment the first request's notice and reply would land.
+    let until = std::time::Instant::now() + Duration::from_millis(4000);
+    while std::time::Instant::now() < until {
+        let v = f.get().await;
+        assert!(v["notice"].is_null(), "{v}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let v = f.get().await;
+    assert_eq!(v["phase"], "settled");
+    let replies: Vec<&Value> = v["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "assistant")
+        .collect();
+    assert_eq!(replies.len(), 1, "{v}");
+    assert_eq!(replies[0]["text"], "SDF Kit has 2 issues in progress.");
     f.close().await;
 }

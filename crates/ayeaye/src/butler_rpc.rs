@@ -1,7 +1,10 @@
 //! One lazy Pi RPC owner. HTTP exposes snapshots and specific actions, never RPC.
 use std::collections::{HashMap, VecDeque};
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
+use std::task::Poll;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ayeaye_core::transcript::ASSISTANT_ROLE;
@@ -14,7 +17,8 @@ use tokio::sync::Mutex as AsyncMutex;
 use tokio::task::JoinHandle;
 
 use crate::agent::Answered;
-use crate::butler::Launch;
+use crate::butler::{Launch, ROUTE};
+use crate::verbs::{Answer, Pipeline};
 
 // ponytail: Pi returns all history in one record; oversized sessions fail closed
 // until its protocol offers paginated recovery. The visible snapshot stays much smaller.
@@ -35,6 +39,10 @@ pub struct Limits {
     pub reply: Duration,
     pub turn: Duration,
     pub confirmation: Duration,
+    /// The deadline a route-path answer is fitted inside.
+    pub route: Duration,
+    /// How long a route-path request runs before it says models are loading.
+    pub notice: Duration,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -42,6 +50,8 @@ impl Default for Limits {
             reply: Duration::from_secs(150),
             turn: Duration::from_secs(900),
             confirmation: Duration::from_secs(120),
+            route: Duration::from_secs(120),
+            notice: Duration::from_secs(3),
         }
     }
 }
@@ -202,18 +212,42 @@ pub struct Manager {
     limits: Limits,
     state: Arc<Mutex<State>>,
     running: AsyncMutex<Option<Running>>,
+    /// Set when the launch chose the route path: Pi is then never spawned.
+    route: Option<Arc<Pipeline>>,
+    /// The route-path request in flight.
+    task: Mutex<Option<JoinHandle<()>>>,
 }
 impl Manager {
     pub fn from_env() -> Arc<Self> {
-        Self::build(
+        Self::from_launch(
             Launch::from_env().map_err(|e| e.to_string()),
             Limits::default(),
         )
     }
     pub fn new(launch: Launch, limits: Limits) -> Arc<Self> {
-        Self::build(Ok(launch), limits)
+        Self::from_launch(Ok(launch), limits)
     }
-    fn build(launch: Result<Launch, String>, limits: Limits) -> Arc<Self> {
+    /// A route-path Manager over the given pipeline, for tests.
+    pub fn route(pipeline: Pipeline, limits: Limits) -> Arc<Self> {
+        Self::build(Err(String::new()), Some(Arc::new(pipeline)), limits)
+    }
+    fn from_launch(launch: Result<Launch, String>, limits: Limits) -> Arc<Self> {
+        let routed = launch
+            .as_ref()
+            .ok()
+            .filter(|l| l.settings.path == ROUTE)
+            .map(|l| Pipeline::from_settings(&l.settings, crate::config::locate_cliban()));
+        match routed {
+            Some(Ok(pipeline)) => Self::build(launch, Some(Arc::new(pipeline)), limits),
+            Some(Err(why)) => Self::build(Err(why), None, limits),
+            None => Self::build(launch, None, limits),
+        }
+    }
+    fn build(
+        launch: Result<Launch, String>,
+        route: Option<Arc<Pipeline>>,
+        limits: Limits,
+    ) -> Arc<Self> {
         let mut random = [0u8; 16];
         OsRng.fill_bytes(&mut random);
         Arc::new(Self {
@@ -223,10 +257,13 @@ impl Manager {
                     generation: 0,
                     connected: false,
                     phase: "closed",
-                    model: launch
-                        .as_ref()
-                        .map(|l| l.settings.model.clone())
-                        .unwrap_or_default(),
+                    model: match &route {
+                        Some(pipeline) => pipeline.model().to_string(),
+                        None => launch
+                            .as_ref()
+                            .map(|l| l.settings.model.clone())
+                            .unwrap_or_default(),
+                    },
                     provider: "ayeaye",
                     session: "remote",
                     messages: VecDeque::new(),
@@ -234,7 +271,7 @@ impl Manager {
                     tools: VecDeque::new(),
                     confirmations: Vec::new(),
                     submissions: VecDeque::new(),
-                    error: launch.as_ref().err().cloned(),
+                    error: launch.as_ref().err().cloned().filter(|_| route.is_none()),
                     notice: None,
                     truncated: false,
                 },
@@ -248,6 +285,8 @@ impl Manager {
             app: Mutex::new(None),
             limits,
             running: AsyncMutex::new(None),
+            route,
+            task: Mutex::new(None),
         })
     }
     pub fn configure_app(&self, base: String, token: String) {
@@ -259,7 +298,132 @@ impl Manager {
     }
 
     pub async fn shutdown(&self) {
+        self.abort_task();
         self.stop(&mut *self.running.lock().await).await;
+    }
+
+    fn abort_task(&self) {
+        if let Some(task) = self.task.lock().unwrap().take() {
+            task.abort();
+        }
+    }
+
+    /// The route path: the same actions over the same snapshot, answered by
+    /// the pipeline instead of a Pi process.
+    async fn apply_route(
+        &self,
+        pipeline: &Arc<Pipeline>,
+        action: &str,
+        body: &[u8],
+    ) -> Result<Value, (u16, String)> {
+        match action {
+            "start" | "reset" => {
+                let reset = action == "reset";
+                if reset {
+                    let request: Reset = parse(body)?;
+                    if !request.confirmed {
+                        return Err((400, "Reset needs explicit confirmation".into()));
+                    }
+                } else {
+                    let _: Empty = parse(body)?;
+                }
+                let mut s = self.state.lock().unwrap();
+                if reset || !s.view.connected {
+                    self.abort_task();
+                    s.view.generation += 1;
+                    s.view.version += 1;
+                    s.view.connected = true;
+                    s.view.phase = "idle";
+                    s.view.error = None;
+                    s.view.notice = None;
+                    s.view.streaming.clear();
+                    if reset {
+                        s.view.messages.clear();
+                        s.view.tools.clear();
+                        s.view.truncated = false;
+                    }
+                }
+                drop(s);
+                Ok(json!({"snapshot":self.snapshot()}))
+            }
+            "send" => {
+                let request: Send = parse(body)?;
+                if request.text.trim().is_empty() || request.text.len() > MAX_TEXT {
+                    return Err((400, "Message must contain 1–16384 bytes of text".into()));
+                }
+                let (guard, id, generation, history) = {
+                    let mut s = self.state.lock().unwrap();
+                    if !s.view.connected {
+                        return Err((409, "Open Butler first".into()));
+                    }
+                    if s.view.phase == "running" {
+                        return Err((
+                            409,
+                            "Butler is still processing the previous request".into(),
+                        ));
+                    }
+                    let history: Vec<String> = s
+                        .view
+                        .messages
+                        .iter()
+                        .filter(|m| !m.error && !m.text.trim().is_empty())
+                        .filter_map(|m| {
+                            let who = match m.role.as_str() {
+                                "user" => "user",
+                                ASSISTANT_ROLE => "butler",
+                                _ => return None,
+                            };
+                            Some(format!("{who}: {}", clip(m.text.trim(), SEED_TEXT).0))
+                        })
+                        .collect();
+                    s.message(&json!({"role":"user","content":request.text}));
+                    let id = s.id();
+                    if s.view.submissions.len() == 16 {
+                        s.view.submissions.pop_front();
+                    }
+                    s.view.submissions.push_back(Submission {
+                        id: id.clone(),
+                        status: "accepted",
+                        error: None,
+                    });
+                    s.view.phase = "running";
+                    s.view.error = None;
+                    s.view.notice = None;
+                    s.view.version += 1;
+                    let generation = s.view.generation;
+                    (s, id, generation, history)
+                };
+                let pipeline = Arc::clone(pipeline);
+                let deadline = Instant::now() + self.limits.route;
+                let text = request.text;
+                let work = async move { pipeline.answer(&text, &history, deadline).await };
+                // Stored before the state lock is let go, so an interrupt can
+                // never find the request running with no task to abort.
+                *self.task.lock().unwrap() = Some(tokio::spawn(settle_route(
+                    Arc::clone(&self.state),
+                    generation,
+                    id.clone(),
+                    self.limits,
+                    work,
+                )));
+                drop(guard);
+                Ok(json!({"request_id":id,"snapshot":self.snapshot()}))
+            }
+            "interrupt" => {
+                let _: Empty = parse(body)?;
+                let mut s = self.state.lock().unwrap();
+                if s.view.phase == "running" {
+                    self.abort_task();
+                    s.view.phase = "interrupted";
+                    s.view.notice = None;
+                    s.view.version += 1;
+                }
+                drop(s);
+                Ok(json!({"request_id":null,"snapshot":self.snapshot()}))
+            }
+            "confirm" => Err((409, "Butler has nothing waiting for confirmation".into())),
+            _ => Err((404, "Unknown Butler action".into())),
+        }
     }
 
     async fn stop(&self, running: &mut Option<Running>) {
@@ -456,6 +620,9 @@ impl Manager {
         if body.len() > MAX_TEXT * 2 {
             return Err((413, "Butler request is too large".into()));
         }
+        if let Some(pipeline) = &self.route {
+            return self.apply_route(pipeline, action, body).await;
+        }
         if action == "start" || action == "reset" {
             if action == "reset" {
                 let request: Reset = parse(body)?;
@@ -603,6 +770,7 @@ impl Manager {
 impl Drop for Manager {
     fn drop(&mut self) {
         self.state.lock().unwrap().fail("Butler owner closed");
+        self.abort_task();
         if let Some(running) = self.running.get_mut().take() {
             running.reader.abort();
             running.stderr.abort();
@@ -727,6 +895,77 @@ async fn read_event(
                 .map_err(|_| "Pi emitted invalid JSONL".into());
         }
     }
+}
+
+/// How long past its deadline a route request may run before it is cut off:
+/// the pipeline keeps its own deadline, so this only catches a hung board read.
+const OVERRUN: Duration = Duration::from_secs(30);
+
+/// Run one route-path answer and settle its request, whatever the answer does:
+/// a slow one says the models are loading, a hung one gives up, and one that
+/// panics settles with an error rather than leaving the chat running.
+async fn settle_route(
+    state: Arc<Mutex<State>>,
+    generation: u64,
+    id: String,
+    limits: Limits,
+    answer: impl Future<Output = Answer>,
+) {
+    let current = |s: &State| is_current(s, generation, &id);
+    let mut answer = std::pin::pin!(answer);
+    // Polled inside catch_unwind, so a panic is an outcome, not a lost task.
+    let caught = std::future::poll_fn(|cx| {
+        match std::panic::catch_unwind(AssertUnwindSafe(|| answer.as_mut().poll(cx))) {
+            Ok(Poll::Ready(done)) => Poll::Ready(Ok(done.reply)),
+            Ok(Poll::Pending) => Poll::Pending,
+            Err(_) => Poll::Ready(Err(())),
+        }
+    });
+    let work = async {
+        let mut caught = std::pin::pin!(caught);
+        tokio::select! {
+            done = &mut caught => done,
+            _ = tokio::time::sleep(limits.notice) => {
+                {
+                    let mut s = state.lock().unwrap();
+                    if current(&s) {
+                        s.view.notice =
+                            Some("The models are loading, so this answer will be slow.".into());
+                        s.view.version += 1;
+                    }
+                }
+                caught.await
+            }
+        }
+    };
+    let reply = match tokio::time::timeout(limits.route + OVERRUN, work).await {
+        Ok(Ok(reply)) => json!({"role":ASSISTANT_ROLE,"content":reply,"stopReason":"stop"}),
+        Ok(Err(())) => json!({
+            "role": ASSISTANT_ROLE,
+            "content": "Something went wrong while I was answering that.",
+            "stopReason": "error",
+            "errorMessage": "Butler's answer failed",
+        }),
+        Err(_) => json!({
+            "role": ASSISTANT_ROLE,
+            "content": "That took too long, so I gave up on it.",
+            "stopReason": "stop",
+        }),
+    };
+    let mut s = state.lock().unwrap();
+    if current(&s) {
+        s.message(&reply);
+        s.view.phase = "settled";
+        s.view.notice = None;
+        s.view.version += 1;
+    }
+}
+
+/// Only the request that is still the newest, in its own generation, may write.
+fn is_current(s: &State, generation: u64, id: &str) -> bool {
+    s.view.generation == generation
+        && s.view.phase == "running"
+        && s.view.submissions.back().is_some_and(|b| b.id == id)
 }
 
 fn consume(s: &mut State, event: Value, limits: Limits) -> Vec<Value> {
@@ -950,4 +1189,40 @@ fn consume(s: &mut State, event: Value, limits: Limits) -> Vec<Value> {
         _ => {} // agent_end precedes retries; only agent_settled closes the run.
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn panics() -> Answer {
+        panic!("a fake pipeline that panics")
+    }
+
+    #[tokio::test]
+    async fn a_panicking_answer_settles_with_an_error_instead_of_running_forever() {
+        let manager = Manager::build(Err(String::new()), None, Limits::default());
+        let (generation, id) = {
+            let mut s = manager.state.lock().unwrap();
+            let id = s.id();
+            s.view.submissions.push_back(Submission {
+                id: id.clone(),
+                status: "accepted",
+                error: None,
+            });
+            s.view.phase = "running";
+            (s.view.generation, id)
+        };
+        let state = Arc::clone(&manager.state);
+        settle_route(state, generation, id, Limits::default(), async { panics() }).await;
+        let v = manager.snapshot();
+        assert_eq!(v.phase, "settled");
+        let reply = v.messages.back().unwrap();
+        assert_eq!(reply.role, ASSISTANT_ROLE);
+        assert!(reply.error);
+        assert_eq!(
+            reply.text,
+            "Something went wrong while I was answering that."
+        );
+    }
 }

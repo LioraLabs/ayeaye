@@ -4,7 +4,8 @@
   butler-eval.py --router kev|kev-shortlist|embed|exec|shortlist [--calls 1|2] [--k 5]
                  [--url U] [--model M] [--cmd C] [--warmup 3] [--exec-timeout 30]
                  [--json OUT] [--min-intent 0.95] [--min-target 0.90] [--max-p50-ms 300]
-  butler-eval.py --check          (offline: fixture validation + scorer self-test)
+  butler-eval.py --check          (offline: fixture validation + scorer self-test + golden freshness)
+  butler-eval.py --golden OUT     (write the shortlist golden the Rust port is tested against)
 
 Exit: 0 all given bars pass, 1 a bar failed, 2 usage / fixture / router error.
 
@@ -12,8 +13,12 @@ exec protocol (the hook a Rust client plugs into): --cmd is started once with
 shell=True and env BUTLER_EVAL_CANDIDATES=<abs path to candidates.json>. Per
 utterance the harness writes one JSON line {"text": str, "context": [str, ...]}
 to its stdin and reads one JSON line from its stdout:
-  {"intent": str, "target": id|null, "agent": str|null, "intent_p": float, "target_p": float}
-A reply not arriving within --exec-timeout seconds is a router error (exit 2).
+  {"intent": str, "target": id|null, "agent": str|null, "intent_p": float, "target_p": float,
+   "shortlist": [id, ...]}                      (shortlist optional)
+A reply not arriving within --exec-timeout seconds (whole line, not first byte) is a router error
+(exit 2). When replies carry "shortlist" it is scored as the router's own recall and compared with
+this script's shortlist for the predicted intent's kinds ("shortlist parity"); a router that skips
+its second call reports [].
 
 Scoring: intents with "target_kinds": [] in candidates.json have their predicted
 target forced to None (Butler's act layer ignores it). Target accuracy is over ALL
@@ -46,7 +51,7 @@ import urllib.error
 import urllib.request
 
 KINDS = {"none", "project", "milestone", "issue", "pane", "checkout", "service", "host"}
-KEYS = ("intent", "target", "agent", "intent_p", "target_p")
+KEYS = ("intent", "target", "agent", "intent_p", "target_p", "shortlist")
 EMBED_TASK = "Given a spoken request to a voice assistant, retrieve the matching intent or target"
 
 
@@ -390,21 +395,30 @@ def exec_router(cands_path, cmd, timeout=30):
     p = subprocess.Popen(cmd, shell=True, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                          start_new_session=True)
 
+    fd = p.stdout.fileno()
+    buf = b""
+
     def route(text, context):
+        nonlocal buf
         t = time.perf_counter()
+        deadline = t + timeout
         try:
             p.stdin.write(json.dumps({"text": text, "context": context}) + "\n")
             p.stdin.flush()
-            # ponytail: select on a buffered pipe is fine while the child answers one line per request
-            if not select.select([p.stdout], [], [], timeout)[0]:
-                os.killpg(p.pid, 9)
-                raise RouterError(f"exec: no reply within {timeout} s")
-            line = p.stdout.readline()
+            # raw fd reads: a half line must run into the deadline, not block a buffered readline
+            while b"\n" not in buf:
+                left = deadline - time.perf_counter()
+                if left <= 0 or not select.select([fd], [], [], left)[0]:
+                    os.killpg(p.pid, 9)
+                    raise RouterError(f"exec: no complete reply within {timeout} s")
+                chunk = os.read(fd, 65536)
+                if not chunk:
+                    raise RouterError("exec: process closed stdout")
+                buf += chunk
         except OSError as e:
             raise RouterError(f"exec: {e}")
+        line, _, buf = buf.partition(b"\n")
         ms = (time.perf_counter() - t) * 1000
-        if not line:
-            raise RouterError("exec: process closed stdout")
         try:
             out = json.loads(line)
             return {**{k: out.get(k) for k in KEYS}, "ms": ms}
@@ -552,6 +566,19 @@ def failures(m, min_intent=None, min_target=None, max_p50=None):
     if max_p50 is not None and not (m["latency_ms"]["p50"] < max_p50):
         out.append(f"p50 {m['latency_ms']['p50']:.0f} ms >= {max_p50} ms")
     return out
+
+
+def shortlist_parity(cands, rows, preds):
+    """-> (differing rows, rows compared): replies carrying a shortlist vs this script's for the predicted intent."""
+    n = bad = 0
+    for r, p in zip(rows, preds):
+        if p.get("shortlist") is None:
+            continue
+        kinds = cands["intents"].get(p["intent"], {}).get("target_kinds", [])
+        want = [t for t, _ in shortlist(r["text"], r.get("context", []), cands, kinds, 5)] if kinds else []
+        n += 1
+        bad += p["shortlist"] != want
+    return bad, n
 
 
 def run(rows, route, warmup):
@@ -744,6 +771,60 @@ def self_test(cands, rows, cands_path):
         route.close()
     assert time.perf_counter() - t < 5, "exec timeout took too long"
 
+    # a half line then silence must hit the deadline, not block in readline
+    route = exec_router(cands_path, stub_cmd("import sys,time;sys.stdin.readline();"
+                                             "sys.stdout.write('{\\\"intent\\\": ');sys.stdout.flush();time.sleep(10)"), timeout=0.5)
+    t = time.perf_counter()
+    try:
+        route(rows[0]["text"], [])
+        raise AssertionError("half line: no RouterError")
+    except RouterError as e:
+        assert "no complete reply" in str(e), f"half line: wrong error {e}"
+    finally:
+        route.close()
+    assert time.perf_counter() - t < 5, "half line blocked"
+
+    # a reply carrying shortlist is passed through, and parity compares it
+    route = exec_router(cands_path, stub_cmd("import sys,json;sys.stdin.readline();print(json.dumps({'intent':'status',"
+                                             "'target':None,'agent':None,'intent_p':.5,'target_p':.5,"
+                                             "'shortlist':['project:HOME']}),flush=True)"), timeout=5)
+    try:
+        got = route(rows[0]["text"], [])
+    finally:
+        route.close()
+    assert got["shortlist"] == ["project:HOME"], "shortlist passthrough"
+    assert shortlist_parity(cands, rows[:1], [{**got, "shortlist": ["bogus"]}]) == (1, 1), "parity flags a differing row"
+    assert shortlist_parity(cands, rows[:1], [{**got, "shortlist": None}]) == (0, 0), "no shortlist, no parity"
+
+
+GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "crates", "ayeaye-core", "tests", "fixtures",
+                      "shortlist-golden.json")
+
+
+NUMBER_CASES = [
+    "where is ayeaye one oh five at",
+    "oh, one twenty is done",
+    "how's issue two hundred going",
+    "what about ayeaye a hundred and eighteen",
+    "one hundred and nineteen please",
+]
+
+
+def golden(cands, rows, k=5):
+    """Every utterance twice (its true intent's kinds, then all kinds), with the Python shortlist as expected."""
+    cases = []
+    for r in rows:
+        kinds = cands["intents"][r["intent"]]["target_kinds"]
+        for ks in ([kinds] if kinds else []) + [None]:
+            cases.append({"text": r["text"], "context": r.get("context", []), "kinds": ks, "k": k,
+                          "expect": [list(x) for x in shortlist(r["text"], r.get("context", []), cands, ks, k)]})
+    # Spoken-number shapes the eval rows barely use, so the Rust port is diffed on them too.
+    for text in NUMBER_CASES:
+        cases.append({"text": text, "context": [], "kinds": None, "k": k,
+                      "expect": [list(x) for x in shortlist(text, [], cands, None, k)]})
+    return json.dumps({"intents": cands["intents"], "agents": cands["agents"], "targets": cands["targets"],
+                       "cases": cases}, indent=1) + "\n"
+
 
 def check(fixtures):
     cands, rows = load(fixtures)
@@ -754,6 +835,14 @@ def check(fixtures):
         self_test(cands, rows, os.path.join(fixtures, "candidates.json"))
     except (AssertionError, RouterError, KeyError) as e:
         die(f"check failed: self-test: {e!r}")
+    try:
+        with open(GOLDEN) as f:
+            stale = f.read() != golden(cands, rows)
+    except OSError:
+        stale = True
+    if stale:
+        die("check failed: the shortlist golden is stale; regenerate with: python3 scripts/butler-eval.py --golden "
+            "crates/ayeaye-core/tests/fixtures/shortlist-golden.json")
     print("check ok")
 
 
@@ -775,7 +864,13 @@ def main(argv=None):
     ap.add_argument("--max-p50-ms", type=float)
     ap.add_argument("--fixtures", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "butler-eval"))
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--golden", metavar="OUT")
     a = ap.parse_args(argv)
+    if a.golden:
+        cands, rows = load(a.fixtures)
+        with open(a.golden, "w") as f:
+            f.write(golden(cands, rows))
+        return 0
     if a.check:
         return check(a.fixtures)
     if not a.router:
@@ -804,6 +899,7 @@ def main(argv=None):
             route = exec_router(cpath, a.cmd, a.exec_timeout)
         preds, ms = run(rows, route, a.warmup)
         m = score_run(cands, rows, preds, ms, true_shortlists(cands, rows))
+        parity = shortlist_parity(cands, rows, preds)
     except RouterError as e:
         die(f"router error: {e}")
     finally:
@@ -817,6 +913,10 @@ def main(argv=None):
         with open(a.json, "w") as f:
             json.dump({"router": a.router, **m}, f, indent=1)
     bad = failures(m, a.min_intent, a.min_target, a.max_p50_ms)
+    if parity[1]:
+        print(f"shortlist parity: {parity[0]} of {parity[1]} rows differ")
+        if parity[0]:
+            bad.append(f"shortlist parity: {parity[0]} of {parity[1]} rows differ")
     for b in bad:
         print("FAIL:", b)
     return 1 if bad else 0

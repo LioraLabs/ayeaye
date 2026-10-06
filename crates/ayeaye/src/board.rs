@@ -92,7 +92,7 @@ async fn board(cliban: &Cliban) -> (StatusCode, String) {
             continue;
         };
         for (field, kind, sort) in [
-            (shape::MILESTONES, "milestone", "activity"),
+            (shape::MILESTONES, ayeaye_core::route::MILESTONE, "activity"),
             ("issues", "issue", "position"),
         ] {
             match read(
