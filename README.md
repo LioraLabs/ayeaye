@@ -220,12 +220,14 @@ transcript, which is what it degrades to when the model is unreachable anyway.
 
 The daemon also owns a lazy Pi RPC conversation for app clients. It uses the
 same `AYEAYE_BUTLER_MODEL`, backend, extension, and personal `prompt.md` as the
-terminal Butler, with a separate persistent `butler/remote/session.jsonl` under
-ayeaye's state directory. Existing `butler/session.jsonl`, the `ayeaye butler`
-command, and `/api/butler` and `/api/butler/reset` remain the separate TUI
-conversation. There is no automatic migration or concurrent writer to that TUI
-file. Opening the remote conversation resumes only its remote history; resetting
-it stops its owner and archives only the remote file before starting fresh.
+terminal Butler, with a separate `butler/remote/session.jsonl` under ayeaye's
+state directory. Existing `butler/session.jsonl`, the `ayeaye butler` command,
+and `/api/butler` and `/api/butler/reset` remain the separate TUI conversation.
+There is no automatic migration or concurrent writer to that TUI file. Each
+remote prompt moves the previous file aside as `remote/session-<nanos>.jsonl`
+and starts a fresh session, seeded with the last 4 messages as context only.
+Reopening therefore recovers only the latest prompt's session; resetting
+archives the current file and stops its owner before starting fresh.
 
 ### Remote conversation API
 
@@ -254,10 +256,10 @@ expired, replayed, and previous-process confirmation IDs return **409**.
 
 Phases are `closed`, `starting`, `idle`, `running`, `confirming`, `interrupting`,
 `interrupted`, `settled`, `error`, and `offline`. `agent_end` does not close a
-turn: Pi can retry afterward (compaction is off, so an overflowing request fails). Only `agent_settled` ends the full run
-(or the documented abort response ends an interrupt). `settled` describes the
-run lifecycle, not whether a requested real-world action succeeded; read the
-actual messages/tool results. Messages contain `role` (`user`, `assistant`, or
+turn: Pi can retry afterward (compaction is off, so an overflowing request
+fails). Only `agent_settled` ends the full run (or the documented abort
+response ends an interrupt). `settled` describes the run lifecycle, not whether
+a requested real-world action succeeded; read the actual messages/tool results. Messages contain `role` (`user`, `assistant`, or
 `tool`), `text`, optional `tool` and `stop_reason`, `error`, and `truncated`.
 Tool activity contains `id`, `name`, `status` (`running`, `finished`, `error`),
 and bounded result `text`. Text is untrusted display data and must be escaped.
@@ -308,7 +310,10 @@ storage are excluded. “No observed children” is not a claim of no running ag
 llama-swap. Pi's built-in shell and file tools are disabled; the butler can read
 basic machine and service status, and can restart one systemd service only after
 you confirm the exact unit. The restart crosses sudo through ayeaye's validated
-root-only broker rather than through a general shell.
+root-only broker rather than through a general shell. Compaction is disabled
+here too: `prepare()` writes `compaction.enabled=false` into the shared Pi
+settings, so a long terminal session fails on overflow until you reset it with
+`/api/butler/reset`, which archives `butler/session.jsonl` and starts fresh.
 
 The `clipboard` tool reads desktop text via `wl-paste` (Wayland), `xclip`
 (X11), or `pbpaste` (macOS). Copied PNG/JPEG/WebP/GIF images on Linux and
