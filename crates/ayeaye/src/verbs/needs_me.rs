@@ -7,7 +7,7 @@ use std::pin::Pin;
 use ayeaye_core::chat::neutralise;
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::overview::QUESTION as QUESTION_KEY;
-use ayeaye_core::route::{NEEDS_ME, Target};
+use ayeaye_core::route::{NEEDS_ME, Target, unread};
 use ayeaye_core::session::status::State;
 use serde_json::Value;
 
@@ -168,10 +168,7 @@ async fn pane_lines(ctx: &Ctx) -> Result<Panes, String> {
     if older > 0 {
         blocked.push(format!("plus {older} older."));
     }
-    let mut head: Vec<String> = unread_hosts(&overview)
-        .iter()
-        .map(|h| format!("Couldn't read {h}."))
-        .collect();
+    let mut head: Vec<String> = unread_hosts(&overview).iter().map(|h| unread(h)).collect();
     head.append(&mut blocked);
     Ok(Panes {
         head,

@@ -1,7 +1,7 @@
 use ayeaye_core::json::{self, Value};
 use ayeaye_core::route::{
     AGENTS, INTENTS, Target, grounded, intent, lead, normalise, phonetic, ratio, shortlist,
-    should_ask, spoken,
+    should_ask, spoken, ungrounded, unread,
 };
 
 const GOLDEN: &str = include_str!("fixtures/shortlist-golden.json");
@@ -209,7 +209,53 @@ fn lead_skips_label_lines_and_is_bounded() {
     let long = format!("Note:\n{}", "word ".repeat(200));
     let said = lead(&long);
     assert!(said.chars().count() <= 300, "{}", said.len());
-    assert!(said.starts_with("word word") && said.ends_with("word"));
+    assert!(said.starts_with("word word") && said.ends_with("word."));
+}
+
+#[test]
+fn the_lead_skips_failed_reads_and_is_cleaned_for_speech() {
+    let brief = "Couldn't read panes on workmac.\nWaiting for you: claude agent in ppu-toys session, window 1, 11m ago\n5 more lines.";
+    assert_eq!(
+        lead(brief),
+        "Waiting for you: claude agent in ppu-toys session, window 1, 11 minutes ago. 5 more lines."
+    );
+    assert_eq!(
+        lead(&format!("{}\nAll quiet.", unread("mini"))),
+        "All quiet."
+    );
+    assert_eq!(unread("the board"), "Couldn't read the board.");
+    let cut = format!("{}, {}", "word ".repeat(59).trim_end(), "w".repeat(40));
+    let said = lead(&cut);
+    assert!(said.ends_with("word."), "{said}");
+    assert_eq!(lead("#3904a27 landed, 12m ago"), "landed, 12 minutes ago.");
+    assert_eq!(lead("Couldn't read the board."), "Couldn't read the board.");
+    assert_eq!(
+        lead("3904a27 ## Files written, see https://paste.example/x"),
+        "Files written, see."
+    );
+    assert_eq!(
+        lead("Pushed 3904a27, then idle 1h ago"),
+        "Pushed then idle 1 hour ago."
+    );
+    assert_eq!(lead("Idle 2d ago"), "Idle 2 days ago.");
+    // An age before a comma, and a word ending in a wide character.
+    assert_eq!(
+        lead("Waiting: x, 11m ago, asking: go?"),
+        "Waiting: x, 11 minutes ago, asking: go?"
+    );
+    assert_eq!(
+        lead("6m ago, K-86: review → done"),
+        "6 minutes ago, K-86: review → done."
+    );
+}
+
+#[test]
+fn ungrounded_names_the_invented_number() {
+    assert_eq!(
+        ungrounded("Five agents and 9 tickets.", &["9 in review"]),
+        Some("5".into())
+    );
+    assert_eq!(ungrounded("9 tickets", &["9"]), None);
 }
 
 #[test]

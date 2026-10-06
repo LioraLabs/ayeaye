@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 use ayeaye_core::confirm::{Clarification, Confirmed, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
-    ASK_BELOW, CANCEL, CHECKOUT, HOST, MILESTONE, PANE, SCHEDULE, SERVICE, Target, asked, choose,
-    heard, intent, normalise, should_ask,
+    ASK_BELOW, CANCEL, CHECKOUT, HOST, MILESTONE, PANE, SCHEDULE, SERVICE, Target, UNREAD, asked,
+    choose, heard, intent, normalise, should_ask,
 };
 use ayeaye_core::turns::follow_up;
 use serde_json::Value;
@@ -40,6 +40,9 @@ use crate::cliban::Cliban;
 use crate::phrase::{Phraser, finish};
 use crate::router::{Routed, Router};
 use crate::swap::Swap;
+
+/// How a failed source names a host whose panes could not be read.
+const PANES_ON: &str = "panes on ";
 
 pub mod agents;
 pub mod blog_idea;
@@ -398,12 +401,12 @@ pub fn unread_hosts(overview: &Value) -> Vec<String> {
     let here = overview["host"].as_str().unwrap_or("this machine");
     let mut failed = Vec::new();
     if overview["error"].is_string() {
-        failed.push(format!("panes on {here}"));
+        failed.push(format!("{PANES_ON}{here}"));
     }
     for host in overview["hosts"].as_array().into_iter().flatten() {
         let name = host["host"].as_str().unwrap_or_default();
         if name != here && host["error"].is_string() {
-            failed.push(format!("panes on {name}"));
+            failed.push(format!("{PANES_ON}{name}"));
         }
     }
     failed
@@ -450,7 +453,7 @@ pub(super) async fn card_for(ctx: &Ctx, target: Option<&Target>) -> Result<Value
     }
     let host = target.id.rsplit_once('@').map(|(_, h)| h);
     Err(match host {
-        Some(h) if unread_hosts(&overview).contains(&format!("panes on {h}")) => {
+        Some(h) if unread_hosts(&overview).contains(&format!("{PANES_ON}{h}")) => {
             format!("{h} could not be read, so that pane is out of reach")
         }
         _ => "that pane is gone: it closed, or its host could not be read".into(),
@@ -634,7 +637,19 @@ pub struct Trace {
     /// Why the phraser gave nothing, so a down phraser is not read as an
     /// ungrounded draft.
     pub phrase_error: Option<String>,
+    /// When the reply fell back to the brief's lead: the brief, capped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brief: Option<String>,
+    /// The draft thrown away, and the number (or "brief") that failed it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+    /// The number (or "brief") that failed the rejected draft.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rejected: Option<String>,
 }
+
+/// The most characters of a brief the trace keeps.
+const TRACE_BRIEF: usize = 2000;
 
 pub struct Answer {
     pub reply: String,
@@ -929,11 +944,12 @@ impl Pipeline {
         if let Some(writer) = writer_for(intent, text) {
             let proposed = (writer.propose)(ctx, target).await;
             out.trace.act_ms = ms(begun);
+            let warning = incomplete(failed);
             let mut said = match proposed {
                 Ok(write) => {
                     let said = readback(&write);
                     out.proposal = Some(write);
-                    said
+                    return warned(&warning, &said);
                 }
                 Err(why) => match which_of(&why, &ctx.targets) {
                     Some(options) => return self.ask_which(intent, text, options, out),
@@ -943,7 +959,7 @@ impl Pipeline {
                     None => format!("I can't do that: {why}."),
                 },
             };
-            said.push_str(&incomplete(failed));
+            said.push_str(&warning);
             return said;
         }
         let Some(verb) = VERBS.iter().find(|v| v.intent == intent) else {
@@ -976,16 +992,18 @@ impl Pipeline {
                         .collect::<String>()
                         .trim_end_matches('.')
                 );
-                if !failed.is_empty() {
-                    said.push_str(&format!(
-                        " I also couldn't list the {}.",
-                        failed.join(" or the ")
-                    ));
-                }
+                said.push_str(&incomplete(failed));
                 return said;
             }
         };
 
+        let (brief, lifted) = lift_hosts(&brief);
+        let mut failed = failed.clone();
+        for h in lifted {
+            if !failed.contains(&h) {
+                failed.push(h);
+            }
+        }
         let left = deadline.saturating_duration_since(Instant::now());
         let drafted = if left < PHRASE_FLOOR {
             out.trace.phrase_error = Some(format!("skipped with {left:?} left"));
@@ -1005,8 +1023,16 @@ impl Pipeline {
                 }
             }
         };
-        let mut said = finish(&brief, drafted);
-        said.push_str(&incomplete(failed));
+        let had_draft = drafted.as_deref().is_some_and(|d| !d.trim().is_empty());
+        let (mut said, rejected) = finish(&brief, drafted);
+        if rejected.is_some() || !had_draft {
+            out.trace.brief = Some(brief.chars().take(TRACE_BRIEF).collect());
+        }
+        if let Some(r) = rejected {
+            out.trace.draft = Some(r.draft);
+            out.trace.rejected = Some(r.why);
+        }
+        said.push_str(&incomplete(&failed));
         said
     }
 
@@ -1025,15 +1051,58 @@ impl Pipeline {
     }
 }
 
-/// What to add to a reply when some sources could not be listed.
+/// What to add to a reply when some sources could not be listed: an offline
+/// host is a fact, said once; anything else may leave the answer incomplete.
 fn incomplete(failed: &[String]) -> String {
-    if failed.is_empty() {
-        String::new()
-    } else {
-        format!(
+    let hosts: Vec<&str> = offline(failed).collect();
+    let others: Vec<&str> = failed
+        .iter()
+        .map(String::as_str)
+        .filter(|f| !f.starts_with(PANES_ON))
+        .collect();
+    let mut said = String::new();
+    if !hosts.is_empty() {
+        said += &format!(" I can't reach {}.", hosts.join(" or "));
+    }
+    if !others.is_empty() {
+        said += &format!(
             " I couldn't list the {}, so this may be incomplete.",
-            failed.join(" or the ")
-        )
+            others.join(" or the ")
+        );
+    }
+    said
+}
+
+/// The hosts among failed sources whose panes could not be read.
+fn offline(failed: &[String]) -> impl Iterator<Item = &str> {
+    failed.iter().filter_map(|f| f.strip_prefix(PANES_ON))
+}
+
+/// The brief without its unread-host lines, and those hosts as failed
+/// sources, so the suffix says an offline host once.
+fn lift_hosts(brief: &str) -> (String, Vec<String>) {
+    let mut hosts = Vec::new();
+    let kept: Vec<&str> = brief
+        .lines()
+        .filter(|l| {
+            let host = l
+                .strip_prefix(UNREAD)
+                .and_then(|r| r.strip_prefix(' '))
+                .and_then(|r| r.strip_prefix(PANES_ON))
+                .and_then(|r| r.strip_suffix('.'));
+            host.inspect(|h| hosts.push(format!("{PANES_ON}{h}")))
+                .is_none()
+        })
+        .collect();
+    (kept.join("\n"), hosts)
+}
+
+/// A writer's readback with its warning in front, so the reply ends on the
+/// yes/no question.
+fn warned(warning: &str, readback: &str) -> String {
+    match warning.trim_start() {
+        "" => readback.to_string(),
+        warning => format!("{warning} {readback}"),
     }
 }
 
@@ -1158,7 +1227,7 @@ fn relevant(failed: &[String], intent_name: &str) -> Vec<String> {
             "issues" => uses("issue"),
             "hosts" => uses(HOST),
             "panes and hosts" => uses(PANE) || uses(HOST),
-            p if p.starts_with("panes") => uses(PANE),
+            p if p.starts_with(PANES_ON) || p == "panes" => uses(PANE),
             _ => true,
         })
         .cloned()
@@ -1168,6 +1237,35 @@ fn relevant(failed: &[String], intent_name: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ayeaye_core::route::AGENT_RECAP;
+
+    #[test]
+    fn an_offline_host_is_a_fact_said_once_and_leads_a_readback() {
+        let failed = |f: &[&str]| f.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            incomplete(&failed(&["panes on mini"])),
+            " I can't reach mini."
+        );
+        assert_eq!(
+            incomplete(&failed(&["panes on workmac", "panes on mini"])),
+            " I can't reach workmac or mini."
+        );
+        assert_eq!(
+            incomplete(&failed(&["issues", "panes on mini"])),
+            " I can't reach mini. I couldn't list the issues, so this may be incomplete."
+        );
+        let brief = "2 agents.\nCouldn't read panes on mini.\nCouldn't read the board.\nWaiting: x";
+        assert_eq!(
+            lift_hosts(brief),
+            (
+                "2 agents.\nCouldn't read the board.\nWaiting: x".to_string(),
+                vec!["panes on mini".to_string()]
+            )
+        );
+        let warning = incomplete(&failed(&["panes on workmac"]));
+        let said = warned(&warning, "Say yes to send it?");
+        assert_eq!(said, "I can't reach workmac. Say yes to send it?");
+    }
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
         {"id":"archbtw/%12","session":"deadwood","window":"4","name":"x","cmd":"node","active":true,"kind":"codex","state":"waiting"},
@@ -1300,6 +1398,20 @@ mod tests {
 
     /// The reply to "how is kite going" over a cliban that runs `board`.
     async fn kite_status(board: &str) -> String {
+        let kite = vec![
+            Target::project("KITE", "kite"),
+            Target::project("TOY", "toy"),
+        ];
+        answer("status", "how is kite going", kite, "kite", board).await
+    }
+
+    async fn answer(
+        intent: &str,
+        text: &str,
+        options: Vec<Target>,
+        choice: &str,
+        board: &str,
+    ) -> String {
         let (cliban, _) = fakes::script("relevant-act", "cliban", board);
         let app = fake_daemon(vec![("/api/overview", OVERVIEW.to_string())]).await;
         let settings = crate::butler::Settings::resolve(|_| None, "");
@@ -1307,17 +1419,9 @@ mod tests {
             .unwrap()
             .with_app(Some(app))
             .with_checkouts(None);
-        let asked = clarification(
-            "status",
-            "how is kite going",
-            vec![
-                Target::project("KITE", "kite"),
-                Target::project("TOY", "toy"),
-            ],
-            None,
-        );
+        let asked = clarification(intent, text, options, None);
         let deadline = Instant::now() + Duration::from_secs(5);
-        pipeline.resume(asked, "kite", &[], deadline).await.reply
+        pipeline.resume(asked, choice, &[], deadline).await.reply
     }
 
     #[tokio::test]
@@ -1331,12 +1435,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_status_answer_still_names_a_host_it_could_not_read() {
-        // An empty board leaves the agents block and the note after it as the
-        // brief's first lines, which is what a skipped phraser speaks.
+    async fn an_unread_host_in_a_lead_is_said_once_as_a_fact() {
+        // Status never reads a pane list, so only its brief names the host.
         let said = kite_status("true").await;
-        assert!(said.contains("Couldn't read panes on mini."), "{said}");
-        assert!(!said.contains("incomplete"), "{said}");
+        assert_eq!(said.matches("I can't reach mini.").count(), 1, "{said}");
+        assert!(!said.contains("Couldn't read"), "{said}");
+    }
+
+    #[tokio::test]
+    async fn a_failed_answer_names_an_offline_host_like_any_other_reply() {
+        let gone = Target::pane(Some("mini"), "loom", "1", "%9", "claude agent");
+        let said = answer(
+            AGENT_RECAP,
+            "what is it doing",
+            vec![
+                gone.clone(),
+                Target::pane(None, "deadwood", "4", "%12", "codex agent"),
+            ],
+            &gone.label,
+            "true",
+        )
+        .await;
+        assert!(said.starts_with("I couldn't answer that: "), "{said}");
+        assert!(said.ends_with(" I can't reach mini."), "{said}");
+        assert!(!said.contains("also couldn't"), "{said}");
     }
 
     #[tokio::test]

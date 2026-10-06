@@ -7,7 +7,7 @@ use std::pin::Pin;
 
 use ayeaye_core::chat::neutralise;
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
-use ayeaye_core::route::{CHECKOUT, HOST, PANE, Target, spoken};
+use ayeaye_core::route::{CHECKOUT, HOST, PANE, Target, spoken, unread};
 use ayeaye_core::session::status::State;
 use serde_json::Value;
 
@@ -144,10 +144,8 @@ async fn agents_brief(ctx: &Ctx, scope: Option<&Target>) -> Result<String, Strin
     let word = |s: Option<State>| s.map_or("unknown", State::as_str);
     found.sort_by_key(|a| (rank(a.state), a.age.unwrap_or(u64::MAX)));
 
-    let mut out: Vec<String> = unread_hosts(&overview)
-        .iter()
-        .map(|h| format!("Couldn't read {h}."))
-        .collect();
+    let unread: Vec<String> = unread_hosts(&overview).iter().map(|h| unread(h)).collect();
+    let mut out: Vec<String> = Vec::new();
     let place = match scope {
         Some(t) if t.kind != "none" => format!(" in {}", t.label),
         _ => String::new(),
@@ -157,6 +155,7 @@ async fn agents_brief(ctx: &Ctx, scope: Option<&Target>) -> Result<String, Strin
             Some(t) if t.kind == PANE => format!("The {} is not an agent.", t.label),
             _ => format!("No agents{place}."),
         });
+        out.extend(unread);
         return Ok(neutralise(&out.join("\n")));
     }
     let mut counts: Vec<String> = Vec::new();
@@ -175,6 +174,7 @@ async fn agents_brief(ctx: &Ctx, scope: Option<&Target>) -> Result<String, Strin
         if total == 1 { "" } else { "s" },
         counts.join(", ")
     ));
+    out.extend(unread);
     for agent in &found {
         let s = |name: &str| agent.card[name].as_str().unwrap_or_default();
         let mut first = agent.label.chars();
@@ -224,8 +224,8 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "Couldn't read panes on mini.",
                 "4 agents: 1 blocked, 1 waiting, 1 working, 1 gone.",
+                "Couldn't read panes on mini.",
                 "The claude in loom, window 2, on workmac stopped on a question for you, last active 3m ago",
                 "The codex in deadwood, window 4 finished its turn and is waiting for you, last active 2h ago",
                 "The claude in ayeaye-butler, window 2 is working, last active just now, on PROJ-4 (in-progress): Ship the thing",

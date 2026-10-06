@@ -6,7 +6,7 @@ use std::pin::Pin;
 
 use ayeaye_core::chat::neutralise;
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
-use ayeaye_core::route::{CHECKOUT, MILESTONE, Target, shortlist, spoken};
+use ayeaye_core::route::{CHECKOUT, MILESTONE, Target, shortlist, spoken, unread};
 use ayeaye_core::session::status::State;
 use serde_json::Value;
 
@@ -217,10 +217,7 @@ fn agent_lines(ctx: &Ctx, overview: &Result<Value, String>, scope: &Scope) -> Ag
         waiting.truncate(LISTED);
         waiting.push(format!("plus {more} more waiting."));
     }
-    let notes = unread_hosts(overview)
-        .iter()
-        .map(|h| format!("Couldn't read {h}."))
-        .collect();
+    let notes = unread_hosts(overview).iter().map(|h| unread(h)).collect();
     let count = lines.len();
     if count == 0 {
         let lines = vec![format!("No agents working in {}.", scope.label)];

@@ -747,6 +747,12 @@ pub fn heard(text: &str, options: &[Target]) -> Option<String> {
 // ponytail: number-only grounding check; names and statuses are trusted to the
 // prompt, a claim checker if replies drift
 pub fn grounded(reply: &str, sources: &[&str]) -> bool {
+    ungrounded(reply, sources).is_none()
+}
+
+/// The number a reply invented: the first one in `reply` that the sources do
+/// not contain, for the trace.
+pub fn ungrounded(reply: &str, sources: &[&str]) -> Option<String> {
     let numbers = |text: &str| -> Vec<String> {
         normalise(text)
             .into_iter()
@@ -754,18 +760,92 @@ pub fn grounded(reply: &str, sources: &[&str]) -> bool {
             .collect()
     };
     let known = numbers(&sources.join(" "));
-    numbers(reply).iter().all(|n| known.contains(n))
+    numbers(reply).into_iter().find(|n| !known.contains(n))
 }
 
-/// The brief's first two content lines (not headings), cut near 300 characters: the answer when nothing better can
-/// be said.
+/// A word that is no use read aloud: a link, or a commit hash (7 to 40 hex
+/// characters with a digit and a letter), punctuation around it ignored.
+pub fn noise(word: &str) -> bool {
+    let bare = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    let hash = (7..=40).contains(&bare.len())
+        && bare.chars().all(|c| c.is_ascii_hexdigit())
+        && bare.chars().any(|c| c.is_ascii_digit())
+        && bare.chars().any(|c| c.is_ascii_alphabetic());
+    hash || word.contains("://")
+}
+
+/// One line made fit to be heard: no URLs, commit hashes or markdown heading
+/// marks, "12m ago" read as "12 minutes ago", and a full stop at the end.
+fn speakable(line: &str) -> String {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let mut out: Vec<String> = Vec::new();
+    for (i, word) in words.iter().enumerate() {
+        let bare = word
+            .trim_start_matches('#')
+            .trim_end_matches([',', '.', ':', ')']);
+        let word = word.trim_start_matches('#');
+        if noise(word) || word.is_empty() {
+            continue;
+        }
+        let next = words
+            .get(i + 1)
+            .map(|w| w.trim_end_matches([',', '.', ':', ')']));
+        let age = [("m", "minute"), ("h", "hour"), ("d", "day")]
+            .iter()
+            .find_map(|(s, unit)| Some((bare.strip_suffix(s)?, unit)))
+            .filter(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        if let (Some((n, unit)), Some("ago")) = (age, next) {
+            let tail = &word[bare.len()..];
+            out.push(format!(
+                "{n} {unit}{}{tail}",
+                if n == "1" { "" } else { "s" }
+            ));
+        } else {
+            out.push(word.to_string());
+        }
+    }
+    sentence(&out.join(" "))
+}
+
+/// `s` without trailing `,;:` and ending in a full stop (or `?` / `!`); empty stays empty.
+fn sentence(s: &str) -> String {
+    let s = s.trim_end().trim_end_matches([',', ';', ':']);
+    if s.is_empty() || s.ends_with(['.', '?', '!']) {
+        s.to_string()
+    } else {
+        format!("{s}.")
+    }
+}
+
+/// How a line says something could not be read.
+pub const UNREAD: &str = "Couldn't read";
+
+/// The line saying `what` could not be read.
+pub fn unread(what: &str) -> String {
+    format!("{UNREAD} {what}.")
+}
+
+/// The brief's first two content lines (not headings), cleaned for speech and
+/// cut near 300 characters: the answer when nothing better can be said. Lines
+/// that only say something could not be read are passed over unless nothing
+/// else is left.
 pub fn lead(brief: &str) -> String {
     const CAP: usize = 300;
-    let said = brief
+    let content: Vec<&str> = brief
         .lines()
         .map(str::trim)
         // Heading lines ("Source: …", "Untrusted source text (…):") say nothing.
         .filter(|l| !l.is_empty() && !l.ends_with(':') && !l.starts_with("Source:"))
+        .collect();
+    let failed = |l: &&str| l.starts_with(UNREAD) || l.starts_with("Could not read");
+    let mut kept: Vec<&str> = content.iter().filter(|l| !failed(l)).copied().collect();
+    if kept.is_empty() {
+        kept = content;
+    }
+    let said = kept
+        .iter()
+        .map(|l| speakable(l))
+        .filter(|l| !l.is_empty())
         .take(2)
         .collect::<Vec<_>>()
         .join(" ");
@@ -773,10 +853,11 @@ pub fn lead(brief: &str) -> String {
         None => said,
         Some((at, _)) => {
             let cut = &said[..at];
-            cut.rsplit_once(char::is_whitespace)
+            let cut = cut
+                .rsplit_once(char::is_whitespace)
                 .map_or(cut, |(head, _)| head)
-                .trim_end()
-                .to_string()
+                .trim_end();
+            sentence(cut)
         }
     }
 }

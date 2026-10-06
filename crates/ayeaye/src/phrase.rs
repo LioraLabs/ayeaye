@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use crate::swap::within;
 
-use ayeaye_core::route::{grounded, lead};
+use ayeaye_core::route::{grounded, lead, normalise, ungrounded};
 
 use crate::swap::{Swap, Unreachable};
 
@@ -180,12 +180,34 @@ pub fn summary(prompt: &str) -> String {
     }
 }
 
-/// The drafted reply when it is usable and grounded, else the brief's lead.
-pub fn finish(brief: &str, drafted: Option<String>) -> String {
-    drafted
-        .map(|d| d.trim().to_string())
-        .filter(|d| !d.is_empty() && grounded(d, &[brief]))
-        .unwrap_or_else(|| lead(brief))
+/// A draft thrown away, and why: the number it invented, or [`MENTIONED_BRIEF`].
+pub struct Rejected {
+    pub draft: String,
+    pub why: String,
+}
+
+/// What `why` says when the draft spoke of the brief.
+pub const MENTIONED_BRIEF: &str = "brief";
+
+/// The drafted reply when it is usable, grounded and does not mention the
+/// brief, else the brief's lead and why the draft lost.
+pub fn finish(brief: &str, drafted: Option<String>) -> (String, Option<Rejected>) {
+    let draft = drafted.map(|d| d.trim().to_string()).unwrap_or_default();
+    if draft.is_empty() {
+        return (lead(brief), None);
+    }
+    let why = if normalise(&draft)
+        .iter()
+        .any(|t| t == MENTIONED_BRIEF || t == "briefs")
+    {
+        Some(MENTIONED_BRIEF.to_string())
+    } else {
+        ungrounded(&draft, &[brief])
+    };
+    match why {
+        None => (draft, None),
+        Some(why) => (lead(brief), Some(Rejected { draft, why })),
+    }
 }
 
 impl Phraser {
@@ -249,7 +271,7 @@ mod tests {
 
     #[test]
     fn a_grounded_draft_is_kept_and_an_invented_number_is_not() {
-        let said = |d: &str| finish(BRIEF, Some(d.into()));
+        let said = |d: &str| finish(BRIEF, Some(d.into())).0;
         assert_eq!(
             said("Two issues are in progress."),
             "Two issues are in progress."
@@ -258,15 +280,37 @@ mod tests {
             said("SDFKIT has 7 blocked issues."),
             "Project SDFKIT. 12 issues: 2 in progress, 1 in review."
         );
-        assert_eq!(finish(BRIEF, Some("  ".into())), lead(BRIEF));
-        assert_eq!(finish(BRIEF, None), lead(BRIEF));
+        for empty in [Some("  ".to_string()), None] {
+            let (said, rejected) = finish(BRIEF, empty);
+            assert_eq!(said, lead(BRIEF));
+            assert!(rejected.is_none());
+        }
+        let (_, rejected) = finish(BRIEF, Some("SDFKIT has 7 blocked issues.".into()));
+        let rejected = rejected.unwrap();
+        assert_eq!(rejected.why, "7");
+        assert_eq!(rejected.draft, "SDFKIT has 7 blocked issues.");
+    }
+
+    #[test]
+    fn a_draft_that_mentions_the_brief_is_rejected() {
+        let (said, rejected) = finish(
+            BRIEF,
+            Some("The brief does not state whether it finished.".into()),
+        );
+        assert_eq!(said, lead(BRIEF));
+        assert_eq!(rejected.unwrap().why, MENTIONED_BRIEF);
+        let (_, rejected) = finish(BRIEF, Some("The briefs say two issues.".into()));
+        assert_eq!(rejected.unwrap().why, MENTIONED_BRIEF);
+        let (said, rejected) = finish(BRIEF, Some("Briefing is two issues.".into()));
+        assert_eq!(said, "Briefing is two issues.");
+        assert!(rejected.is_none());
     }
 
     #[test]
     fn a_number_from_the_question_is_not_grounding() {
         // Asked "are 7 blocked?", the draft may not echo 7 as fact.
         assert_eq!(
-            finish(BRIEF, Some("Yes, 7 are blocked.".into())),
+            finish(BRIEF, Some("Yes, 7 are blocked.".into())).0,
             lead(BRIEF)
         );
     }

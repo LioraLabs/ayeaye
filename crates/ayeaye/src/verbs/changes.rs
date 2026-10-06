@@ -75,21 +75,17 @@ pub(super) fn spoken_note(text: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ")
         .replace('`', "");
-    let mut dropped_sha = false;
+    let mut dropped_noise = false;
     let words: Vec<&str> = flat
         .split_whitespace()
         .filter(|w| {
-            let bare = w.trim_matches(|c: char| !c.is_ascii_alphanumeric());
-            let sha = (7..=40).contains(&bare.len())
-                && bare.chars().all(|c| c.is_ascii_hexdigit())
-                && bare.chars().any(|c| c.is_ascii_digit())
-                && bare.chars().any(|c| matches!(c, 'a'..='f' | 'A'..='F'));
-            dropped_sha |= sha;
-            !sha && !w.contains("://")
+            let noise = ayeaye_core::route::noise(w);
+            dropped_noise |= noise;
+            !noise
         })
         .collect();
     let mut out = words.join(" ");
-    if dropped_sha && let Some(head) = out.strip_suffix(" as") {
+    if dropped_noise && let Some(head) = out.strip_suffix(" as") {
         out = head.to_string();
     }
     if out.chars().count() <= NOTE_CHARS {

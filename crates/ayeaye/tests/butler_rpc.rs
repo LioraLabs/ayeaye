@@ -606,6 +606,8 @@ async fn the_pipeline_traces_what_it_did() {
     assert_eq!(answer.trace.intent.as_deref(), Some("status"));
     assert_eq!(answer.trace.target.as_deref(), Some("project:SDFKIT"));
     assert_eq!(answer.trace.prompt_tokens, Some(321));
+    let logged = serde_json::to_value(&answer.trace).unwrap();
+    assert!(logged.get("brief").is_none() && logged.get("rejected").is_none());
     assert!(answer.trace.total_ms >= answer.trace.route_ms);
     f.close().await;
 }
@@ -676,6 +678,42 @@ async fn an_ungrounded_draft_is_replaced_by_the_brief() {
         last(&v)["text"],
         "Project SDFKIT, SDF Kit. 12 issues: 2 in progress, 1 in review, 9 done."
     );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_rejected_draft_is_traced_with_the_brief_and_the_number() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(json!({"reply": "SDF Kit has 7 blocked issues."}));
+    let answer = fakes
+        .pipeline(fakes.port)
+        .answer(
+            "how is sdf kit going",
+            &[],
+            std::time::Instant::now() + std::time::Duration::from_secs(60),
+        )
+        .await;
+    let t = answer.trace;
+    assert_eq!(t.rejected.as_deref(), Some("7"));
+    assert_eq!(t.draft.as_deref(), Some("SDF Kit has 7 blocked issues."));
+    assert!(t.brief.unwrap().contains("12 issues"));
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_blank_draft_is_traced_with_the_brief_it_fell_back_to() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(json!({"reply": "  "}));
+    let answer = fakes
+        .pipeline(fakes.port)
+        .answer(
+            "how is sdf kit going",
+            &[],
+            std::time::Instant::now() + std::time::Duration::from_secs(60),
+        )
+        .await;
+    assert!(answer.trace.brief.unwrap().contains("12 issues"));
+    assert!(answer.trace.rejected.is_none());
     f.close().await;
 }
 
@@ -916,6 +954,8 @@ async fn too_little_time_left_skips_the_phraser_for_the_brief() {
         "Project SDFKIT, SDF Kit. 12 issues: 2 in progress, 1 in review, 9 done."
     );
     assert!(fakes.phrased().is_empty());
+    assert!(answer.trace.brief.unwrap().contains("12 issues"));
+    assert!(answer.trace.draft.is_none());
     assert!(answer.trace.phrase_error.unwrap().starts_with("skipped"));
     f.close().await;
 }
