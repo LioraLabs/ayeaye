@@ -124,18 +124,18 @@ pub fn asked(name: &str) -> Option<&'static str> {
         "crew" => "an agent's helpers",
         TELL_AGENT => "a message to an agent",
         WHAT_CHANGED => "what changed lately",
+        SPAWN_AGENT => "starting an agent",
         MOVE_ISSUE => "moving a ticket",
         CAPTURE_ISSUE => "a new ticket",
-        "spawn_agent" => "starting an agent",
         BLOG_IDEA => "a blog idea",
         DROP => "your clipboard or a drop",
         PUSH_PHONE => "sending to your phone",
         SCHEDULE => "a reminder",
         FLEET_HEALTH => "whether the homelab is up",
-        "homelab_action" => "a homelab action",
+        HOMELAB_ACTION => "a homelab action",
         "heartbeat" => "a check-in",
         "cancel" => "stopping",
-        "out_of_scope" => "something I can't do",
+        OUT_OF_SCOPE => "something I can't do",
         "choose" => "picking one of the options",
         _ => return None,
     })
@@ -171,6 +171,10 @@ pub const PUSH_PHONE: &str = "push_phone";
 pub const SCHEDULE: &str = "schedule";
 /// The intent for sending a message to one agent pane.
 pub const TELL_AGENT: &str = "tell_agent";
+/// The intent for starting an agent in a checkout with a task.
+pub const SPAWN_AGENT: &str = "spawn_agent";
+/// The intent for a restart, cook action or runbook on the homelab.
+pub const HOMELAB_ACTION: &str = "homelab_action";
 /// The intent for moving one issue to another status.
 pub const MOVE_ISSUE: &str = "move_issue";
 /// The intent for making a backlog ticket from what was said.
@@ -671,6 +675,14 @@ pub fn choose(answer: &str, options: &[Target]) -> Option<usize> {
         .iter()
         .map(|n| content.iter().filter(|t| hit(t, n)).count())
         .collect();
+    // "deadwood" when the other is "deadwood-spike": the answer is all of one
+    // option's own name, which the other only contains.
+    let whole: Vec<usize> = (0..options.len())
+        .filter(|&i| normalise(options[i].tail()) == content)
+        .collect();
+    if let [i] = whole[..] {
+        return Some(i);
+    }
     if hits.len() == 2 && hits[0] != hits[1] {
         return Some(usize::from(hits[1] > hits[0]));
     }
@@ -827,7 +839,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["project"],
     },
     Intent {
-        name: "spawn_agent",
+        name: SPAWN_AGENT,
         description: "start a new codex, claude or pi agent in a project with a task",
         examples: &[
             "fire up claude on cook and have it fix the flaky test",
@@ -887,7 +899,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["service", "host", "project", "none"],
     },
     Intent {
-        name: "homelab_action",
+        name: HOMELAB_ACTION,
         description: "logs, restart, cook action or runbook on a homelab service",
         examples: &[
             "show me the caddy logs",
@@ -1028,7 +1040,7 @@ mod tests {
             Target::issue("AYEAYE-119", "Done", "Something"),
             Target::issue("AYEAYE-120", "Done", "Else"),
         ];
-        let cases: [(&str, &[Target], Option<usize>); 31] = [
+        let cases: [(&str, &[Target], Option<usize>); 33] = [
             ("the claude one", &panes(), Some(1)),
             ("clod", &panes(), Some(1)),
             ("the window", &panes(), None),
@@ -1036,6 +1048,8 @@ mod tests {
             ("on mini please", &hosts, Some(1)),
             ("one twenty", &issues, Some(1)),
             ("the spike one", &deadwood(), Some(1)),
+            ("deadwood", &deadwood(), Some(0)),
+            ("deadwood spike", &deadwood(), Some(1)),
             ("sdf kit", &sdf(), Some(0)),
             ("the viewer", &sdf(), Some(1)),
             ("how's loom going", &sdf(), None),

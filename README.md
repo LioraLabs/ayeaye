@@ -387,8 +387,11 @@ picks an intent and a target from the live board, a verb reads cliban's
 `--brief`, and a small phraser model (`AYEAYE_BUTLER_PHRASER`, default
 `qwen3.5-4b`, no tools) says it in one to three sentences the app speaks. Only
 the last three exchanges ride along. Today the verb is status; anything out of
-scope gets a one-line "that's not something I can do directly", other intents
-say they are not available yet, an unsure router asks "did you mean X, or Y?",
+scope (and any homelab action) gets a composed prompt and an offer to type it
+into the agent already running in the related tmux session or to start a new
+one there, under one confirmation ("yes" for the running agent, "new one" for a
+new agent; a plain shell is never typed into), other intents say they are not
+available yet, an unsure router asks "did you mean X, or Y?",
 and a router or board that is down is reported plainly. A reply that states a
 number the brief does not contain is replaced by the brief's own opening lines.
 The default is `pi`, which keeps everything else until the cutover; any other

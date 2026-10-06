@@ -21,6 +21,8 @@ pub const TTL_MS: u64 = 60_000;
 pub enum Reply {
     Yes,
     No,
+    /// "Start a new one", answering a hand-off's choice of agent.
+    NewAgent,
 }
 
 // The "go" family ("go", "go ahead") is left out on purpose: a misheard "no"
@@ -52,7 +54,21 @@ const NO: &[&str] = &[
     "dont send it",
 ];
 
-/// The whole utterance as a yes or a no, or `None` when it is anything else.
+// Bare "new" is left out on purpose: a misheard "no" comes back as "new".
+const NEW_AGENT: &[&str] = &[
+    "new one",
+    "a new one",
+    "new agent",
+    "a new agent",
+    "start a new one",
+    "start a new agent",
+    "start one",
+    "fresh one",
+    "a fresh one",
+];
+
+/// The whole utterance as a yes, a no or a "new one" (a hand-off's start of a
+/// new agent), or `None` when it is anything else.
 pub fn reply(text: &str) -> Option<Reply> {
     let words: String = text
         .to_lowercase()
@@ -65,6 +81,8 @@ pub fn reply(text: &str) -> Option<Reply> {
         Some(Reply::Yes)
     } else if NO.contains(&said.as_str()) {
         Some(Reply::No)
+    } else if NEW_AGENT.contains(&said.as_str()) {
+        Some(Reply::NewAgent)
     } else {
         None
     }
@@ -81,6 +99,26 @@ pub enum Write {
         to: String,
         text: String,
         relay: bool,
+    },
+    /// Start `agent` in the checkout `dir` with `prompt` as its opening message.
+    /// `place` is how the directory reads aloud; `summary` is what is spoken of the prompt.
+    Spawn {
+        dir: String,
+        agent: String,
+        place: String,
+        prompt: String,
+        summary: String,
+    },
+    /// Anything Butler cannot do itself, handed to an agent: `pane` is the
+    /// running agent's (qualified pane id, how it reads aloud) when there is
+    /// one, else only a new `agent` in `dir` is offered. The user picks which.
+    Handoff {
+        pane: Option<(String, String)>,
+        dir: String,
+        agent: String,
+        place: String,
+        prompt: String,
+        summary: String,
     },
     /// Append `idea` as a dated line to the blog ideas file `file`.
     BlogIdea { file: String, idea: String },
@@ -118,6 +156,12 @@ impl Write {
     pub fn title(&self) -> String {
         match self {
             Write::Tell { to, .. } => format!("Send to the {to}"),
+            Write::Spawn { agent, place, .. } => format!("Start a {agent} in {place}"),
+            Write::Handoff {
+                pane: Some((_, to)),
+                ..
+            } => format!("Hand off to the {to}"),
+            Write::Handoff { agent, place, .. } => format!("Start a {agent} in {place}"),
             Write::BlogIdea { .. } => "Save a blog idea".to_string(),
             Write::Notify { .. } | Write::Push { .. } => "Push to your phone".to_string(),
             Write::Move { key, to, .. } => format!("Move {key} to {to}"),
@@ -129,6 +173,7 @@ impl Write {
     pub fn body(&self) -> &str {
         match self {
             Write::Tell { text, .. } => text,
+            Write::Spawn { prompt, .. } | Write::Handoff { prompt, .. } => prompt,
             Write::BlogIdea { idea, .. } => idea,
             Write::Notify { text, .. } | Write::Push { text, .. } => text,
             Write::Move { title, .. } | Write::Capture { title, .. } => title,
@@ -172,13 +217,19 @@ impl Clarification {
     }
 }
 
-/// A write the user said yes to. Only [`Slot::confirm`] makes one.
+/// A write the user said yes to, and how they said it. Only [`Slot::confirm`]
+/// makes one.
 #[derive(Debug)]
-pub struct Confirmed(Write);
+pub struct Confirmed(Write, Reply);
 
 impl Confirmed {
     pub fn write(&self) -> &Write {
         &self.0
+    }
+
+    /// The user's pick: a plain yes, or a new agent over the running one.
+    pub fn reply(&self) -> Reply {
+        self.1
     }
 }
 
@@ -208,14 +259,15 @@ impl Slot {
     }
 
     /// The held write, if it is the confirmation called `id` and has not
-    /// lapsed. Taken either way it matches: a confirmation runs once.
-    pub fn confirm(&mut self, id: &str, now: u64) -> Option<Confirmed> {
+    /// lapsed, carrying the user's `reply`. Taken either way it matches: a
+    /// confirmation runs once.
+    pub fn confirm(&mut self, id: &str, now: u64, reply: Reply) -> Option<Confirmed> {
         match self.current(now) {
             Some((Pending::Confirm { id: held, .. }, _)) if held == id => {}
             _ => return None,
         }
         match self.held.take()? {
-            (Pending::Confirm { write, .. }, _) => Some(Confirmed(write)),
+            (Pending::Confirm { write, .. }, _) => Some(Confirmed(write, reply)),
             (Pending::Clarify(_), _) => None,
         }
     }
@@ -252,9 +304,23 @@ mod tests {
         ] {
             assert_eq!(reply(no), Some(Reply::No), "{no}");
         }
+        for new in [
+            "new one",
+            "A new one.",
+            "new agent",
+            "a new agent",
+            "start a new one",
+            "start a new agent",
+            "start one",
+            "fresh one",
+            "a fresh one",
+        ] {
+            assert_eq!(reply(new), Some(Reply::NewAgent), "{new}");
+        }
         for other in [
             "go",
             "go ahead",
+            "new",
             "",
             "  ",
             "yes and also tell it to stop",
@@ -269,18 +335,28 @@ mod tests {
     fn only_the_matching_unexpired_confirmation_confirms_and_only_once() {
         let mut slot = Slot::default();
         slot.hold(tell(), 1_000);
-        assert!(slot.confirm("c2", 10).is_none());
-        let done = slot.confirm("c1", 999).expect("matching and in time");
+        assert!(slot.confirm("c2", 10, Reply::Yes).is_none());
+        let done = slot
+            .confirm("c1", 999, Reply::Yes)
+            .expect("matching and in time");
         assert_eq!(done.write().body(), "run the tests");
-        assert!(slot.confirm("c1", 999).is_none());
+        assert!(slot.confirm("c1", 999, Reply::Yes).is_none());
         assert!(slot.current(0).is_none());
+    }
+
+    #[test]
+    fn the_confirmation_carries_the_users_pick() {
+        let mut slot = Slot::default();
+        slot.hold(tell(), 1_000);
+        let done = slot.confirm("c1", 5, Reply::NewAgent).expect("in time");
+        assert_eq!(done.reply(), Reply::NewAgent);
     }
 
     #[test]
     fn a_lapsed_or_cleared_confirmation_confirms_nothing() {
         let mut slot = Slot::default();
         slot.hold(tell(), 1_000);
-        assert!(slot.confirm("c1", 1_000).is_none());
+        assert!(slot.confirm("c1", 1_000, Reply::Yes).is_none());
         assert!(slot.current(0).is_none(), "lapsed is dropped");
 
         slot.hold(tell(), 1_000);
@@ -290,7 +366,7 @@ mod tests {
         slot.hold(tell(), 1_000);
         assert!(slot.clear());
         assert!(!slot.clear());
-        assert!(slot.confirm("c1", 5).is_none());
+        assert!(slot.confirm("c1", 5, Reply::Yes).is_none());
     }
 
     #[test]
@@ -300,6 +376,19 @@ mod tests {
         };
         assert_eq!(write.title(), "Send to the codex agent");
         assert_eq!(write.body(), "run the tests");
+    }
+
+    #[test]
+    fn a_spawn_card_shows_where_and_the_full_prompt() {
+        let write = Write::Spawn {
+            dir: "/home/a/dev/gyroid".into(),
+            agent: "codex".into(),
+            place: "gyroid".into(),
+            prompt: "Add a gyroid primitive. Keep it small.".into(),
+            summary: "Add a gyroid primitive.".into(),
+        };
+        assert_eq!(write.title(), "Start a codex in gyroid");
+        assert_eq!(write.body(), "Add a gyroid primitive. Keep it small.");
     }
 
     fn clarify(heard: Option<&str>) -> Clarification {
@@ -327,7 +416,7 @@ mod tests {
     fn a_clarification_is_never_confirmed_and_lapses() {
         let mut slot = Slot::default();
         slot.hold(Pending::Clarify(clarify(None)), 1_000);
-        assert!(slot.confirm("c1", 5).is_none());
+        assert!(slot.confirm("c1", 5, Reply::Yes).is_none());
         assert!(matches!(
             slot.current(5),
             Some((Pending::Clarify(_), 1_000))

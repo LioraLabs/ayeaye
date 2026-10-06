@@ -37,17 +37,24 @@ async fn tell(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
     let relay = CHILDREN.iter().any(|w| words.contains(w));
     // The card's id is the qualified pane id `/api/send` takes.
     let card = card_for(ctx, Some(target)).await?;
-    // A null kind is a plain shell: Butler never types into one.
-    if card["kind"].is_null() {
-        return Err("that pane is a shell, not an agent".into());
-    }
-    let pane = card["id"].as_str().ok_or("that pane has no id")?;
+    let pane = agent_id(&card)?;
     Ok(Write::Tell {
         pane: pane.to_string(),
         to: spoken(target),
         text,
         relay,
     })
+}
+
+/// The qualified pane id of an agent card. A null kind is a plain shell, and
+/// Butler never types into one.
+pub(super) fn agent_id(card: &serde_json::Value) -> Result<&str, String> {
+    if card["kind"].is_null() {
+        return Err("that pane is a shell, not an agent".into());
+    }
+    card["id"]
+        .as_str()
+        .ok_or_else(|| "that pane has no id".into())
 }
 
 /// The message and the text naming who it is for, both from the original casing.
@@ -122,6 +129,9 @@ mod tests {
             targets: vec![pane.clone()],
             text: text.into(),
             turns: vec![],
+            checkouts: None,
+            phraser: None,
+            deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
             devices: Default::default(),
         };
         (ctx, pane)

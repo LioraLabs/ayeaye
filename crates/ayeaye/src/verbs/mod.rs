@@ -28,8 +28,8 @@ use std::time::{Duration, Instant};
 use ayeaye_core::confirm::{Clarification, Confirmed, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
-    ASK_BELOW, CHECKOUT, HOST, MILESTONE, OUT_OF_SCOPE, PANE, SCHEDULE, SERVICE, Target, asked,
-    choose, heard, intent, should_ask,
+    ASK_BELOW, CHECKOUT, HOST, MILESTONE, PANE, SCHEDULE, SERVICE, Target, asked, choose, heard,
+    intent, should_ask,
 };
 use ayeaye_core::turns::follow_up;
 use serde_json::Value;
@@ -46,10 +46,12 @@ pub mod changes;
 pub mod crew;
 pub mod drops;
 pub mod fleet;
+pub mod handoff;
 pub mod move_issue;
 pub mod needs_me;
 pub mod push;
 pub mod recap;
+pub mod spawn;
 pub mod status;
 pub mod tell;
 
@@ -132,9 +134,11 @@ pub(crate) async fn perform_in(confirmed: &Confirmed, bin: Option<&Path>) -> Str
             ntfy_token,
         } => push::push(&program_in(bin, "curl"), text, paste_token, ntfy_token).await,
         // butler_rpc executes these itself, with the pipeline's app and board.
-        Write::Tell { .. } | Write::Move { .. } | Write::Capture { .. } => {
-            "I can't do that from here.".into()
-        }
+        Write::Tell { .. }
+        | Write::Move { .. }
+        | Write::Capture { .. }
+        | Write::Spawn { .. }
+        | Write::Handoff { .. } => "I can't do that from here.".into(),
     }
 }
 
@@ -151,6 +155,12 @@ pub struct Ctx {
     pub text: String,
     /// The last three exchanges, as user and butler lines.
     pub turns: Vec<String>,
+    /// Where checkouts live; `None` when there is no such place.
+    pub checkouts: Option<PathBuf>,
+    /// The model that writes prose for a write, where a writer needs one.
+    pub phraser: Option<Phraser>,
+    /// When the request must be finished by.
+    pub deadline: Instant,
     pub devices: Devices,
 }
 
@@ -195,6 +205,9 @@ pub const WRITERS: &[Writer] = &[
     tell::WRITER,
     move_issue::WRITER,
     capture_issue::WRITER,
+    spawn::WRITER,
+    handoff::OUT_OF_SCOPE,
+    handoff::HOMELAB,
     blog_idea::WRITER,
     push::WRITER,
 ];
@@ -229,6 +242,31 @@ pub fn readback(write: &Write) -> String {
         Write::Tell { to, text, .. } => {
             format!("Send \"{text}\" to the {to}? Say yes to send it, or no to cancel.")
         }
+        Write::Spawn {
+            agent,
+            place,
+            summary,
+            ..
+        } => format!(
+            "Start a {agent} in {place} with this task: {summary} Say yes to start it, or no to cancel."
+        ),
+        Write::Handoff {
+            pane: Some((_, to)),
+            agent,
+            place,
+            summary,
+            ..
+        } => format!(
+            "I can't do that myself. Hand it to the {to}, or start a new {agent} in {place}? The task: {summary} Say yes for the {to}, new one for a new {agent}, or no to cancel."
+        ),
+        Write::Handoff {
+            agent,
+            place,
+            summary,
+            ..
+        } => format!(
+            "I can't do that myself. Start a {agent} in {place} with this task: {summary} Say yes to start it, or no to cancel."
+        ),
         Write::Notify { text, .. } | Write::Push { text, .. } => push::readback(text),
         Write::BlogIdea { idea, .. } => {
             format!("Save \"{idea}\" to your blog ideas? Say yes to save it, or no to cancel.")
@@ -729,7 +767,7 @@ impl Pipeline {
             out.trace.intent_p = Some(1.0);
             out.trace.target_p = Some(1.0);
             let (intent, target) = (asked.intent.clone(), asked.options[i].clone());
-            let ctx = self.ctx(&asked.text, turns, targets);
+            let ctx = self.ctx(&asked.text, turns, targets, deadline);
             return self
                 .act(&intent, Some(target), &ctx, &failed, deadline, out)
                 .await;
@@ -786,18 +824,15 @@ impl Pipeline {
                 ),
             };
         }
-        if routed.intent == OUT_OF_SCOPE {
-            return "That's not something I can do directly.".into();
-        }
         let target = followed
             .or(routed.target)
             .and_then(|id| targets.iter().find(|t| t.id == id).cloned());
-        let ctx = self.ctx(text, turns, targets);
+        let ctx = self.ctx(text, turns, targets, deadline);
         self.act(&routed.intent, target, &ctx, &failed, deadline, out)
             .await
     }
 
-    fn ctx(&self, text: &str, turns: &[String], targets: Vec<Target>) -> Ctx {
+    fn ctx(&self, text: &str, turns: &[String], targets: Vec<Target>, deadline: Instant) -> Ctx {
         Ctx {
             cliban: self.cliban.clone(),
             app: self.app.get().cloned().flatten(),
@@ -805,6 +840,9 @@ impl Pipeline {
             targets,
             text: text.to_string(),
             turns: turns.to_vec(),
+            checkouts: self.checkouts.clone(),
+            phraser: Some(self.phraser.clone()),
+            deadline,
             devices: self.devices.clone(),
         }
     }
@@ -835,7 +873,9 @@ impl Pipeline {
                 Err(why) => match which_of(&why, &ctx.targets) {
                     Some(options) => return self.ask_which(intent, text, options, out),
                     None if why.starts_with(WHICH) => STALE_WHICH.into(),
-                    None => format!("I can't do that: {}.", why.trim_end_matches('.')),
+                    // A question or a full sentence is spoken as it is.
+                    None if why.ends_with(['?', '.']) => why,
+                    None => format!("I can't do that: {why}."),
                 },
             };
             said.push_str(&incomplete(failed));
@@ -981,7 +1021,7 @@ fn ask(
     }
 }
 
-const WHICH: &str = "\u{0}which\u{0}";
+pub(super) const WHICH: &str = "\u{0}which\u{0}";
 const STALE_WHICH: &str = "Which one did you mean?";
 
 /// The error a writer or verb returns when it cannot tell `a` from `b`; the
@@ -1215,6 +1255,9 @@ pub(crate) mod fakes {
             targets: vec![],
             text: text.into(),
             turns: vec![],
+            checkouts: None,
+            phraser: None,
+            deadline: Instant::now() + Duration::from_secs(60),
             devices: Devices::default(),
         }
     }

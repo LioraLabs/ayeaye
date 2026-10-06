@@ -330,7 +330,13 @@ mod tests {
             },
             u64::MAX,
         );
-        perform_in(&slot.confirm("c", 0).unwrap(), Some(bin)).await
+        perform_in(
+            &slot
+                .confirm("c", 0, ayeaye_core::confirm::Reply::Yes)
+                .unwrap(),
+            Some(bin),
+        )
+        .await
     }
 
     #[tokio::test]

@@ -261,7 +261,7 @@ async fn is_dir(path: &str) -> bool {
 /// Anything wrong with the file is no file: a project that does not name itself
 /// is named after its directory, which is also what happens when the name
 /// cannot be read. There is nothing here worth failing a spawn over.
-async fn tmux_yaml(dir: &str) -> Option<String> {
+pub(crate) async fn tmux_yaml(dir: &str) -> Option<String> {
     let path = std::path::Path::new(dir).join(".tmux.yaml");
     tokio::fs::read_to_string(path).await.ok()
 }

@@ -433,9 +433,10 @@ impl Manager {
                 let mut confirmed = None;
                 let mut asked = None;
                 match (pending, said) {
-                    (Some(confirm::Pending::Confirm { id, .. }), Some(confirm::Reply::Yes)) => {
-                        confirmed = s.slot.confirm(&id, now)
-                    }
+                    (
+                        Some(confirm::Pending::Confirm { id, .. }),
+                        Some(r @ (confirm::Reply::Yes | confirm::Reply::NewAgent)),
+                    ) => confirmed = s.slot.confirm(&id, now, r),
                     (Some(confirm::Pending::Confirm { .. }), Some(confirm::Reply::No)) => {
                         s.slot.clear();
                         s.answer_aside(&request.text, WONT_SEND);
@@ -449,7 +450,10 @@ impl Manager {
                         return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
                     }
                     // A yes does not say which; ask again and keep waiting.
-                    (Some(confirm::Pending::Clarify(c)), Some(confirm::Reply::Yes)) => {
+                    (
+                        Some(confirm::Pending::Clarify(c)),
+                        Some(confirm::Reply::Yes | confirm::Reply::NewAgent),
+                    ) => {
                         s.answer_aside(&request.text, &c.question());
                         drop(s);
                         return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
@@ -553,7 +557,10 @@ impl Manager {
                     drop(s);
                     return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
                 }
-                let confirmed = s.slot.confirm(&request.id, now).ok_or_else(unknown)?;
+                let confirmed = s
+                    .slot
+                    .confirm(&request.id, now, confirm::Reply::Yes)
+                    .ok_or_else(unknown)?;
                 s.sending = Some(sending(&confirmed));
                 let (id, generation) = s.begin();
                 Ok(self.launch(s, generation, id, execute(confirmed, Arc::clone(pipeline))))
@@ -1066,41 +1073,67 @@ fn now_ms() -> u64 {
 }
 
 /// Perform a confirmed write once, and say only what is known: never "done"
-/// past what the app or the board answered.
+/// past what the app or the board answered. A hand-off goes to the running
+/// agent on a yes, or to a new one when the user picked that.
 async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
-    let reply = match confirmed.write() {
-        Write::Tell { pane, to, text, .. } => match pipeline.app() {
-            None => "I can't reach the app to send that.".to_string(),
-            Some(app) => {
-                let body = json!({"pane":pane,"text":text,"enter":true,"origin":"voice"});
-                match app.post(ayeaye_core::http::route::SEND, &body).await {
-                    Ok((status, said)) => {
-                        if status == 200 && said["ok"] == true {
-                            format!("Sent to the {to}.")
-                        } else if (400..500).contains(&status) {
-                            let why = said["error"].as_str().unwrap_or("the app refused it");
-                            format!("I didn't send it: {}.", why.trim_end_matches('.'))
-                        } else {
-                            unsure(to, &format!("the app answered {status}"))
-                        }
-                    }
-                    Err(why) => unsure(to, &why),
-                }
+    use confirm::Reply::{NewAgent, No, Yes};
+    let app = pipeline.app();
+    let reply = match (confirmed.write(), confirmed.reply()) {
+        (_, No) => WONT_SEND.to_string(),
+        (Write::Tell { to, .. }, NewAgent) => {
+            format!("That was a message for the {to}, not a new agent, so I didn't send it.")
+        }
+        // "New one" only picks between agents; it never says yes to anything else.
+        (
+            Write::Move { .. }
+            | Write::Capture { .. }
+            | Write::BlogIdea { .. }
+            | Write::Notify { .. }
+            | Write::Push { .. },
+            NewAgent,
+        ) => "That wasn't about an agent, so I didn't do it.".to_string(),
+        (
+            Write::Tell { pane, to, text, .. }
+            | Write::Handoff {
+                pane: Some((pane, to)),
+                prompt: text,
+                ..
+            },
+            Yes,
+        ) => send(pane, to, text, app).await,
+        (
+            Write::Spawn {
+                dir,
+                agent,
+                place,
+                prompt,
+                ..
             }
-        },
-        Write::Move { key, to, note, .. } => {
+            | Write::Handoff {
+                dir,
+                agent,
+                place,
+                prompt,
+                ..
+            },
+            _,
+        ) => crate::verbs::spawn::execute(dir, agent, place, prompt, app.as_ref()).await,
+        (Write::Move { key, to, note, .. }, Yes) => {
             match pipeline.cliban().move_issue(key, to, note).await {
                 Ok(_) => format!("Moved {key} to {to}."),
                 Err(why) => board_failed(&format!("{key} moved"), "move", why),
             }
         }
-        Write::Capture {
-            project,
-            project_name,
-            title,
-            label,
-            spec,
-        } => match pipeline
+        (
+            Write::Capture {
+                project,
+                project_name,
+                title,
+                label,
+                spec,
+            },
+            Yes,
+        ) => match pipeline
             .cliban()
             .add_issue(project, title, label, spec)
             .await
@@ -1108,7 +1141,7 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
             Ok(key) => format!("Made {key}, \"{title}\", in the {project_name} backlog."),
             Err(why) => board_failed("the ticket was made", "make", why),
         },
-        Write::BlogIdea { .. } | Write::Notify { .. } | Write::Push { .. } => {
+        (Write::BlogIdea { .. } | Write::Notify { .. } | Write::Push { .. }, Yes) => {
             crate::verbs::perform(&confirmed).await
         }
     };
@@ -1123,6 +1156,13 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
 fn sending(confirmed: &Confirmed) -> String {
     match confirmed.write() {
         Write::Tell { to, .. } => unsure(to, "the send was interrupted"),
+        Write::Handoff {
+            pane: Some((_, to)),
+            ..
+        } if confirmed.reply() == confirm::Reply::Yes => unsure(to, "the send was interrupted"),
+        Write::Spawn { agent, place, .. } | Write::Handoff { agent, place, .. } => format!(
+            "I'm not sure the {agent} started in {place}: it was interrupted. I won't retry it; check tmux before asking again."
+        ),
         Write::Move { key, .. } => format!(
             "I'm not sure {key} moved: it was interrupted. I won't retry it; check the board."
         ),
@@ -1132,6 +1172,28 @@ fn sending(confirmed: &Confirmed) -> String {
         }
         Write::Notify { .. } | Write::Push { .. } => {
             "I'm not sure that reached your phone: it was interrupted. I won't retry it.".to_string()
+        }
+    }
+}
+
+async fn send(pane: &str, to: &str, text: &str, app: Option<crate::verbs::App>) -> String {
+    match app {
+        None => "I can't reach the app to send that.".to_string(),
+        Some(app) => {
+            let body = json!({"pane":pane,"text":text,"enter":true,"origin":"voice"});
+            match app.post(ayeaye_core::http::route::SEND, &body).await {
+                Ok((status, said)) => {
+                    if status == 200 && said["ok"] == true {
+                        format!("Sent to the {to}.")
+                    } else if (400..500).contains(&status) {
+                        let why = said["error"].as_str().unwrap_or("the app refused it");
+                        format!("I didn't send it: {}.", why.trim_end_matches('.'))
+                    } else {
+                        unsure(to, &format!("the app answered {status}"))
+                    }
+                }
+                Err(why) => unsure(to, &why),
+            }
         }
     }
 }

@@ -207,7 +207,9 @@ mod tests {
                 },
                 u64::MAX,
             );
-            let confirmed = slot.confirm("c", 0).unwrap();
+            let confirmed = slot
+                .confirm("c", 0, ayeaye_core::confirm::Reply::Yes)
+                .unwrap();
             assert_eq!(perform(&confirmed).await, "Saved to your blog ideas.");
         }
         let text = std::fs::read_to_string(&file).unwrap();

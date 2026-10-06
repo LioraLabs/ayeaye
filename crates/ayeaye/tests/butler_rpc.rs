@@ -716,6 +716,55 @@ fn write_executable(path: &std::path::Path, body: &str) {
     assert!(written.success());
 }
 
+/// Makes every pane the private server opens from now on run `/bin/sh` with a
+/// `PATH` holding only a stand-in `claude` and `codex`, which record their
+/// arguments in the returned log. `default-command` rather than the
+/// environment, because tmux starts a login shell and `/etc/profile` rewrites
+/// `PATH`; and `PATH` holds nothing else, so a missing stand-in is a failed
+/// test and never the machine's real agent starting. Call it before anything
+/// can spawn.
+fn stand_in_agents(private: &common::Private, root: &std::path::Path) -> PathBuf {
+    let bin = root.join("agents");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["claude", "codex"] {
+        write_executable(
+            &bin.join(name),
+            "#!/bin/sh\nprintf '%s\\n' \"$#\" \"$@\" > \"$STAND_IN_ARGV\"\n",
+        );
+    }
+    let log = root.join("argv");
+    private
+        .tmux(&[
+            "set-option",
+            "-g",
+            "default-command",
+            &format!(
+                "PATH={} STAND_IN_ARGV={} /bin/sh",
+                bin.display(),
+                log.display()
+            ),
+        ])
+        .unwrap();
+    log
+}
+
+/// The arguments a stand-in agent recorded, once it has run.
+async fn recorded_argv(log: &std::path::Path) -> Vec<String> {
+    for _ in 0..200 {
+        if let Ok(text) = std::fs::read_to_string(log) {
+            let lines: Vec<String> = text.lines().map(str::to_string).collect();
+            if lines.len() > 1 {
+                return lines;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!(
+        "the stand-in agent never recorded its arguments in {}",
+        log.display()
+    );
+}
+
 struct Fakes {
     root: PathBuf,
     swap: std::process::Child,
@@ -1030,7 +1079,10 @@ async fn out_of_scope_and_unbuilt_intents_get_a_polite_line() {
     let (f, fakes) = routed(None).await;
     fakes.script(json!({"intent": {"out_of_scope": 0.9, "status": 0.1}}));
     let v = say(&f, "What's the capital of France?").await;
-    assert_eq!(last(&v)["text"], "That's not something I can do directly.");
+    assert_eq!(
+        last(&v)["text"],
+        "That's not something I can do directly, and I couldn't tell which project to hand it to. Say it again with the project's name and I'll offer it to an agent there."
+    );
     fakes.script(json!({"intent": {"schedule": 0.9, "status": 0.1}}));
     let v = say(&f, "Remind me to stretch in an hour.").await;
     assert_eq!(last(&v)["text"], "Scheduling isn't available yet.");
@@ -1363,6 +1415,8 @@ struct Shell {
     f: Fixture,
     fakes: Fakes,
     private: common::Private,
+    /// Where the stand-in agents record what they were started with.
+    argv: PathBuf,
     /// The router's id for the work pane, and what Butler calls it.
     id: String,
     label: String,
@@ -1381,11 +1435,16 @@ impl Shell {
             N.fetch_add(1, Ordering::Relaxed)
         }));
         std::fs::create_dir_all(&root).unwrap();
+        let argv = stand_in_agents(&private, &root);
         make_agent(&private, &root);
         let (id, label) = private_pane(&private);
         let fakes = Fakes::new(&root);
+        // The work session's directory, where a hand-off looks for its agent.
+        std::fs::create_dir_all(root.join("dev").join("work")).unwrap();
         let manager = Manager::route(
-            fakes.pipeline(fakes.port),
+            fakes
+                .pipeline(fakes.port)
+                .with_checkouts(Some(root.join("dev"))),
             Limits {
                 reply: Duration::from_secs(2),
                 turn: Duration::from_secs(20),
@@ -1400,6 +1459,7 @@ impl Shell {
             f,
             fakes,
             private,
+            argv,
             id,
             label,
         };
@@ -1726,6 +1786,168 @@ async fn a_satellite_pane_is_typed_into_through_the_hub() {
     server.abort();
 }
 
+// Handing work to an agent, over a private tmux server.
+
+const HANDOFF: &str = "frobnicate the work files";
+const HANDOFF_PROMPT: &str = "Frobnicate the work files.";
+
+impl Shell {
+    fn windows(&self) -> usize {
+        self.private
+            .output(&["list-windows", "-t", "work", "-F", "#{window_index}"])
+            .unwrap()
+            .lines()
+            .count()
+    }
+    async fn hand_off(&self) {
+        self.fakes.script(
+            json!({"intent": {"out_of_scope": 0.9, "status": 0.1}, "reply": HANDOFF_PROMPT}),
+        );
+        let v = self.say(HANDOFF).await;
+        assert_eq!(
+            last(&v)["text"],
+            format!(
+                "I can't do that myself. Hand it to the {0}, or start a new claude in work? The task: {HANDOFF_PROMPT} Say yes for the {0}, new one for a new claude, or no to cancel.",
+                self.label
+            ),
+            "{v}"
+        );
+        let held = v["confirmations"].as_array().unwrap();
+        assert_eq!(held.len(), 1, "{v}");
+        assert_eq!(held[0]["title"], format!("Hand off to the {}", self.label));
+        assert_eq!(held[0]["message"], HANDOFF_PROMPT);
+    }
+    /// Whether the original agent pane (not a new window's) holds the prompt.
+    fn typed_prompt(&self) -> bool {
+        let pane = format!("%{}", self.id.rsplit('.').next().unwrap());
+        self.private
+            .captured(&pane)
+            .to_lowercase()
+            .contains("frobnicate")
+    }
+}
+
+#[tokio::test]
+async fn a_handoff_yes_types_the_prompt_into_the_running_agent() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    let windows = t.windows();
+    t.hand_off().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!t.typed_prompt(), "typed before the yes");
+    let v = t.say("yes").await;
+    assert_eq!(last(&v)["text"], format!("Sent to the {}.", t.label));
+    for _ in 0..100 {
+        if t.typed_prompt() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(t.typed_prompt());
+    assert_eq!(t.windows(), windows, "a yes starts nothing");
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn a_handoff_new_one_starts_an_agent_and_types_nothing() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    let windows = t.windows();
+    t.hand_off().await;
+    let v = t.say("new one").await;
+    assert!(
+        last(&v)["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Started a claude in work"),
+        "{v}"
+    );
+    assert_eq!(t.windows(), windows + 1);
+    assert_eq!(recorded_argv(&t.argv).await, ["1", HANDOFF_PROMPT]);
+    assert!(!t.typed_prompt());
+    t.f.close().await;
+}
+
+// Starting an agent, over a private tmux server.
+
+#[tokio::test]
+async fn a_spawn_is_read_back_and_started_only_after_a_yes() {
+    if !common::have_tmux() {
+        return;
+    }
+    let Some(private) = common::Private::named("butler-spawn") else {
+        return;
+    };
+    let root = std::env::temp_dir().join(format!("ayeaye-spawn-{}", std::process::id()));
+    let checkouts = root.join("dev");
+    std::fs::create_dir_all(checkouts.join("gyroid")).unwrap();
+    let argv = stand_in_agents(&private, &root);
+    let fakes = Fakes::new(&root);
+    let prompt = "Add a gyroid primitive to the gyroid project.";
+    fakes.script(json!({
+        "intent": {"spawn_agent": 0.9, "out_of_scope": 0.1},
+        "target": {"checkout:gyroid": 0.9},
+        "reply": prompt,
+    }));
+    let manager = Manager::route(
+        fakes.pipeline(fakes.port).with_checkouts(Some(checkouts)),
+        Limits {
+            reply: Duration::from_secs(2),
+            turn: Duration::from_secs(20),
+            confirmation: Duration::from_secs(30),
+            route: Duration::from_secs(20),
+            notice: Duration::from_secs(60),
+        },
+    );
+    let f = Fixture::serve_with(
+        root.clone(),
+        manager,
+        private.layer(),
+        ayeaye::session::Agents::under("/nonexistent/home"),
+    )
+    .await;
+    assert_eq!(f.post("start", json!({})).await.0, 202);
+
+    let v = say(&f, "start a codex on gyroid to add a gyroid primitive").await;
+    assert_eq!(
+        last(&v)["text"],
+        format!(
+            "Start a codex in gyroid with this task: {prompt} Say yes to start it, or no to cancel."
+        )
+    );
+    let held = v["confirmations"].as_array().unwrap();
+    assert_eq!(held.len(), 1, "{v}");
+    assert_eq!(held[0]["title"], "Start a codex in gyroid");
+    assert_eq!(held[0]["message"], prompt);
+    assert!(!private.sessions().contains(&"gyroid".to_string()));
+
+    let v = say(&f, "yes").await;
+    assert!(
+        last(&v)["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("Started a codex in gyroid"),
+        "{v}"
+    );
+    assert!(private.sessions().contains(&"gyroid".to_string()));
+    assert_eq!(recorded_argv(&argv).await, ["1", prompt]);
+    let (status, overview) = f
+        .request("GET", "/api/overview", json!({}), true, None, None)
+        .await;
+    assert_eq!(status, 200);
+    assert!(
+        overview["panes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["session"] == "gyroid"),
+        "{overview}"
+    );
+    f.close().await;
+}
+
 fn unsure() -> Value {
     json!({"target": {"project:SDFKIT": 0.1, "project:LOOM": 0.09}})
 }
@@ -1810,5 +2032,53 @@ async fn an_x_or_y_lapses() {
     let before = fakes.kev().len();
     say(&f, "the first one").await;
     assert!(fakes.kev().len() > before);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_near_duplicate_checkout_is_asked_about_and_the_answer_finishes_the_spawn() {
+    let root = std::env::temp_dir().join(format!("ayeaye-which-{}", std::process::id()));
+    let checkouts = root.join("dev");
+    for name in ["gyroid", "gyroid-spike"] {
+        std::fs::create_dir_all(checkouts.join(name)).unwrap();
+    }
+    let fakes = Fakes::new(&root);
+    let prompt = "Add a gyroid primitive.";
+    fakes.script(json!({
+        "intent": {"spawn_agent": 0.9, "out_of_scope": 0.1},
+        "target": {"checkout:gyroid": 0.9},
+        "reply": prompt,
+    }));
+    let pipeline = fakes
+        .pipeline(fakes.port)
+        .with_checkouts(Some(checkouts))
+        .with_app(None);
+    let limits = Limits {
+        reply: Duration::from_secs(2),
+        turn: Duration::from_secs(20),
+        confirmation: Duration::from_secs(30),
+        route: Duration::from_secs(20),
+        notice: Duration::from_secs(60),
+    };
+    let f = Fixture::serve(root.clone(), Manager::route(pipeline, limits)).await;
+
+    let v = say(&f, "start a codex on gyroid to add a gyroid primitive").await;
+    assert_eq!(last(&v)["text"], "Did you mean gyroid, or gyroid-spike?");
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    let asked = fakes.kev().len();
+
+    let v = say(&f, "gyroid").await;
+    assert_eq!(
+        last(&v)["text"],
+        format!(
+            "Start a codex in gyroid with this task: {prompt} Say yes to start it, or no to cancel."
+        )
+    );
+    assert_eq!(v["confirmations"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(
+        fakes.kev().len(),
+        asked,
+        "the answer never reaches the router"
+    );
     f.close().await;
 }
