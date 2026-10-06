@@ -16,3 +16,4 @@ dist/
 # binary, and a release has to be reproducible from the commit it was cut at.
 /target/
 !tests/butler-eval/templates/*.jsonl
+!tests/butler-eval/heard.jsonl

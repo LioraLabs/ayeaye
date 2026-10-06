@@ -349,7 +349,8 @@ def main(argv=None):
     ap.add_argument("--seed", default="1")
     ap.add_argument("--world", default=os.path.join(FIXTURES, "world.json"))
     ap.add_argument("--templates", default=os.path.join(FIXTURES, "templates"))
-    ap.add_argument("--asr", help="butler-asr.py output: what speech-to-text heard")
+    ap.add_argument("--asr", default=os.path.join(FIXTURES, "heard.jsonl"),
+                    help="butler-asr.py output: what speech-to-text heard (missing file: nothing heard)")
     ap.add_argument("--asr-share", type=float, default=0.2)
     a = ap.parse_args(argv)
     with open(os.path.join(FIXTURES, "candidates.json")) as f:
@@ -377,7 +378,7 @@ def main(argv=None):
     with open(a.world) as f:
         pools = json.load(f)
     heard = {}
-    if a.asr:
+    if a.asr and os.path.exists(a.asr):
         with open(a.asr) as f:
             heard = {r["text"]: r["heard"] for r in map(json.loads, filter(str.strip, f))}
     train, dev, todo, stats = generate(templates, pools, cands, a.per, a.seed, heard, a.asr_share)
