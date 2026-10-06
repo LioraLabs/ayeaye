@@ -1,0 +1,240 @@
+//! What Butler holds while it waits on the user: one pending thing, never more.
+//!
+//! A write is proposed as data ([`Write`]), read back, and held in the
+//! [`Slot`] until the user answers. Only [`Slot::confirm`] turns it into a
+//! [`Confirmed`], and whatever performs a write takes a `Confirmed`, so no
+//! write runs without a matching confirmation that has not expired.
+//!
+//! The answer is a closed grammar ([`reply`]): a pending confirmation is
+//! settled by these words alone and never by the router.
+//!
+//! Times are milliseconds since the UNIX epoch, handed in by the caller; this
+//! crate reads no clock.
+
+/// How long a confirmation waits before it lapses.
+pub const TTL_MS: u64 = 60_000;
+
+/// A spoken answer to a pending confirmation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reply {
+    Yes,
+    No,
+}
+
+// The "go" family ("go", "go ahead") is left out on purpose: a misheard "no"
+// comes back as "go".
+const YES: &[&str] = &[
+    "yes",
+    "yeah",
+    "yep",
+    "yup",
+    "sure",
+    "confirm",
+    "send it",
+    "do it",
+    "yes please",
+    "yes send it",
+];
+const NO: &[&str] = &[
+    "no",
+    "nope",
+    "cancel",
+    "stop",
+    "dont",
+    "do not",
+    "never mind",
+    "nevermind",
+    "forget it",
+    "abort",
+    "no thanks",
+    "dont send it",
+];
+
+/// The whole utterance as a yes or a no, or `None` when it is anything else.
+pub fn reply(text: &str) -> Option<Reply> {
+    let words: String = text
+        .to_lowercase()
+        .chars()
+        .filter(|c| *c != '\'' && *c != '\u{2019}')
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    let said = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    if YES.contains(&said.as_str()) {
+        Some(Reply::Yes)
+    } else if NO.contains(&said.as_str()) {
+        Some(Reply::No)
+    } else {
+        None
+    }
+}
+
+/// A write Butler may perform once confirmed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Write {
+    /// Type `text` into the pane `pane` (a qualified pane id) and submit it.
+    /// `to` is how the pane reads aloud; `relay` when the user named a
+    /// file-only helper and this goes to its parent instead.
+    Tell {
+        pane: String,
+        to: String,
+        text: String,
+        relay: bool,
+    },
+}
+
+impl Write {
+    /// The confirmation card's heading.
+    pub fn title(&self) -> String {
+        match self {
+            Write::Tell { to, .. } => format!("Send to the {to}"),
+        }
+    }
+
+    /// Exactly what will be written.
+    pub fn body(&self) -> &str {
+        match self {
+            Write::Tell { text, .. } => text,
+        }
+    }
+}
+
+/// What Butler is waiting on.
+///
+/// A new variant needs one match arm wherever `Pending::Confirm` is
+/// destructured (the compiler lists them). [`Slot`]'s hold, clear, current and
+/// every cancellation are variant-agnostic; [`Slot::confirm`] only ever yields
+/// a `Confirm`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pending {
+    Confirm { id: String, write: Write },
+}
+
+/// A write the user said yes to. Only [`Slot::confirm`] makes one.
+#[derive(Debug)]
+pub struct Confirmed(Write);
+
+impl Confirmed {
+    pub fn write(&self) -> &Write {
+        &self.0
+    }
+}
+
+/// The one pending thing, and when it lapses.
+#[derive(Debug, Default)]
+pub struct Slot {
+    held: Option<(Pending, u64)>,
+}
+
+impl Slot {
+    /// Hold `pending` until `expires_at`, replacing whatever was held.
+    pub fn hold(&mut self, pending: Pending, expires_at: u64) {
+        self.held = Some((pending, expires_at));
+    }
+
+    /// Drop whatever is held; whether anything was.
+    pub fn clear(&mut self) -> bool {
+        self.held.take().is_some()
+    }
+
+    /// What is held and when it lapses, dropping it first if it already has.
+    pub fn current(&mut self, now: u64) -> Option<(&Pending, u64)> {
+        if self.held.as_ref().is_some_and(|(_, at)| *at <= now) {
+            self.held = None;
+        }
+        self.held.as_ref().map(|(p, at)| (p, *at))
+    }
+
+    /// The held write, if it is the confirmation called `id` and has not
+    /// lapsed. Taken either way it matches: a confirmation runs once.
+    pub fn confirm(&mut self, id: &str, now: u64) -> Option<Confirmed> {
+        match self.current(now) {
+            Some((Pending::Confirm { id: held, .. }, _)) if held == id => {}
+            _ => return None,
+        }
+        match self.held.take()? {
+            (Pending::Confirm { write, .. }, _) => Some(Confirmed(write)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tell() -> Pending {
+        Pending::Confirm {
+            id: "c1".into(),
+            write: Write::Tell {
+                pane: "desk/%1".into(),
+                to: "codex agent".into(),
+                text: "run the tests".into(),
+                relay: false,
+            },
+        }
+    }
+
+    #[test]
+    fn the_grammar_is_closed() {
+        for yes in ["yes", "Yes.", "yes, send it!", "YEP", "do it"] {
+            assert_eq!(reply(yes), Some(Reply::Yes), "{yes}");
+        }
+        for no in [
+            "no",
+            "No!",
+            "cancel",
+            "don't",
+            "Don\u{2019}t send it",
+            "never mind",
+        ] {
+            assert_eq!(reply(no), Some(Reply::No), "{no}");
+        }
+        for other in [
+            "go",
+            "go ahead",
+            "",
+            "  ",
+            "yes and also tell it to stop",
+            "no the other agent",
+            "how's sdf kit going",
+        ] {
+            assert_eq!(reply(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn only_the_matching_unexpired_confirmation_confirms_and_only_once() {
+        let mut slot = Slot::default();
+        slot.hold(tell(), 1_000);
+        assert!(slot.confirm("c2", 10).is_none());
+        let done = slot.confirm("c1", 999).expect("matching and in time");
+        assert_eq!(done.write().body(), "run the tests");
+        assert!(slot.confirm("c1", 999).is_none());
+        assert!(slot.current(0).is_none());
+    }
+
+    #[test]
+    fn a_lapsed_or_cleared_confirmation_confirms_nothing() {
+        let mut slot = Slot::default();
+        slot.hold(tell(), 1_000);
+        assert!(slot.confirm("c1", 1_000).is_none());
+        assert!(slot.current(0).is_none(), "lapsed is dropped");
+
+        slot.hold(tell(), 1_000);
+        assert_eq!(slot.current(5).map(|(_, at)| at), Some(1_000));
+        assert!(slot.current(1_000).is_none());
+
+        slot.hold(tell(), 1_000);
+        assert!(slot.clear());
+        assert!(!slot.clear());
+        assert!(slot.confirm("c1", 5).is_none());
+    }
+
+    #[test]
+    fn the_card_shows_the_recipient_and_the_exact_text() {
+        let write = match tell() {
+            Pending::Confirm { write, .. } => write,
+        };
+        assert_eq!(write.title(), "Send to the codex agent");
+        assert_eq!(write.body(), "run the tests");
+    }
+}

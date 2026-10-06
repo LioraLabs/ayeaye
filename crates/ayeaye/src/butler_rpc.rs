@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ayeaye_core::confirm::{self, Confirmed, Slot, TTL_MS, Write};
 use ayeaye_core::transcript::ASSISTANT_ROLE;
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,7 @@ use tokio::task::JoinHandle;
 
 use crate::agent::Answered;
 use crate::butler::{Launch, ROUTE};
-use crate::verbs::{Answer, Pipeline};
+use crate::verbs::{Answer, App, Pipeline, Trace};
 
 // ponytail: Pi returns all history in one record; oversized sessions fail closed
 // until its protocol offers paginated recovery. The visible snapshot stays much smaller.
@@ -112,6 +113,10 @@ struct State {
     turn_deadline: Option<Instant>,
     /// The prompt waiting for its fresh session: (request id, message).
     held: Option<(String, String)>,
+    /// The single pending slot (route path). Its hold, clear and every
+    /// cancellation work on any `Pending` variant; only `Slot::confirm` is
+    /// specific to `Confirm`.
+    slot: Slot,
 }
 impl State {
     fn id(&mut self) -> String {
@@ -131,6 +136,35 @@ impl State {
             },
         );
         Ok(json!({"id":id,"type":kind}))
+    }
+    /// Open a route-path request: a new submission, running.
+    fn begin(&mut self) -> (String, u64) {
+        let id = self.id();
+        if self.view.submissions.len() == 16 {
+            self.view.submissions.pop_front();
+        }
+        self.view.submissions.push_back(Submission {
+            id: id.clone(),
+            status: "accepted",
+            error: None,
+        });
+        self.view.phase = "running";
+        self.view.error = None;
+        self.view.notice = None;
+        self.view.version += 1;
+        (id, self.view.generation)
+    }
+    /// A route-path exchange that needs no router and no task: the user's
+    /// words (when there were any) and a plain reply.
+    fn answer_aside(&mut self, user: &str, reply: &str) {
+        if !user.is_empty() {
+            self.message(&json!({"role":"user","content":user}));
+        }
+        self.message(&json!({"role":ASSISTANT_ROLE,"content":reply,"stopReason":"stop"}));
+        self.view.phase = "settled";
+        self.view.error = None;
+        self.view.notice = None;
+        self.view.version += 1;
     }
     fn fail(&mut self, error: impl Into<String>) {
         let error = clip(&error.into(), MAX_TEXT).0;
@@ -280,6 +314,7 @@ impl Manager {
                 pending: HashMap::new(),
                 turn_deadline: None,
                 held: None,
+                slot: Slot::default(),
             })),
             launch,
             app: Mutex::new(None),
@@ -297,7 +332,29 @@ impl Manager {
     }
 
     pub fn snapshot(&self) -> Snapshot {
-        self.state.lock().unwrap().view.clone()
+        let mut guard = self.state.lock().unwrap();
+        let s = &mut *guard;
+        let mut view = s.view.clone();
+        if self.route.is_some() {
+            // The route path's confirmations are the slot, so a lapsed one
+            // disappears on read.
+            view.confirmations = s
+                .slot
+                .current(now_ms())
+                .map(
+                    |(confirm::Pending::Confirm { id, write }, expires_at)| Confirmation {
+                        id: id.clone(),
+                        title: write.title(),
+                        message: write.body().into(),
+                        expires_at,
+                        rpc_id: String::new(),
+                        deadline: Instant::now(),
+                    },
+                )
+                .into_iter()
+                .collect();
+        }
+        view
     }
 
     pub async fn shutdown(&self) {
@@ -333,6 +390,7 @@ impl Manager {
                 let mut s = self.state.lock().unwrap();
                 if reset || !s.view.connected {
                     self.abort_task();
+                    s.slot.clear();
                     s.view.generation += 1;
                     s.view.version += 1;
                     s.view.connected = true;
@@ -354,67 +412,75 @@ impl Manager {
                 if request.text.trim().is_empty() || request.text.len() > MAX_TEXT {
                     return Err((400, "Message must contain 1–16384 bytes of text".into()));
                 }
-                let (guard, id, generation, history) = {
-                    let mut s = self.state.lock().unwrap();
-                    if !s.view.connected {
-                        return Err((409, "Open Butler first".into()));
+                let mut s = self.state.lock().unwrap();
+                if !s.view.connected {
+                    return Err((409, "Open Butler first".into()));
+                }
+                if s.view.phase == "running" {
+                    return Err((
+                        409,
+                        "Butler is still processing the previous request".into(),
+                    ));
+                }
+                let now = now_ms();
+                let waiting = s
+                    .slot
+                    .current(now)
+                    .map(|(confirm::Pending::Confirm { id, .. }, _)| id.clone());
+                let said = confirm::reply(&request.text);
+                let mut confirmed = None;
+                match (waiting, said) {
+                    (Some(id), Some(confirm::Reply::Yes)) => confirmed = s.slot.confirm(&id, now),
+                    (Some(_), Some(confirm::Reply::No)) => {
+                        s.slot.clear();
+                        s.answer_aside(&request.text, WONT_SEND);
+                        drop(s);
+                        return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
                     }
-                    if s.view.phase == "running" {
-                        return Err((
-                            409,
-                            "Butler is still processing the previous request".into(),
-                        ));
+                    // A new request cancels what was waiting.
+                    (Some(_), None) => {
+                        s.slot.clear();
                     }
-                    let history: Vec<String> = s
-                        .view
-                        .messages
-                        .iter()
-                        .filter(|m| !m.error && !m.text.trim().is_empty())
-                        .filter_map(|m| {
-                            let who = match m.role.as_str() {
-                                "user" => "user",
-                                ASSISTANT_ROLE => "butler",
-                                _ => return None,
-                            };
-                            Some(format!("{who}: {}", clip(m.text.trim(), SEED_TEXT).0))
-                        })
-                        .collect();
-                    s.message(&json!({"role":"user","content":request.text}));
-                    let id = s.id();
-                    if s.view.submissions.len() == 16 {
-                        s.view.submissions.pop_front();
+                    (None, Some(_)) => {
+                        s.answer_aside(&request.text, NOTHING_WAITING);
+                        drop(s);
+                        return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
                     }
-                    s.view.submissions.push_back(Submission {
-                        id: id.clone(),
-                        status: "accepted",
-                        error: None,
-                    });
-                    s.view.phase = "running";
-                    s.view.error = None;
-                    s.view.notice = None;
-                    s.view.version += 1;
-                    let generation = s.view.generation;
-                    (s, id, generation, history)
-                };
-                let pipeline = Arc::clone(pipeline);
+                    (None, None) => {}
+                }
+                let history: Vec<String> = s
+                    .view
+                    .messages
+                    .iter()
+                    .filter(|m| !m.error && !m.text.trim().is_empty())
+                    .filter_map(|m| {
+                        let who = match m.role.as_str() {
+                            "user" => "user",
+                            ASSISTANT_ROLE => "butler",
+                            _ => return None,
+                        };
+                        Some(format!("{who}: {}", clip(m.text.trim(), SEED_TEXT).0))
+                    })
+                    .collect();
+                s.message(&json!({"role":"user","content":request.text}));
+                let (id, generation) = s.begin();
                 let deadline = Instant::now() + self.limits.route;
                 let text = request.text;
+                if let Some(confirmed) = confirmed {
+                    return Ok(self.launch(s, generation, id, execute(confirmed, pipeline.app())));
+                }
+                let pipeline = Arc::clone(pipeline);
                 let work = async move { pipeline.answer(&text, &history, deadline).await };
-                // Stored before the state lock is let go, so an interrupt can
-                // never find the request running with no task to abort.
-                *self.task.lock().unwrap() = Some(tokio::spawn(settle_route(
-                    Arc::clone(&self.state),
-                    generation,
-                    id.clone(),
-                    self.limits,
-                    work,
-                )));
-                drop(guard);
-                Ok(json!({"request_id":id,"snapshot":self.snapshot()}))
+                Ok(self.launch(s, generation, id, work))
             }
             "interrupt" => {
                 let _: Empty = parse(body)?;
                 let mut s = self.state.lock().unwrap();
+                // Barge-in mid-readback happens while settled, so this is not
+                // tied to a running request.
+                if s.slot.clear() {
+                    s.view.version += 1;
+                }
                 if s.view.phase == "running" {
                     self.abort_task();
                     s.view.phase = "interrupted";
@@ -424,9 +490,62 @@ impl Manager {
                 drop(s);
                 Ok(json!({"request_id":null,"snapshot":self.snapshot()}))
             }
-            "confirm" => Err((409, "Butler has nothing waiting for confirmation".into())),
+            "confirm" => {
+                let request: Confirm = parse(body)?;
+                let mut s = self.state.lock().unwrap();
+                let unknown = || {
+                    (
+                        409,
+                        "Confirmation is unknown, expired, or already answered".to_string(),
+                    )
+                };
+                if s.view.phase == "running" {
+                    return Err((
+                        409,
+                        "Butler is still processing the previous request".into(),
+                    ));
+                }
+                let now = now_ms();
+                if !request.confirmed {
+                    let held = matches!(
+                        s.slot.current(now),
+                        Some((confirm::Pending::Confirm { id, .. }, _)) if *id == request.id
+                    );
+                    if !held {
+                        return Err(unknown());
+                    }
+                    s.slot.clear();
+                    s.answer_aside("", WONT_SEND);
+                    drop(s);
+                    return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
+                }
+                let confirmed = s.slot.confirm(&request.id, now).ok_or_else(unknown)?;
+                let (id, generation) = s.begin();
+                Ok(self.launch(s, generation, id, execute(confirmed, pipeline.app())))
+            }
             _ => Err((404, "Unknown Butler action".into())),
         }
+    }
+
+    /// Start `work` as the route-path request `id`. The task is stored before
+    /// the state lock is let go, so an interrupt can never find the request
+    /// running with no task to abort.
+    fn launch(
+        &self,
+        guard: std::sync::MutexGuard<'_, State>,
+        generation: u64,
+        id: String,
+        work: impl Future<Output = Answer> + std::marker::Send + 'static,
+    ) -> Value {
+        *self.task.lock().unwrap() = Some(tokio::spawn(settle_route(
+            Arc::clone(&self.state),
+            generation,
+            id.clone(),
+            self.limits,
+            work,
+        )));
+        drop(guard);
+        json!({"request_id":id,"snapshot":self.snapshot()})
     }
 
     async fn stop(&self, running: &mut Option<Running>) {
@@ -900,6 +1019,51 @@ async fn read_event(
     }
 }
 
+const WONT_SEND: &str = "Okay, I won't send it.";
+const NOTHING_WAITING: &str = "There's nothing waiting for a yes or no, so I didn't do anything.";
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+/// Perform a confirmed write through this daemon's own `/api/send`, once, and
+/// say only what is known: never "done" past what the app answered.
+async fn execute(confirmed: Confirmed, app: Option<App>) -> Answer {
+    let Write::Tell { pane, to, text, .. } = confirmed.write();
+    let reply = match app {
+        None => "I can't reach the app to send that.".to_string(),
+        Some(app) => {
+            let body = json!({"pane":pane,"text":text,"enter":true,"origin":"voice"});
+            match app.post(ayeaye_core::http::route::SEND, &body).await {
+                Ok((status, said)) => {
+                    if status == 200 && said["ok"] == true {
+                        format!("Sent to the {to}.")
+                    } else if (400..500).contains(&status) {
+                        let why = said["error"].as_str().unwrap_or("the app refused it");
+                        format!("I didn't send it: {}.", why.trim_end_matches('.'))
+                    } else {
+                        unsure(to, &format!("the app answered {status}"))
+                    }
+                }
+                Err(why) => unsure(to, &why),
+            }
+        }
+    };
+    Answer {
+        reply,
+        trace: Trace::default(),
+        proposal: None,
+    }
+}
+fn unsure(to: &str, why: &str) -> String {
+    format!(
+        "I'm not sure that reached the {to}: {why}. I won't retry it; check the pane before sending again."
+    )
+}
+
 /// How long past its deadline a route request may run before it is cut off:
 /// the pipeline keeps its own deadline, so this only catches a hung board read.
 const OVERRUN: Duration = Duration::from_secs(30);
@@ -919,7 +1083,7 @@ async fn settle_route(
     // Polled inside catch_unwind, so a panic is an outcome, not a lost task.
     let caught = std::future::poll_fn(|cx| {
         match std::panic::catch_unwind(AssertUnwindSafe(|| answer.as_mut().poll(cx))) {
-            Ok(Poll::Ready(done)) => Poll::Ready(Ok(done.reply)),
+            Ok(Poll::Ready(done)) => Poll::Ready(Ok(done)),
             Ok(Poll::Pending) => Poll::Pending,
             Err(_) => Poll::Ready(Err(())),
         }
@@ -941,8 +1105,12 @@ async fn settle_route(
             }
         }
     };
+    let mut proposal = None;
     let reply = match tokio::time::timeout(limits.route + OVERRUN, work).await {
-        Ok(Ok(reply)) => json!({"role":ASSISTANT_ROLE,"content":reply,"stopReason":"stop"}),
+        Ok(Ok(done)) => {
+            proposal = done.proposal;
+            json!({"role":ASSISTANT_ROLE,"content":done.reply,"stopReason":"stop"})
+        }
         Ok(Err(())) => json!({
             "role": ASSISTANT_ROLE,
             "content": "Something went wrong while I was answering that.",
@@ -958,6 +1126,12 @@ async fn settle_route(
     let mut s = state.lock().unwrap();
     if current(&s) {
         s.message(&reply);
+        if let Some(write) = proposal {
+            let id = s.id();
+            let wait = (limits.confirmation.as_millis() as u64).min(TTL_MS);
+            s.slot
+                .hold(confirm::Pending::Confirm { id, write }, now_ms() + wait);
+        }
         s.view.phase = "settled";
         s.view.notice = None;
         s.view.version += 1;

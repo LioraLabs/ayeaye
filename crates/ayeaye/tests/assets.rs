@@ -322,6 +322,7 @@ function paneHost(){return "fixture";}
 function renderKeyboard(){}
 function renderRecordingDock(){}
 let speechStops=0;function stopSpeech(){speechStops++;}
+let bargeIns=0;function bargeIn(){bargeIns++;}
 function renderDropsPage(){}
 function msg(){}
 function loadOut(){}
@@ -470,7 +471,7 @@ globalThis.updateFooter=()=>{};
 let permission,requests=0,stopped=0;
 Object.defineProperty(globalThis,'navigator',{value:{mediaDevices:{getUserMedia:()=>{requests++;return new Promise(resolve=>permission=resolve)}}},configurable:true});
 globalThis.MediaRecorder=class{constructor(){throw new Error('unsupported recording')}};
-const first=startRec(); assert.equal(speechStops,1,'microphone invalidates speech before permission'); assert.equal(busy,true,'permission wait reserves the microphone');
+const first=startRec(); assert.equal(speechStops,1,'microphone invalidates speech before permission'); assert.equal(bargeIns,1,'recording interrupts a pending reply once'); assert.equal(busy,true,'permission wait reserves the microphone');
 await startRec(); assert.equal(requests,1,'double tap cannot open a second recorder');
 permission({getTracks:()=>[{stop(){stopped++}}]});await first;
 assert.equal(stopped,1);assert.equal(busy,false);assert.equal(rec,null);
@@ -671,6 +672,39 @@ for(const symbols of [false,true])for(const shift of [false,true]){
 assert.equal(chars.size,95);for(let code=32;code<=126;code++)assert.ok(chars.has(String.fromCharCode(code)));
 keyCtrl=true;renderKeyboard();assert.ok(buttons().every(b=>b.disabled),'Ctrl symbols are explicitly unavailable');
 
+"#,
+    );
+}
+
+#[test]
+fn barge_in_cancels_a_held_readback_only_while_it_is_being_spoken() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    assert!(page.contains("[['Cancel',false],['Confirm',true]]"));
+    let source = page
+        .split_once("// barge-in: cancel a held readback")
+        .unwrap()
+        .1
+        .split_once("\n}\n")
+        .unwrap()
+        .0;
+    run_ui_behavior(
+        &format!("// barge-in{source}\n}}"),
+        r#"
+let posts=[], applied=[];
+globalThis.chatRequest=async(a,b)=>{posts.push(a);return {snapshot:{n:posts.length}};};
+globalThis.applyChat=s=>applied.push(s);
+globalThis.chatSnapshot={confirmations:[{id:'c'}]};
+globalThis.speechPhase='Speaking';
+bargeIn();
+await new Promise(r=>setTimeout(r,0));
+assert.deepEqual(posts,['interrupt']);
+assert.deepEqual(applied,[{n:1}]);
+chatSnapshot={confirmations:[]};
+bargeIn();
+chatSnapshot={confirmations:[{id:'c'}]};
+for(const p of ['Finished','Ready','Stopped']){speechPhase=p;bargeIn();}
+await new Promise(r=>setTimeout(r,0));
+assert.equal(posts.length,1);
 "#,
     );
 }

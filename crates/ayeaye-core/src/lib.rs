@@ -15,6 +15,7 @@ pub mod audio;
 pub mod board;
 pub mod chat;
 pub mod cleanup;
+pub mod confirm;
 pub mod dictation;
 pub mod files;
 pub mod fit;

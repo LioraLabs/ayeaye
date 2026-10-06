@@ -98,7 +98,8 @@ const RESIZE: &str = "/api/resize";
 /// two most worth being able to point at.
 const PROMPT: &str = "/api/prompt";
 const ANSWER: &str = "/api/answer";
-const SEND: &str = "/api/send";
+/// Typing into a pane; also where a confirmed Butler write goes.
+pub const SEND: &str = "/api/send";
 /// Starting an agent. A write, so the gate below refuses it without a token
 /// whatever the route table says.
 const SPAWN: &str = "/api/spawn";

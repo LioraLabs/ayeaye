@@ -1,4 +1,5 @@
-//! Real HTTP/router/process boundary; no live Pi, model, tmux or home files.
+//! Real HTTP/router/process boundary; no live Pi, model or home files. The
+//! route tests that type use a private tmux server.
 mod common;
 use ayeaye::butler::{Launch, Settings as ButlerSettings};
 use ayeaye::butler_rpc::{Limits, Manager};
@@ -125,7 +126,14 @@ impl Fixture {
         Self::serve(root, manager).await
     }
     async fn serve(root: PathBuf, manager: Arc<Manager>) -> Self {
+        Self::serve_with(root, manager, common::nowhere("butler-rpc-nobody")).await
+    }
+    async fn serve_with(root: PathBuf, manager: Arc<Manager>, tmux: ayeaye::tmux::Tmux) -> Self {
         let mut settings = settings();
+        settings.tmux = tmux;
+        Self::serve_settings(root, manager, settings).await
+    }
+    async fn serve_settings(root: PathBuf, manager: Arc<Manager>, mut settings: Settings) -> Self {
         let listener = ayeaye::server::listen(&settings).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         settings.port = port;
@@ -718,7 +726,6 @@ impl Fakes {
         )
         .unwrap()
         .with_checkouts(None)
-        .with_app(None)
     }
     fn kev(&self) -> Vec<Value> {
         std::fs::read_to_string(self.root.join("kev.jsonl"))
@@ -760,7 +767,10 @@ async fn routed_with(router_port: Option<u16>, limits: Limits) -> (Fixture, Fake
     }));
     std::fs::create_dir_all(&root).unwrap();
     let fakes = Fakes::new(&root);
-    let manager = Manager::route(fakes.pipeline(router_port.unwrap_or(fakes.port)), limits);
+    let pipeline = fakes
+        .pipeline(router_port.unwrap_or(fakes.port))
+        .with_app(None);
+    let manager = Manager::route(pipeline, limits);
     (Fixture::serve(root, manager).await, fakes)
 }
 
@@ -1092,4 +1102,404 @@ async fn an_interrupted_request_never_speaks_after_the_next_one() {
     assert_eq!(replies.len(), 1, "{v}");
     assert_eq!(replies[0]["text"], "SDF Kit has 2 issues in progress.");
     f.close().await;
+}
+
+// Telling an agent something, over a private tmux server.
+
+const PROPOSE: &str = "tell the work shell to echo hello-there";
+const NOTHING_WAITING: &str = "There's nothing waiting for a yes or no, so I didn't do anything.";
+
+/// The work pane's router id and label, as Butler derives them from the
+/// daemon's overview: the shell is whatever tmux says is running there.
+fn private_pane(private: &common::Private) -> (String, String) {
+    // Right after the session starts, the reported command is tmux and then a
+    // shell that execs into another; wait until it holds still.
+    let (mut seen, mut same) = (String::new(), 0);
+    for _ in 0..200 {
+        let out = private
+            .output(&[
+                "display-message",
+                "-p",
+                "-t",
+                "work",
+                "#{window_index} #{pane_id} #{pane_current_command}",
+            ])
+            .unwrap();
+        same = if out == seen { same + 1 } else { 0 };
+        seen = out;
+        let mut it = seen.split_whitespace();
+        let (window, pane, cmd) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
+        if cmd != "tmux" && same >= 10 {
+            let id = format!("pane:work:{window}.{}", pane.trim_start_matches('%'));
+            return (id, format!("{cmd} shell in work session, window {window}"));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the work pane never settled on a shell");
+}
+
+fn readback(label: &str) -> String {
+    format!("Send \"echo hello-there\" to the {label}? Say yes to send it, or no to cancel.")
+}
+
+struct Shell {
+    f: Fixture,
+    fakes: Fakes,
+    private: common::Private,
+    /// The router's id for the work pane, and what Butler calls it.
+    id: String,
+    label: String,
+}
+impl Shell {
+    async fn new(confirmation: Duration) -> Option<Shell> {
+        if !common::have_tmux() {
+            return None;
+        }
+        let private = common::Private::named(&format!("butler-tell-{}", {
+            static T: AtomicU64 = AtomicU64::new(0);
+            T.fetch_add(1, Ordering::Relaxed)
+        }))?;
+        let (id, label) = private_pane(&private);
+        let root = std::env::temp_dir().join(format!("ayeaye-tell-{}-{}", std::process::id(), {
+            static N: AtomicU64 = AtomicU64::new(0);
+            N.fetch_add(1, Ordering::Relaxed)
+        }));
+        std::fs::create_dir_all(&root).unwrap();
+        let fakes = Fakes::new(&root);
+        let manager = Manager::route(
+            fakes.pipeline(fakes.port),
+            Limits {
+                reply: Duration::from_secs(2),
+                turn: Duration::from_secs(20),
+                confirmation,
+                route: Duration::from_secs(20),
+                notice: Duration::from_secs(60),
+            },
+        );
+        let f = Fixture::serve_with(root, manager, private.layer()).await;
+        let shell = Shell {
+            f,
+            fakes,
+            private,
+            id,
+            label,
+        };
+        shell.aim("tell_agent");
+        assert_eq!(shell.f.post("start", json!({})).await.0, 202);
+        Some(shell)
+    }
+    fn aim(&self, intent: &str) {
+        let target = if intent == "status" {
+            "project:SDFKIT".to_string()
+        } else {
+            self.id.clone()
+        };
+        self.fakes
+            .script(json!({"intent": {intent: 0.9, "out_of_scope": 0.1}, "target": {target: 0.9}}));
+    }
+    /// Say something and wait for the reply it gets.
+    async fn say(&self, text: &str) -> Value {
+        let before = self.f.get().await["messages"].as_array().unwrap().len();
+        assert_eq!(self.f.post("send", json!({"text": text})).await.0, 202);
+        self.f
+            .wait(|v| v["phase"] == "settled" && v["messages"].as_array().unwrap().len() > before)
+            .await
+    }
+    fn typed(&self) -> bool {
+        self.private.captured("work").contains("hello-there")
+    }
+    async fn typed_soon(&self) -> bool {
+        for _ in 0..100 {
+            if self.typed() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        false
+    }
+    async fn propose(&self) -> Value {
+        let v = self.say(PROPOSE).await;
+        assert_eq!(last(&v)["text"], readback(&self.label), "{v}");
+        v
+    }
+}
+
+#[tokio::test]
+async fn a_proposal_is_read_back_and_typed_only_after_a_yes() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    let v = t.propose().await;
+    let held = v["confirmations"].as_array().unwrap();
+    assert_eq!(held.len(), 1, "{v}");
+    assert_eq!(held[0]["title"], format!("Send to the {}", t.label));
+    assert_eq!(held[0]["message"], "echo hello-there");
+    assert!(held[0]["expires_at"].as_u64().unwrap() > 0);
+    assert_eq!(v["phase"], "settled");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!t.typed(), "typed before the yes");
+    let asked = t.fakes.kev().len();
+
+    let v = t.say("yes").await;
+    assert_eq!(last(&v)["text"], format!("Sent to the {}.", t.label));
+    assert!(v["confirmations"].as_array().unwrap().is_empty());
+    assert!(t.typed_soon().await, "{}", t.private.captured("work"));
+    assert_eq!(t.fakes.kev().len(), asked, "a yes never reaches the router");
+    // The write ran once: another yes has nothing to do.
+    let v = t.say("yes").await;
+    assert_eq!(last(&v)["text"], NOTHING_WAITING);
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn a_no_types_nothing_and_skips_the_router() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    t.propose().await;
+    let asked = t.fakes.kev().len();
+    let v = t.say("no").await;
+    assert_eq!(last(&v)["text"], "Okay, I won't send it.");
+    assert!(v["confirmations"].as_array().unwrap().is_empty());
+    assert_eq!(t.fakes.kev().len(), asked);
+    assert!(!t.typed_soon().await);
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn a_new_request_cancels_the_proposal() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    t.propose().await;
+    t.aim("status");
+    let v = t.say("How's SDF kit going?").await;
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    let v = t.say("yes").await;
+    assert_eq!(last(&v)["text"], NOTHING_WAITING);
+    assert!(!t.typed_soon().await);
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn an_interrupt_cancels_the_proposal_while_settled() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    let v = t.propose().await;
+    assert_eq!(v["phase"], "settled");
+    assert_eq!(t.f.post("interrupt", json!({})).await.0, 202);
+    assert!(
+        t.f.get().await["confirmations"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let v = t.say("yes").await;
+    assert_eq!(last(&v)["text"], NOTHING_WAITING);
+    assert!(!t.typed_soon().await);
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn a_proposal_lapses() {
+    let Some(t) = Shell::new(Duration::from_secs(1)).await else {
+        return;
+    };
+    t.propose().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(
+        t.f.get().await["confirmations"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let v = t.say("yes").await;
+    assert_eq!(last(&v)["text"], NOTHING_WAITING);
+    assert!(!t.typed_soon().await);
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn tapping_confirm_runs_it_once_and_only_for_the_right_id() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    let v = t.propose().await;
+    let id = v["confirmations"][0]["id"].as_str().unwrap().to_string();
+    let wrong =
+        t.f.post("confirm", json!({"id": "nope", "confirmed": true}))
+            .await;
+    assert_eq!(wrong.0, 409);
+    assert!(!t.typed_soon().await);
+    let (status, _) =
+        t.f.post("confirm", json!({"id": id, "confirmed": true}))
+            .await;
+    assert_eq!(status, 200);
+    let v =
+        t.f.wait(|v| {
+            v["phase"] == "settled" && last(v)["text"].as_str().unwrap_or("").starts_with("Sent")
+        })
+        .await;
+    assert_eq!(last(&v)["text"], format!("Sent to the {}.", t.label));
+    assert!(t.typed_soon().await);
+    let again =
+        t.f.post("confirm", json!({"id": id, "confirmed": true}))
+            .await;
+    assert_eq!(again.0, 409);
+    assert_eq!(
+        again.1["error"],
+        "Confirmation is unknown, expired, or already answered"
+    );
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn tapping_decline_clears_it_without_typing() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    let v = t.propose().await;
+    let id = v["confirmations"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        t.f.post("confirm", json!({"id": id, "confirmed": false}))
+            .await
+            .0,
+        200
+    );
+    let v = t.f.get().await;
+    assert_eq!(last(&v)["text"], "Okay, I won't send it.");
+    assert!(v["confirmations"].as_array().unwrap().is_empty());
+    assert!(!t.typed_soon().await);
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn a_helper_is_relayed_to_its_parent_in_the_readback() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    let v = t
+        .say("tell the helpers under the work shell to echo relayed")
+        .await;
+    let said = last(&v)["text"].as_str().unwrap().to_string();
+    assert!(
+        said.starts_with("Its helpers can't take messages directly."),
+        "{said}"
+    );
+    assert!(said.contains(&t.label), "{said}");
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn a_pane_the_daemon_does_not_list_fails_closed() {
+    let Some(t) = Shell::new(Duration::from_secs(30)).await else {
+        return;
+    };
+    t.fakes.script(json!({"intent": {"tell_agent": 0.9, "out_of_scope": 0.1}, "target": {"pane:work:9.999": 0.9}}));
+    let v = t.say(PROPOSE).await;
+    assert!(
+        last(&v)["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("I can't send that:"),
+        "{v}"
+    );
+    assert!(v["confirmations"].as_array().unwrap().is_empty());
+    let v = t.say("yes").await;
+    assert_eq!(last(&v)["text"], NOTHING_WAITING);
+    assert!(!t.typed_soon().await);
+    t.f.close().await;
+}
+
+#[tokio::test]
+async fn a_satellite_pane_is_typed_into_through_the_hub() {
+    use ayeaye_core::peer::{HostName, Peer, Registry, Transport};
+    let Some(private) = common::have_tmux()
+        .then(|| common::Private::named("butler-tell-sat"))
+        .flatten()
+    else {
+        return;
+    };
+    let name = |n: &str| HostName::new(n).unwrap();
+    // The satellite: a plain daemon over the private tmux server.
+    let mut sat = settings();
+    sat.peers = Registry::new(vec![Peer::here(name("sat"))]).unwrap();
+    sat.tmux = private.layer();
+    let listener = ayeaye::server::listen(&sat).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    sat.port = port;
+    sat.allowed_hosts = AllowedHosts::new("127.0.0.1", port, "");
+    let router = ayeaye::server::router(Arc::new(sat));
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    // The hub: sees no tmux of its own, only the satellite.
+    let root = std::env::temp_dir().join(format!("ayeaye-sat-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let fakes = Fakes::new(&root);
+    let manager = Manager::route(
+        fakes.pipeline(fakes.port),
+        Limits {
+            reply: Duration::from_secs(2),
+            turn: Duration::from_secs(20),
+            confirmation: Duration::from_secs(30),
+            route: Duration::from_secs(20),
+            notice: Duration::from_secs(60),
+        },
+    );
+    let mut hub = settings();
+    hub.peers = Registry::new(vec![
+        Peer::here(name("fixture")),
+        Peer::over(
+            name("sat"),
+            Transport::Http(format!("http://127.0.0.1:{port}")),
+        ),
+    ])
+    .unwrap();
+    let f = Fixture::serve_settings(root, manager, hub).await;
+    let (id, label) = private_pane(&private);
+    let (_, number) = id.rsplit_once('.').unwrap();
+    let card = format!("sat/%{number}");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let (_, overview) = f
+                .request("GET", "/api/overview", json!({}), true, None, None)
+                .await;
+            if overview["panes"]
+                .as_array()
+                .is_some_and(|p| p.iter().any(|c| c["id"] == card.as_str()))
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the hub lists the satellite's pane");
+    let label = format!("{label}, on sat");
+    fakes.script(json!({"intent": {"tell_agent": 0.9, "out_of_scope": 0.1}, "target": {format!("{id}@sat"): 0.9}}));
+    assert_eq!(f.post("start", json!({})).await.0, 202);
+    let say = |text: &'static str| {
+        let f = &f;
+        async move {
+            let before = f.get().await["messages"].as_array().unwrap().len();
+            assert_eq!(f.post("send", json!({"text": text})).await.0, 202);
+            f.wait(|v| v["phase"] == "settled" && v["messages"].as_array().unwrap().len() > before)
+                .await
+        }
+    };
+    let v = say(PROPOSE).await;
+    assert_eq!(last(&v)["text"], readback(&label), "{v}");
+    let v = say("yes").await;
+    assert_eq!(last(&v)["text"], format!("Sent to the {label}."));
+    let mut typed = false;
+    for _ in 0..100 {
+        typed = private.captured("work").contains("hello-there");
+        if typed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(typed, "{}", private.captured("work"));
+    f.close().await;
+    server.abort();
 }

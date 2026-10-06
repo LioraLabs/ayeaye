@@ -122,7 +122,7 @@ pub fn asked(name: &str) -> Option<&'static str> {
         NEEDS_ME => "what's waiting on you",
         AGENT_RECAP => "a recap of an agent",
         "crew" => "an agent's helpers",
-        "tell_agent" => "a message to an agent",
+        TELL_AGENT => "a message to an agent",
         WHAT_CHANGED => "what changed lately",
         "move_issue" => "moving a ticket",
         "capture_issue" => "a new ticket",
@@ -161,6 +161,8 @@ pub const WHAT_CHANGED: &str = "what_changed";
 pub const FLEET_HEALTH: &str = "fleet_health";
 /// The intent for what Butler has no verb for.
 pub const OUT_OF_SCOPE: &str = "out_of_scope";
+/// The intent for sending a message to one agent pane.
+pub const TELL_AGENT: &str = "tell_agent";
 
 const STOP: &[&str] = &[
     "a", "an", "and", "the", "of", "to", "in", "on", "at", "for", "is", "it", "its", "my", "me",
@@ -631,7 +633,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["pane"],
     },
     Intent {
-        name: "tell_agent",
+        name: TELL_AGENT,
         description: "send a message to one agent pane",
         examples: &[
             "ping the claude in dev and ask for a summary",

@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
+use ayeaye_core::confirm::Write;
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
     ASK_BELOW, CHECKOUT, HOST, MILESTONE, OUT_OF_SCOPE, PANE, SERVICE, Target, asked, intent,
@@ -35,6 +36,7 @@ pub mod fleet;
 pub mod needs_me;
 pub mod recap;
 pub mod status;
+pub mod tell;
 
 /// This machine's own daemon, read over its HTTP API: it already merges the
 /// satellites' panes and forwards a pane-qualified read to the host that owns
@@ -64,6 +66,20 @@ impl App {
             return Err(format!("ayeaye answered HTTP {}", reply.status));
         }
         serde_json::from_slice(&reply.body).map_err(|_| "ayeaye's answer was not JSON".to_string())
+    }
+
+    /// POST `body` to `path`: the status and the JSON answer (`Null` when it is not JSON).
+    pub async fn post(&self, path: &str, body: &Value) -> Result<(u16, Value), String> {
+        let token = self
+            .token
+            .as_deref()
+            .ok_or("ayeaye has no token to ask itself with")?;
+        let reply =
+            crate::peers::forward(&self.base, token, "POST", path, body.to_string().as_bytes())
+                .await
+                .map_err(|why| why.to_string())?;
+        let said = serde_json::from_slice(&reply.body).unwrap_or(Value::Null);
+        Ok((reply.status, said))
     }
 }
 
@@ -103,11 +119,44 @@ pub const VERBS: &[Verb] = &[
     fleet::VERB,
 ];
 
-/// The kinds of target the registered verbs can use.
+/// A writer's proposal: the write to confirm, or the reason there is none.
+pub type Propose = for<'a> fn(
+    &'a Ctx,
+    Option<&'a Target>,
+) -> Pin<Box<dyn Future<Output = Result<Write, String>> + Send + 'a>>;
+
+/// A writer proposes one write from the transcript and the routed target; it
+/// returns data and never acts.
+pub struct Writer {
+    pub intent: &'static str,
+    pub propose: Propose,
+}
+
+/// Every write the route path can propose. One line per writer; a writer only
+/// proposes, and nothing writes until the user confirms.
+pub const WRITERS: &[Writer] = &[tell::WRITER];
+
+/// What Butler says back before a write, so the user hears exactly what will happen.
+pub fn readback(write: &Write) -> String {
+    match write {
+        Write::Tell {
+            to, text, relay, ..
+        } if *relay => format!(
+            "Its helpers can't take messages directly. Send \"{text}\" to their parent, the {to}, instead? Say yes to send it, or no to cancel."
+        ),
+        Write::Tell { to, text, .. } => {
+            format!("Send \"{text}\" to the {to}? Say yes to send it, or no to cancel.")
+        }
+    }
+}
+
+/// The kinds of target the registered verbs and writers can use.
 pub fn kinds() -> Vec<&'static str> {
     let mut kinds: Vec<&'static str> = VERBS
         .iter()
-        .filter_map(|v| ayeaye_core::route::intent(v.intent))
+        .map(|v| v.intent)
+        .chain(WRITERS.iter().map(|w| w.intent))
+        .filter_map(ayeaye_core::route::intent)
         .flat_map(|i| i.target_kinds.iter().copied())
         .filter(|k| *k != "none")
         .collect();
@@ -403,6 +452,8 @@ pub struct Trace {
 pub struct Answer {
     pub reply: String,
     pub trace: Trace,
+    /// The write awaiting the user's yes, if this reply asks for one.
+    pub proposal: Option<Write>,
 }
 
 /// Route, act, phrase: one request, no agent loop.
@@ -455,7 +506,6 @@ impl Pipeline {
         let _ = self.app.set(Some(App::new(base, Some(token))));
     }
 
-    #[cfg(test)]
     pub(crate) fn app(&self) -> Option<App> {
         self.app.get().cloned().flatten()
     }
@@ -482,9 +532,16 @@ impl Pipeline {
         let begun = Instant::now();
         let mut trace = Trace::default();
         let turns = &history[history.len().saturating_sub(TURN_LINES)..];
-        let reply = self.run(text, turns, deadline, &mut trace).await;
+        let mut proposal = None;
+        let reply = self
+            .run(text, turns, deadline, &mut trace, &mut proposal)
+            .await;
         trace.total_ms = ms(begun);
-        Answer { reply, trace }
+        Answer {
+            reply,
+            trace,
+            proposal,
+        }
     }
 
     async fn run(
@@ -493,6 +550,7 @@ impl Pipeline {
         turns: &[String],
         deadline: Instant,
         trace: &mut Trace,
+        proposal: &mut Option<Write>,
     ) -> String {
         let begun = Instant::now();
         let (targets, failed) = candidates(
@@ -516,9 +574,11 @@ impl Pipeline {
         trace.intent_p = Some(routed.intent_p);
         trace.target_p = Some(routed.target_p);
 
+        let writer = WRITERS.iter().find(|w| w.intent == routed.intent);
         let verb = VERBS.iter().find(|v| v.intent == routed.intent);
         let kinds = intent(&routed.intent).map_or(&[][..], |i| i.target_kinds);
-        let targetless = kinds.is_empty() || kinds.contains(&"none") || verb.is_none();
+        let targetless =
+            kinds.is_empty() || kinds.contains(&"none") || (verb.is_none() && writer.is_none());
         if should_ask(routed.intent_p, routed.target_p, targetless) {
             return ask(&routed, &targets, targetless).unwrap_or_else(|| {
                 if failed.is_empty() {
@@ -534,11 +594,6 @@ impl Pipeline {
         if routed.intent == OUT_OF_SCOPE {
             return "That's not something I can do directly.".into();
         }
-        let Some(verb) = verb else {
-            return "I can't do that from here yet.".into();
-        };
-
-        let begun = Instant::now();
         let ctx = Ctx {
             cliban: self.cliban.clone(),
             app: self.app.get().cloned().flatten(),
@@ -551,6 +606,25 @@ impl Pipeline {
             .target
             .as_ref()
             .and_then(|id| ctx.targets.iter().find(|t| &t.id == id));
+        let begun = Instant::now();
+        if let Some(writer) = writer {
+            let proposed = (writer.propose)(&ctx, target).await;
+            trace.act_ms = ms(begun);
+            let mut said = match proposed {
+                Ok(write) => {
+                    let said = readback(&write);
+                    *proposal = Some(write);
+                    said
+                }
+                Err(why) => format!("I can't send that: {}.", why.trim_end_matches('.')),
+            };
+            said.push_str(&incomplete(&failed));
+            return said;
+        }
+        let Some(verb) = verb else {
+            return "I can't do that from here yet.".into();
+        };
+
         let brief = (verb.run)(&ctx, target).await;
         trace.act_ms = ms(begun);
         let brief = match brief {
@@ -594,13 +668,20 @@ impl Pipeline {
             }
         };
         let mut said = finish(&brief, drafted);
-        if !failed.is_empty() {
-            said.push_str(&format!(
-                " I couldn't list the {}, so this may be incomplete.",
-                failed.join(" or the ")
-            ));
-        }
+        said.push_str(&incomplete(&failed));
         said
+    }
+}
+
+/// What to add to a reply when some sources could not be listed.
+fn incomplete(failed: &[String]) -> String {
+    if failed.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " I couldn't list the {}, so this may be incomplete.",
+            failed.join(" or the ")
+        )
     }
 }
 

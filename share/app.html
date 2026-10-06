@@ -1095,7 +1095,7 @@ function observeSpeech(snapshot, previous){
 }
 $('#voiceStart').onclick=()=>{voiceActive=true;speechSeen=speechKey(chatSnapshot);speechLast=speechReply(chatSnapshot);speechPhase='Ready';$('#speechError').hidden=true;renderSpeech();};
 $('#voiceEnd').onclick=endVoice;
-$('#speechStop').onclick=()=>stopSpeech();
+$('#speechStop').onclick=()=>{bargeIn();stopSpeech();};
 $('#speechReplay').onclick=()=>{if(speechLast)speakReply(speechLast);};
 $('#speechPause').onclick=()=>{if(!speechAudio)return;if(speechAudio.paused)playSpeech(speechAudio,speechEpoch);else{speechAudio.pause();speechPhase='Paused';renderSpeech();}};
 $('#speechPace').onchange=()=>stopSpeech('Pace changed · Replay');
@@ -1216,7 +1216,7 @@ function applyChat(snapshot){
     for(const confirmation of snapshot.confirmations){
       const article=document.createElement('article'), title=document.createElement('h3'), message=document.createElement('pre'), actions=document.createElement('div');actions.className='chat-controls';
       title.textContent=confirmation.title;message.textContent=confirmation.message;article.append(title,message,actions);
-      for(const [label,confirmed] of [['Decline',false],['Confirm',true]]){
+      for(const [label,confirmed] of [['Cancel',false],['Confirm',true]]){
         const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.expires=confirmation.expires_at;
         button.onclick=async()=>{
           if(chatWriting) return;
@@ -1257,6 +1257,11 @@ async function chatAction(action,body={}){
   try{const result=await chatRequest(action,body);if(action==='reset') chatPending=null;applyChat(result.snapshot);}
   catch(error){chatError=error.message;}
   finally{chatWriting=false;renderChatControls();}
+}
+// barge-in: cancel a held readback only while it is still being spoken
+function bargeIn(){
+  if(!chatSnapshot?.confirmations?.length||!['Generating…','Speaking','Paused','Tap Play'].includes(speechPhase))return;
+  chatRequest('interrupt',{}).then(r=>applyChat(r.snapshot)).catch(()=>{});
 }
 async function sendChat(){
   const text=$('#chatDraft').value, revision=chatRevision;
@@ -3550,7 +3555,7 @@ async function carDictated(text){
 
 // ---- recording ------------------------------------------------------------
 async function startRec(destination=sel){
-  stopSpeech();
+  bargeIn();stopSpeech();
   if(busy || rec) return;
   if(rambling || rambleOpening) return msg('Finish the ramble before dictating.', true);
   const pane = destination;
