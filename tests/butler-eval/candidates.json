@@ -1,0 +1,1148 @@
+{
+ "snapshot": "2026-10-05",
+ "intents": {
+  "status": {
+   "description": "status of a project, milestone, issue or checkout",
+   "uc": [
+    "UC1"
+   ],
+   "target_kinds": [
+    "project",
+    "milestone",
+    "issue",
+    "checkout"
+   ],
+   "examples": [
+    "how's the loom project coming along",
+    "where does AYEAYE-120 stand",
+    "give me a quick rundown of the cook project"
+   ]
+  },
+  "needs_me": {
+   "description": "what is waiting on the user: in-review issues and agents waiting for input",
+   "uc": [
+    "UC2"
+   ],
+   "target_kinds": [],
+   "examples": [
+    "what do I need to look at today",
+    "any agents stuck waiting for me",
+    "what's in review that I should approve"
+   ]
+  },
+  "agent_recap": {
+   "description": "summarise what a specific agent pane is doing or finished",
+   "uc": [
+    "UC3"
+   ],
+   "target_kinds": [
+    "pane"
+   ],
+   "examples": [
+    "fill me in on the codex pane in the loom session",
+    "did the codex agent finish",
+    "catch me up on the agent working in ppu toys"
+   ]
+  },
+  "crew": {
+   "description": "what the subagents under an agent pane are doing",
+   "uc": [
+    "UC4"
+   ],
+   "target_kinds": [
+    "pane"
+   ],
+   "examples": [
+    "how many helpers does that agent have running",
+    "what are the child agents up to",
+    "list the subagents on that pane"
+   ]
+  },
+  "tell_agent": {
+   "description": "send a message to one agent pane",
+   "uc": [
+    "UC5"
+   ],
+   "target_kinds": [
+    "pane"
+   ],
+   "examples": [
+    "ping the claude in dev and ask for a summary",
+    "tell that agent to commit what it has",
+    "type continue into the sdfkit pane"
+   ]
+  },
+  "what_changed": {
+   "description": "digest of board activity since some time",
+   "uc": [
+    "UC6"
+   ],
+   "target_kinds": [
+    "project",
+    "milestone",
+    "issue",
+    "none"
+   ],
+   "examples": [
+    "what's been happening around here",
+    "give me the changelog for today",
+    "anything new in the last few hours"
+   ]
+  },
+  "move_issue": {
+   "description": "move or approve an issue to a new status",
+   "uc": [
+    "UC7"
+   ],
+   "target_kinds": [
+    "issue"
+   ],
+   "examples": [
+    "close out issue 119",
+    "put 80 back in progress",
+    "okay the draft launch post"
+   ]
+  },
+  "capture_issue": {
+   "description": "create a backlog ticket from what was said",
+   "uc": [
+    "UC8"
+   ],
+   "target_kinds": [
+    "project"
+   ],
+   "examples": [
+    "file a bug for the sync button not responding",
+    "add an item to the backlog about dark mode",
+    "new ticket please, rename the settings page"
+   ]
+  },
+  "spawn_agent": {
+   "description": "start a new codex, claude or pi agent in a project with a task",
+   "uc": [
+    "UC9"
+   ],
+   "target_kinds": [
+    "checkout",
+    "project",
+    "issue",
+    "service"
+   ],
+   "examples": [
+    "fire up claude on cook and have it fix the flaky test",
+    "launch a pi agent in the loom checkout",
+    "get a codex going on git canvas to profile the pan code"
+   ]
+  },
+  "blog_idea": {
+   "description": "save a blog idea or spoken ramble verbatim",
+   "uc": [
+    "UC10"
+   ],
+   "target_kinds": [],
+   "examples": [
+    "idea for a post, why I stopped using agents loops",
+    "jot down a blog thought about local models being enough",
+    "here's a ramble for the blog about kanban for agents"
+   ]
+  },
+  "drop": {
+   "description": "read the clipboard or a paste drop, or turn a phone photo into a note",
+   "uc": [
+    "UC11"
+   ],
+   "target_kinds": [],
+   "examples": [
+    "peek at whatever I copied last",
+    "look at the thing I just pasted",
+    "open the drop link and tell me what it is"
+   ]
+  },
+  "push_phone": {
+   "description": "send text or a file to the user's phone, or notify",
+   "uc": [
+    "UC12"
+   ],
+   "target_kinds": [],
+   "examples": [
+    "buzz my phone with this",
+    "send that over to my phone",
+    "notify me when the build finishes"
+   ]
+  },
+  "schedule": {
+   "description": "add, list or cancel reminders and scheduled jobs",
+   "uc": [
+    "UC13"
+   ],
+   "target_kinds": [
+    "project",
+    "milestone",
+    "issue",
+    "service",
+    "host",
+    "none"
+   ],
+   "examples": [
+    "remind me to stretch in an hour",
+    "show me everything I've set up for later",
+    "delete the recurring weekly job"
+   ]
+  },
+  "fleet_health": {
+   "description": "is a service or host up, or how the homelab is doing; also something-is-down questions",
+   "uc": [
+    "UC14"
+   ],
+   "target_kinds": [
+    "service",
+    "host",
+    "project",
+    "none"
+   ],
+   "examples": [
+    "is the nas alive",
+    "is everything green",
+    "check on the servers"
+   ]
+  },
+  "homelab_action": {
+   "description": "logs, restart, cook action or runbook on a homelab service",
+   "uc": [
+    "UC15"
+   ],
+   "target_kinds": [
+    "service",
+    "host"
+   ],
+   "examples": [
+    "show me the caddy logs",
+    "bounce the dns container",
+    "run the backup runbook"
+   ]
+  },
+  "heartbeat": {
+   "description": "the scheduled proactive check-in prompt; only speak if something needs attention",
+   "uc": [
+    "UC22"
+   ],
+   "target_kinds": [],
+   "examples": [
+    "automated tick: examine blocked work and waiting agents, send a push only if something is wrong",
+    "periodic check, anything urgent? stay quiet otherwise",
+    "heartbeat tick: scan for blocked work and reply nothing if all clear"
+   ]
+  },
+  "cancel": {
+   "description": "stop speaking or drop a pending confirmation",
+   "uc": [
+    "UC20"
+   ],
+   "target_kinds": [],
+   "examples": [
+    "abort",
+    "forget it",
+    "hold on, don't do that"
+   ]
+  },
+  "out_of_scope": {
+   "description": "anything Butler has no verb for: arbitrary shell, coding, package management, general chat",
+   "uc": [
+    "UC19"
+   ],
+   "target_kinds": [],
+   "examples": [
+    "write me a python script to rename files",
+    "run ls in my home directory",
+    "what's the capital of France"
+   ]
+  },
+  "choose": {
+   "description": "answering Butler's either-or question by picking one of the options it offered",
+   "uc": [
+    "UC17"
+   ],
+   "target_kinds": [
+    "project",
+    "milestone",
+    "issue",
+    "pane",
+    "checkout",
+    "service",
+    "host"
+   ],
+   "examples": [
+    "number two",
+    "the latter",
+    "that one"
+   ]
+  }
+ },
+ "targets": {
+  "none": {
+   "kind": "none",
+   "label": "no specific target named"
+  },
+  "project:AYEAYE": {
+   "kind": "project",
+   "label": "AyeAye (project AYEAYE)"
+  },
+  "project:CLI": {
+   "kind": "project",
+   "label": "Cliban (project CLI)"
+  },
+  "project:COOK": {
+   "kind": "project",
+   "label": "Cook (project COOK)"
+  },
+  "project:DEAD": {
+   "kind": "project",
+   "label": "Deadwood (project DEAD)"
+  },
+  "project:GENCON": {
+   "kind": "project",
+   "label": "Gen Con 2026 map (project GENCON)"
+  },
+  "project:GITCAN": {
+   "kind": "project",
+   "label": "Git Canvas (project GITCAN)"
+  },
+  "project:HOME": {
+   "kind": "project",
+   "label": "Homelab (project HOME)"
+  },
+  "project:LAUNCH": {
+   "kind": "project",
+   "label": "Cliban Ecosystem Launch (project LAUNCH)"
+  },
+  "project:LOOM": {
+   "kind": "project",
+   "label": "Loom (project LOOM)"
+  },
+  "project:PPU": {
+   "kind": "project",
+   "label": "ppu.toys (project PPU)"
+  },
+  "project:READ": {
+   "kind": "project",
+   "label": "Architecture reading (project READ)"
+  },
+  "project:SDFKIT": {
+   "kind": "project",
+   "label": "sdfkit (project SDFKIT)"
+  },
+  "project:WAYTCHME": {
+   "kind": "project",
+   "label": "WaytchMe (project WAYTCHME)"
+  },
+  "project:YAZIDE": {
+   "kind": "project",
+   "label": "yazide (project YAZIDE)"
+  },
+  "milestone:AYEAYE/Butler: route, act, phrase": {
+   "kind": "milestone",
+   "label": "Butler: route, act, phrase milestone of AyeAye"
+  },
+  "milestone:AYEAYE/Car mode": {
+   "kind": "milestone",
+   "label": "Car mode milestone of AyeAye"
+  },
+  "milestone:AYEAYE/Hub and spoke": {
+   "kind": "milestone",
+   "label": "Hub and spoke milestone of AyeAye"
+  },
+  "milestone:AYEAYE/Native Web Push": {
+   "kind": "milestone",
+   "label": "Native Web Push milestone of AyeAye"
+  },
+  "milestone:AYEAYE/One binary": {
+   "kind": "milestone",
+   "label": "One binary milestone of AyeAye"
+  },
+  "milestone:CLI/Deterministic integration": {
+   "kind": "milestone",
+   "label": "Deterministic integration milestone of Cliban"
+  },
+  "milestone:CLI/Lean execution": {
+   "kind": "milestone",
+   "label": "Lean execution milestone of Cliban"
+  },
+  "milestone:CLI/Skill hardening": {
+   "kind": "milestone",
+   "label": "Skill hardening milestone of Cliban"
+  },
+  "milestone:CLI/ssh-hosted shared boards": {
+   "kind": "milestone",
+   "label": "ssh-hosted shared boards milestone of Cliban"
+  },
+  "milestone:COOK/Make daily Cook boring": {
+   "kind": "milestone",
+   "label": "Make daily Cook boring milestone of Cook"
+  },
+  "milestone:COOK/Make dotnet fucking awesome": {
+   "kind": "milestone",
+   "label": "Make dotnet fucking awesome milestone of Cook"
+  },
+  "milestone:DEAD/M4 Combat core": {
+   "kind": "milestone",
+   "label": "M4 Combat core milestone of Deadwood"
+  },
+  "milestone:DEAD/M5 Strike at end of turn": {
+   "kind": "milestone",
+   "label": "M5 Strike at end of turn milestone of Deadwood"
+  },
+  "milestone:GITCAN/Every interaction": {
+   "kind": "milestone",
+   "label": "Every interaction milestone of Git Canvas"
+  },
+  "milestone:GITCAN/Infinite canvas engine": {
+   "kind": "milestone",
+   "label": "Infinite canvas engine milestone of Git Canvas"
+  },
+  "milestone:GITCAN/Ship demo": {
+   "kind": "milestone",
+   "label": "Ship demo milestone of Git Canvas"
+  },
+  "milestone:GITCAN/Spatial Git Canvas": {
+   "kind": "milestone",
+   "label": "Spatial Git Canvas milestone of Git Canvas"
+  },
+  "milestone:GITCAN/The canvas takes direction": {
+   "kind": "milestone",
+   "label": "The canvas takes direction milestone of Git Canvas"
+  },
+  "milestone:HOME/Phase 0 — Foundation": {
+   "kind": "milestone",
+   "label": "Phase 0 — Foundation milestone of Homelab"
+  },
+  "milestone:HOME/Phase 1 — Paperless-ngx": {
+   "kind": "milestone",
+   "label": "Phase 1 — Paperless-ngx milestone of Homelab"
+  },
+  "milestone:HOME/Phase 2 — Immich": {
+   "kind": "milestone",
+   "label": "Phase 2 — Immich milestone of Homelab"
+  },
+  "milestone:HOME/Phase 3 — Media (Jellyfin + *arr)": {
+   "kind": "milestone",
+   "label": "Phase 3 — Media (Jellyfin + *arr) milestone of Homelab"
+  },
+  "milestone:HOME/Phase 4 — AI image stack": {
+   "kind": "milestone",
+   "label": "Phase 4 — AI image stack milestone of Homelab"
+  },
+  "milestone:HOME/Phase 4 — AI stack": {
+   "kind": "milestone",
+   "label": "Phase 4 — AI stack milestone of Homelab"
+  },
+  "milestone:HOME/Phase 5 — Hardening": {
+   "kind": "milestone",
+   "label": "Phase 5 — Hardening milestone of Homelab"
+  },
+  "milestone:HOME/Phase 6 — Long tail": {
+   "kind": "milestone",
+   "label": "Phase 6 — Long tail milestone of Homelab"
+  },
+  "milestone:HOME/SSO & Public Access (Authentik)": {
+   "kind": "milestone",
+   "label": "SSO & Public Access (Authentik) milestone of Homelab"
+  },
+  "milestone:LAUNCH/ayeaye-public": {
+   "kind": "milestone",
+   "label": "ayeaye-public milestone of Cliban Ecosystem Launch"
+  },
+  "milestone:LAUNCH/cliban-public": {
+   "kind": "milestone",
+   "label": "cliban-public milestone of Cliban Ecosystem Launch"
+  },
+  "milestone:LAUNCH/loom-tease": {
+   "kind": "milestone",
+   "label": "loom-tease milestone of Cliban Ecosystem Launch"
+  },
+  "milestone:LOOM/R4 — TUI command center and DAG cockpit": {
+   "kind": "milestone",
+   "label": "R4 — TUI command center and DAG cockpit milestone of Loom"
+  },
+  "milestone:PPU/CYGNUS X-1 · Rocinante’s Last Transmission": {
+   "kind": "milestone",
+   "label": "CYGNUS X-1 · Rocinante’s Last Transmission milestone of ppu.toys"
+  },
+  "milestone:PPU/Component-driven UI workflow": {
+   "kind": "milestone",
+   "label": "Component-driven UI workflow milestone of ppu.toys"
+  },
+  "milestone:PPU/Human Authored Demos": {
+   "kind": "milestone",
+   "label": "Human Authored Demos milestone of ppu.toys"
+  },
+  "milestone:PPU/L1 · Public launch — demos + announcement": {
+   "kind": "milestone",
+   "label": "L1 · Public launch — demos + announcement milestone of ppu.toys"
+  },
+  "milestone:PPU/M11 · DMA setup stage (VRAM truth, source sugar deleted)": {
+   "kind": "milestone",
+   "label": "M11 · DMA setup stage (VRAM truth, source sugar deleted) milestone of ppu.toys"
+  },
+  "milestone:PPU/M12 · S-DSP audio (voices, BRR samples, echo)": {
+   "kind": "milestone",
+   "label": "M12 · S-DSP audio (voices, BRR samples, echo) milestone of ppu.toys"
+  },
+  "milestone:PPU/Notation": {
+   "kind": "milestone",
+   "label": "Notation milestone of ppu.toys"
+  },
+  "milestone:PPU/Pokes and controls refactor": {
+   "kind": "milestone",
+   "label": "Pokes and controls refactor milestone of ppu.toys"
+  },
+  "milestone:PPU/S2 · Interactivity engine (playable toys)": {
+   "kind": "milestone",
+   "label": "S2 · Interactivity engine (playable toys) milestone of ppu.toys"
+  },
+  "milestone:PPU/S3 · Comments + moderation": {
+   "kind": "milestone",
+   "label": "S3 · Comments + moderation milestone of ppu.toys"
+  },
+  "milestone:PPU/S4 · Lifetime Pass (self-sustaining)": {
+   "kind": "milestone",
+   "label": "S4 · Lifetime Pass (self-sustaining) milestone of ppu.toys"
+  },
+  "milestone:PPU/S5 · ROM / real-hardware export (Pass flagship)": {
+   "kind": "milestone",
+   "label": "S5 · ROM / real-hardware export (Pass flagship) milestone of ppu.toys"
+  },
+  "milestone:PPU/Studio component breakout": {
+   "kind": "milestone",
+   "label": "Studio component breakout milestone of ppu.toys"
+  },
+  "milestone:PPU/Unified friendly DSL: compositing namespaces + poke dialect toggle": {
+   "kind": "milestone",
+   "label": "Unified friendly DSL: compositing namespaces + poke dialect toggle milestone of ppu.toys"
+  },
+  "milestone:SDFKIT/v0.2 fractals": {
+   "kind": "milestone",
+   "label": "v0.2 fractals milestone of sdfkit"
+  },
+  "milestone:SDFKIT/v0.2 rigs and animation": {
+   "kind": "milestone",
+   "label": "v0.2 rigs and animation milestone of sdfkit"
+  },
+  "milestone:SDFKIT/v0.3 textures": {
+   "kind": "milestone",
+   "label": "v0.3 textures milestone of sdfkit"
+  },
+  "milestone:WAYTCHME/Narrated takes: voice, webcam and an LLM editor": {
+   "kind": "milestone",
+   "label": "Narrated takes: voice, webcam and an LLM editor milestone of WaytchMe"
+  },
+  "issue:AYEAYE-115": {
+   "kind": "issue",
+   "label": "AYEAYE-115 (in-progress): Release current features and connect workmac satellite"
+  },
+  "issue:AYEAYE-128": {
+   "kind": "issue",
+   "label": "AYEAYE-128 (in-progress): Stop Butler's tool storms before the redesign lands"
+  },
+  "issue:AYEAYE-129": {
+   "kind": "issue",
+   "label": "AYEAYE-129 (in-progress): Speakable --brief output for cliban reads"
+  },
+  "issue:AYEAYE-130": {
+   "kind": "issue",
+   "label": "AYEAYE-130 (in-progress): Transcribe on the CPU with Parakeet and free Whisper's VRAM"
+  },
+  "issue:AYEAYE-80": {
+   "kind": "issue",
+   "label": "AYEAYE-80 (in-review): Rust overview reports live Codex panes as shells"
+  },
+  "issue:AYEAYE-118": {
+   "kind": "issue",
+   "label": "AYEAYE-118 (in-review): Butler cannot turn phone photo drops into Obsidian notes"
+  },
+  "issue:AYEAYE-119": {
+   "kind": "issue",
+   "label": "AYEAYE-119 (in-review): Open the relevant conversation when tapping a remote notification"
+  },
+  "issue:AYEAYE-120": {
+   "kind": "issue",
+   "label": "AYEAYE-120 (in-review): Send a bearer key to a llama-swap that asks for one"
+  },
+  "issue:AYEAYE-121": {
+   "kind": "issue",
+   "label": "AYEAYE-121 (in-review): Capture blog ideas and spoken rambles from the phone"
+  },
+  "issue:AYEAYE-122": {
+   "kind": "issue",
+   "label": "AYEAYE-122 (in-review): Make phone composing reliable and bring drops into the conversation"
+  },
+  "issue:AYEAYE-123": {
+   "kind": "issue",
+   "label": "AYEAYE-123 (in-review): Add a full direct-to-pane on-screen keyboard"
+  },
+  "issue:COOK-134": {
+   "kind": "issue",
+   "label": "COOK-134 (in-progress): Define & brainstorm what 'cache-trust' actually means for Cook (before any re-implementation)"
+  },
+  "issue:COOK-365": {
+   "kind": "issue",
+   "label": "COOK-365 (in-progress): Codegen: one emitter over a possibly-empty output list"
+  },
+  "issue:COOK-568": {
+   "kind": "issue",
+   "label": "COOK-568 (in-progress): dotnet: prove and ship the no-clean daily workflow"
+  },
+  "issue:GENCON-1": {
+   "kind": "issue",
+   "label": "GENCON-1 (in-progress): Attach camera photos to booths"
+  },
+  "issue:GITCAN-86": {
+   "kind": "issue",
+   "label": "GITCAN-86 (blocked): Pan the canvas"
+  },
+  "issue:GITCAN-82": {
+   "kind": "issue",
+   "label": "GITCAN-82 (in-progress): Publish the Git Mosaic founder landing page"
+  },
+  "issue:GITCAN-137": {
+   "kind": "issue",
+   "label": "GITCAN-137 (in-progress): Organize Cosmos fixtures by review purpose"
+  },
+  "issue:HOME-12": {
+   "kind": "issue",
+   "label": "HOME-12 (in-progress): Stand up ComfyUI image engine on cachy (GPU)"
+  },
+  "issue:HOME-13": {
+   "kind": "issue",
+   "label": "HOME-13 (in-progress): Open WebUI + Ollama chat door, wired to ComfyUI"
+  },
+  "issue:LAUNCH-8": {
+   "kind": "issue",
+   "label": "LAUNCH-8 (in-review): Draft cliban launch post"
+  },
+  "issue:PPU-205": {
+   "kind": "issue",
+   "label": "PPU-205 (blocked): Studio frame drops to ~20 fps; worse with larger panels"
+  },
+  "issue:PPU-113": {
+   "kind": "issue",
+   "label": "PPU-113 (in-progress): Demo 2: Cavern Camera — tilesheets, tilemaps, and a scrolling camera"
+  },
+  "issue:PPU-115": {
+   "kind": "issue",
+   "label": "PPU-115 (in-progress): Demo 4: Sprite Parade — OAM, animation, and the real per-line limits"
+  },
+  "issue:PPU-158": {
+   "kind": "issue",
+   "label": "PPU-158 (in-review): Animate First Contact with the Void"
+  },
+  "issue:SDFKIT-44": {
+   "kind": "issue",
+   "label": "SDFKIT-44 (in-progress): Retarget clips onto any modelled pose (rest alignment, translation, hip scale)"
+  },
+  "issue:AYEAYE-127": {
+   "kind": "issue",
+   "label": "AYEAYE-127 (done): Speak Butler replies with improved local audio and reliable interruption"
+  },
+  "issue:AYEAYE-67": {
+   "kind": "issue",
+   "label": "AYEAYE-67 (backlog): Escape hatch: external transcription runtime for AMD machines"
+  },
+  "issue:DEAD-3": {
+   "kind": "issue",
+   "label": "DEAD-3 (done): Game state + turn transitions incl. buried discard pickup"
+  },
+  "pane:_float_cook:1.1": {
+   "kind": "pane",
+   "label": "fish shell in the cook floating session, ~/dev/cook"
+  },
+  "pane:_float_git-canvas:1.1": {
+   "kind": "pane",
+   "label": "fish shell in the git-canvas floating session, ~/dev/git-canvas"
+  },
+  "pane:_float_ppu-toys:1.1": {
+   "kind": "pane",
+   "label": "fish shell in the ppu-toys floating session, ~/dev/ppu-toys"
+  },
+  "pane:ayeaye:1.1": {
+   "kind": "pane",
+   "label": "codex agent in ayeaye session, window 1, ~/dev/ayeaye"
+  },
+  "pane:ayeaye:2.1": {
+   "kind": "pane",
+   "label": "claude agent in ayeaye session, window 2, ~/dev/ayeaye"
+  },
+  "pane:ayeaye-butler:1.1": {
+   "kind": "pane",
+   "label": "ayeaye butler session pane, home directory"
+  },
+  "pane:deadwood:1.1": {
+   "kind": "pane",
+   "label": "claude agent in deadwood session window 1, ~/dev/deadwood"
+  },
+  "pane:deadwood:2.1": {
+   "kind": "pane",
+   "label": "claude agent in deadwood session window 2, ~/dev/deadwood"
+  },
+  "pane:deadwood:3.1": {
+   "kind": "pane",
+   "label": "claude agent in deadwood session window 3, ~/dev/deadwood"
+  },
+  "pane:deadwood:4.1": {
+   "kind": "pane",
+   "label": "codex agent in deadwood session window 4, ~/dev/deadwood"
+  },
+  "pane:deadwood:5.1": {
+   "kind": "pane",
+   "label": "claude agent in deadwood session window 5, ~/dev/deadwood"
+  },
+  "pane:deadwood:6.1": {
+   "kind": "pane",
+   "label": "claude agent in deadwood session window 6, ~/dev/deadwood"
+  },
+  "pane:deadwood:7.1": {
+   "kind": "pane",
+   "label": "claude agent in deadwood session window 7, ~/dev/deadwood"
+  },
+  "pane:deadwood:7.2": {
+   "kind": "pane",
+   "label": "fish shell in deadwood session window 7 second pane, ~/dev/deadwood"
+  },
+  "pane:dev:1.1": {
+   "kind": "pane",
+   "label": "claude agent in dev session, ~/dev"
+  },
+  "pane:sdfkit:1.1": {
+   "kind": "pane",
+   "label": "claude agent in sdfkit session window 1, ~/dev/sdfkit"
+  },
+  "pane:sdfkit:2.1": {
+   "kind": "pane",
+   "label": "claude agent in sdfkit session window 2, ~/dev/sdfkit"
+  },
+  "checkout:_attic": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/_attic"
+  },
+  "checkout:alex-memory": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/alex-memory"
+  },
+  "checkout:archive": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/archive"
+  },
+  "checkout:atlas": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/atlas"
+  },
+  "checkout:ayeaye": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ayeaye"
+  },
+  "checkout:ayeaye-butler-first-ayeaye": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ayeaye-butler-first-ayeaye"
+  },
+  "checkout:ayeaye-butler-route-act-phrase": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ayeaye-butler-route-act-phrase"
+  },
+  "checkout:ayeaye-car-mode": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ayeaye-car-mode"
+  },
+  "checkout:ayeaye-hub-and-spoke": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ayeaye-hub-and-spoke"
+  },
+  "checkout:ayeaye-logo": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ayeaye-logo"
+  },
+  "checkout:ayeaye-model-discovery-and-selection": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ayeaye-model-discovery-and-selection"
+  },
+  "checkout:ayeaye-native-web-push": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ayeaye-native-web-push"
+  },
+  "checkout:cap-cook": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cap-cook"
+  },
+  "checkout:car-astar": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/car-astar"
+  },
+  "checkout:cccooks.sh": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cccooks.sh"
+  },
+  "checkout:claude-plugins": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/claude-plugins"
+  },
+  "checkout:cliban": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cliban"
+  },
+  "checkout:cook": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook"
+  },
+  "checkout:cook-dogfood": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook-dogfood"
+  },
+  "checkout:cook-dotnet-performance": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook-dotnet-performance"
+  },
+  "checkout:cook-make-dotnet-fucking-awesome": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook-make-dotnet-fucking-awesome"
+  },
+  "checkout:cook-modules": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook-modules"
+  },
+  "checkout:cook-modules-make-dotnet-fucking-awesome": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook-modules-make-dotnet-fucking-awesome"
+  },
+  "checkout:cook-product-trial": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook-product-trial"
+  },
+  "checkout:cook-repros": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook-repros"
+  },
+  "checkout:cook-rocks": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook-rocks"
+  },
+  "checkout:cook-video": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook-video"
+  },
+  "checkout:cook_showcase": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cook_showcase"
+  },
+  "checkout:cygnus-20s": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cygnus-20s"
+  },
+  "checkout:cygnus-full": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cygnus-full"
+  },
+  "checkout:cygnus-full-rom": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cygnus-full-rom"
+  },
+  "checkout:cygnus-ppu": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cygnus-ppu"
+  },
+  "checkout:cygnus-rom": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/cygnus-rom"
+  },
+  "checkout:deadwood": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/deadwood"
+  },
+  "checkout:deadwood-battle-sketch": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/deadwood-battle-sketch"
+  },
+  "checkout:deadwood-m4-combat-core": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/deadwood-m4-combat-core"
+  },
+  "checkout:deadwood-m5-strike-at-end-of-turn": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/deadwood-m5-strike-at-end-of-turn"
+  },
+  "checkout:deadwood-m6-formation-roles": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/deadwood-m6-formation-roles"
+  },
+  "checkout:deadwood-m7-express-the-game-in-kdl": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/deadwood-m7-express-the-game-in-kdl"
+  },
+  "checkout:deadwood-rearrange": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/deadwood-rearrange"
+  },
+  "checkout:deadwood-spike": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/deadwood-spike"
+  },
+  "checkout:dhewm3-cook": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/dhewm3-cook"
+  },
+  "checkout:docs": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/docs"
+  },
+  "checkout:dreadwake": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/dreadwake"
+  },
+  "checkout:fleet-manifesto": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/fleet-manifesto"
+  },
+  "checkout:getcook-sh": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/getcook-sh"
+  },
+  "checkout:git-canvas": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/git-canvas"
+  },
+  "checkout:git-canvas-every-interaction": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/git-canvas-every-interaction"
+  },
+  "checkout:gravewake-itch-media": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/gravewake-itch-media"
+  },
+  "checkout:liora-branding": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/liora-branding"
+  },
+  "checkout:liora-labs": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/liora-labs"
+  },
+  "checkout:livesync-bridge": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/livesync-bridge"
+  },
+  "checkout:local": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/local"
+  },
+  "checkout:loom": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/loom"
+  },
+  "checkout:loom-playground": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/loom-playground"
+  },
+  "checkout:marketplace-frontend": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/marketplace-frontend"
+  },
+  "checkout:nas-management": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/nas-management"
+  },
+  "checkout:orchardcore-cook": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/orchardcore-cook"
+  },
+  "checkout:pi-scheduler": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/pi-scheduler"
+  },
+  "checkout:ppu-demos": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ppu-demos"
+  },
+  "checkout:ppu-smw-prototype": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ppu-smw-prototype"
+  },
+  "checkout:ppu-toys": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/ppu-toys"
+  },
+  "checkout:radarr-cook": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/radarr-cook"
+  },
+  "checkout:remote": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/remote"
+  },
+  "checkout:resume": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/resume"
+  },
+  "checkout:sdfkit": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/sdfkit"
+  },
+  "checkout:sdfkit-v0-1-core": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/sdfkit-v0-1-core"
+  },
+  "checkout:sdfkit-v0-2-rigs-and-animation": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/sdfkit-v0-2-rigs-and-animation"
+  },
+  "checkout:twinstick": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/twinstick"
+  },
+  "checkout:twinstick-backup.git": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/twinstick-backup.git"
+  },
+  "checkout:twinstick-shots": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/twinstick-shots"
+  },
+  "checkout:uupm": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/uupm"
+  },
+  "checkout:waytchme": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/waytchme"
+  },
+  "checkout:waytchme-narrated-takes-voice-webcam-and-an-llm-editor": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/waytchme-narrated-takes-voice-webcam-and-an-llm-editor"
+  },
+  "checkout:wizard": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/wizard"
+  },
+  "service:authentik": {
+   "kind": "service",
+   "label": "authentik service"
+  },
+  "service:backup": {
+   "kind": "service",
+   "label": "backup service"
+  },
+  "service:caddy": {
+   "kind": "service",
+   "label": "caddy service"
+  },
+  "service:comfyui": {
+   "kind": "service",
+   "label": "comfyui service"
+  },
+  "service:comments": {
+   "kind": "service",
+   "label": "comments service"
+  },
+  "service:couchdb": {
+   "kind": "service",
+   "label": "couchdb service"
+  },
+  "service:deadwood": {
+   "kind": "service",
+   "label": "deadwood service"
+  },
+  "service:deadwood-m5": {
+   "kind": "service",
+   "label": "deadwood-m5 service"
+  },
+  "service:dns": {
+   "kind": "service",
+   "label": "dns service"
+  },
+  "service:glance": {
+   "kind": "service",
+   "label": "glance service"
+  },
+  "service:immich": {
+   "kind": "service",
+   "label": "immich service"
+  },
+  "service:kev": {
+   "kind": "service",
+   "label": "kev service"
+  },
+  "service:llama-swap": {
+   "kind": "service",
+   "label": "llama-swap service"
+  },
+  "service:logoforge": {
+   "kind": "service",
+   "label": "logoforge service"
+  },
+  "service:nas": {
+   "kind": "service",
+   "label": "nas service"
+  },
+  "service:ntfy": {
+   "kind": "service",
+   "label": "ntfy service"
+  },
+  "service:openwebui": {
+   "kind": "service",
+   "label": "openwebui service"
+  },
+  "service:paperless": {
+   "kind": "service",
+   "label": "paperless service"
+  },
+  "service:prismfall": {
+   "kind": "service",
+   "label": "prismfall service"
+  },
+  "service:rustypaste": {
+   "kind": "service",
+   "label": "rustypaste service"
+  },
+  "service:searxng": {
+   "kind": "service",
+   "label": "searxng service"
+  },
+  "service:static": {
+   "kind": "service",
+   "label": "static service"
+  },
+  "service:uptime-kuma": {
+   "kind": "service",
+   "label": "uptime-kuma service"
+  },
+  "service:vaultwarden": {
+   "kind": "service",
+   "label": "vaultwarden service"
+  },
+  "service:wiki": {
+   "kind": "service",
+   "label": "wiki service"
+  },
+  "host:cachy": {
+   "kind": "host",
+   "label": "host cachy"
+  },
+  "host:archblade": {
+   "kind": "host",
+   "label": "host archblade"
+  },
+  "host:mini": {
+   "kind": "host",
+   "label": "host mini"
+  },
+  "host:nas": {
+   "kind": "host",
+   "label": "host nas"
+  },
+  "host:workmac": {
+   "kind": "host",
+   "label": "host workmac"
+  }
+ },
+ "agents": {
+  "codex": "OpenAI Codex CLI agent",
+  "claude": "Claude Code agent",
+  "pi": "Pi agent running local qwen models"
+ }
+}

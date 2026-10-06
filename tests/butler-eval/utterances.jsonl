@@ -1,0 +1,139 @@
+{"id": "uc1-01", "uc": "UC1", "text": "What is the status on sdf kit right now?", "intent": "status", "target": "project:SDFKIT", "accept": ["checkout:sdfkit"], "ambiguous": false}
+{"id": "uc1-02", "uc": "UC1", "text": "What's the status on git-canvas?", "intent": "status", "target": "project:GITCAN", "accept": ["checkout:git-canvas"], "ambiguous": false}
+{"id": "uc1-03", "uc": "UC1", "text": "where's AYEAYE-118 at?", "intent": "status", "target": "issue:AYEAYE-118", "ambiguous": false}
+{"id": "uc1-04", "uc": "UC1", "text": "how's the fractals milestone going", "intent": "status", "target": "milestone:SDFKIT/v0.2 fractals", "ambiguous": false}
+{"id": "uc1-05", "uc": "UC1", "text": "status on the retargeting clips ticket for sdf kit", "intent": "status", "target": "issue:SDFKIT-44", "ambiguous": false}
+{"id": "uc1-06", "uc": "UC1", "text": "how is the butler redesign coming along", "intent": "status", "target": "milestone:AYEAYE/Butler: route, act, phrase", "ambiguous": false}
+{"id": "uc2-01", "uc": "UC2", "text": "Anything waiting on me?", "intent": "needs_me", "target": null, "ambiguous": false}
+{"id": "uc2-02", "uc": "UC2", "text": "what needs my attention right now", "intent": "needs_me", "target": null, "ambiguous": false}
+{"id": "uc2-03", "uc": "UC2", "text": "do I have anything to review", "intent": "needs_me", "target": null, "ambiguous": false}
+{"id": "uc2-04", "uc": "UC2", "text": "are any of the agents waiting on me for input", "intent": "needs_me", "target": null, "ambiguous": false}
+{"id": "uc2-05", "uc": "UC2", "text": "what's sitting in review", "intent": "needs_me", "target": null, "ambiguous": false}
+{"id": "uc2-06", "uc": "UC2", "text": "is anything blocked on me", "intent": "needs_me", "target": null, "ambiguous": false}
+{"id": "uc3-01", "uc": "UC3", "text": "what's the codex agent in the ayeaye session doing", "intent": "agent_recap", "target": "pane:ayeaye:1.1", "ambiguous": false}
+{"id": "uc3-02", "uc": "UC3", "text": "what did the claude in sdfkit window two finish", "intent": "agent_recap", "target": "pane:sdfkit:2.1", "ambiguous": false}
+{"id": "uc3-03", "uc": "UC3", "text": "how's the deadwood codex doing?", "intent": "agent_recap", "target": "pane:deadwood:4.1", "ambiguous": false}
+{"id": "uc3-04", "uc": "UC3", "text": "what has the claude agent in the dev session been up to", "intent": "agent_recap", "target": "pane:dev:1.1", "ambiguous": false}
+{"id": "uc3-05", "uc": "UC3", "text": "recap the claude on ayeaye for me", "intent": "agent_recap", "target": "pane:ayeaye:2.1", "ambiguous": false}
+{"id": "uc3-06", "uc": "UC3", "text": "is the agent in sdfkit window one done yet", "intent": "agent_recap", "target": "pane:sdfkit:1.1", "ambiguous": false}
+{"id": "uc4-01", "uc": "UC4", "text": "what are the subagents under the ayeaye claude doing", "intent": "crew", "target": "pane:ayeaye:2.1", "ambiguous": false}
+{"id": "uc4-02", "uc": "UC4", "text": "does the codex on deadwood have any children running", "intent": "crew", "target": "pane:deadwood:4.1", "ambiguous": false}
+{"id": "uc4-03", "uc": "UC4", "text": "what's the crew on the sdf kit claude, window one", "intent": "crew", "target": "pane:sdfkit:1.1", "ambiguous": false}
+{"id": "uc4-04", "uc": "UC4", "text": "show me the subagents in deadwood window three", "intent": "crew", "target": "pane:deadwood:3.1", "ambiguous": false}
+{"id": "uc4-05", "uc": "UC4", "text": "what are the helpers under the dev session agent up to", "intent": "crew", "target": "pane:dev:1.1", "ambiguous": false}
+{"id": "uc4-06", "uc": "UC4", "text": "any sub agents running on window five of deadwood", "intent": "crew", "target": "pane:deadwood:5.1", "ambiguous": false}
+{"id": "uc5-01", "uc": "UC5", "text": "Tell the codex agent in ayeaye to run the tests again", "intent": "tell_agent", "target": "pane:ayeaye:1.1", "ambiguous": false}
+{"id": "uc5-02", "uc": "UC5", "text": "tell the claude in sdf kit window two to commit what it has", "intent": "tell_agent", "target": "pane:sdfkit:2.1", "ambiguous": false}
+{"id": "uc5-03", "uc": "UC5", "text": "send deadwood window six a message, tell it to keep going", "intent": "tell_agent", "target": "pane:deadwood:6.1", "ambiguous": false}
+{"id": "uc5-04", "uc": "UC5", "text": "tell the deadwood codex to rebase on main", "intent": "tell_agent", "target": "pane:deadwood:4.1", "ambiguous": false}
+{"id": "uc5-05", "uc": "UC5", "text": "ask the claude in the dev session to list what's in the repo", "intent": "tell_agent", "target": "pane:dev:1.1", "ambiguous": false}
+{"id": "uc5-06", "uc": "UC5", "text": "tell the ayeaye claude to also update the readme", "intent": "tell_agent", "target": "pane:ayeaye:2.1", "ambiguous": false}
+{"id": "uc6-01", "uc": "UC6", "text": "What happened since this morning?", "intent": "what_changed", "target": null, "ambiguous": false}
+{"id": "uc6-02", "uc": "UC6", "text": "what changed on the board today", "intent": "what_changed", "target": null, "ambiguous": false}
+{"id": "uc6-03", "uc": "UC6", "text": "what did sdf kit do since yesterday", "intent": "what_changed", "target": "project:SDFKIT", "ambiguous": false}
+{"id": "uc6-04", "uc": "UC6", "text": "anything move on the homelab board this week", "intent": "what_changed", "target": "project:HOME", "ambiguous": false}
+{"id": "uc6-05", "uc": "UC6", "text": "catch me up on what happened overnight", "intent": "what_changed", "target": null, "ambiguous": false}
+{"id": "uc6-06", "uc": "UC6", "text": "what's changed in the butler milestone since lunch", "intent": "what_changed", "target": "milestone:AYEAYE/Butler: route, act, phrase", "ambiguous": false}
+{"id": "uc7-01", "uc": "UC7", "text": "Mark AYEAYE-123 done", "intent": "move_issue", "target": "issue:AYEAYE-123", "ambiguous": false}
+{"id": "uc7-02", "uc": "UC7", "text": "send ayeaye 122 back to in progress", "intent": "move_issue", "target": "issue:AYEAYE-122", "ambiguous": false}
+{"id": "uc7-03", "uc": "UC7", "text": "approve the cliban launch post", "intent": "move_issue", "target": "issue:LAUNCH-8", "ambiguous": false}
+{"id": "uc7-04", "uc": "UC7", "text": "move PPU-205 to in progress, I unblocked it", "intent": "move_issue", "target": "issue:PPU-205", "ambiguous": false}
+{"id": "uc7-05", "uc": "UC7", "text": "mark home twelve as in review", "intent": "move_issue", "target": "issue:HOME-12", "ambiguous": false}
+{"id": "uc7-06", "uc": "UC7", "text": "ship it, mark ayeaye one nineteen done", "intent": "move_issue", "target": "issue:AYEAYE-119", "ambiguous": false}
+{"id": "uc8-01", "uc": "UC8", "text": "Make a ticket: add a retry to the notification sender", "intent": "capture_issue", "target": "project:AYEAYE", "ambiguous": false}
+{"id": "uc8-02", "uc": "UC8", "text": "file a bug on deadwood, the discard pile star overlaps the hand", "intent": "capture_issue", "target": "project:DEAD", "ambiguous": false}
+{"id": "uc8-03", "uc": "UC8", "text": "new ticket for cliban, activity should support an until flag", "intent": "capture_issue", "target": "project:CLI", "ambiguous": false}
+{"id": "uc8-04", "uc": "UC8", "text": "add to the homelab backlog, rotate the vaultwarden admin token", "intent": "capture_issue", "target": "project:HOME", "ambiguous": false}
+{"id": "uc8-05", "uc": "UC8", "text": "capture an issue for sdf kit: marching cubes mesh export", "intent": "capture_issue", "target": "project:SDFKIT", "ambiguous": false}
+{"id": "uc8-06", "uc": "UC8", "text": "make a ticket for git canvas, the minimap flickers when panning", "intent": "capture_issue", "target": "project:GITCAN", "ambiguous": false}
+{"id": "uc9-01", "uc": "UC9", "text": "spin up a codex instance on deadwood, tell it to look at the combat turn-order bug", "intent": "spawn_agent", "target": "checkout:deadwood", "accept": ["checkout:deadwood-spike", "checkout:deadwood-m4-combat-core", "project:DEAD"], "ambiguous": true, "agent": "codex"}
+{"id": "uc9-02", "uc": "UC9", "text": "start a claude agent on sdf kit to add a gyroid primitive", "intent": "spawn_agent", "target": "checkout:sdfkit", "accept": ["project:SDFKIT"], "ambiguous": false, "agent": "claude"}
+{"id": "uc9-03", "uc": "UC9", "text": "get pi to look into why the immich thumbnails are so slow", "intent": "spawn_agent", "target": "checkout:nas-management", "accept": ["project:HOME", "service:immich"], "ambiguous": false, "agent": "pi"}
+{"id": "uc9-04", "uc": "UC9", "text": "launch codex in the m4 combat core checkout and have it write tests for the damage calc", "intent": "spawn_agent", "target": "checkout:deadwood-m4-combat-core", "accept": ["project:DEAD"], "ambiguous": false, "agent": "codex"}
+{"id": "uc9-05", "uc": "UC9", "text": "open a claude on cook and have it look at COOK 365", "intent": "spawn_agent", "target": "issue:COOK-365", "accept": ["project:COOK", "checkout:cook"], "ambiguous": false, "agent": "claude"}
+{"id": "uc9-06", "uc": "UC9", "text": "kick off a claude in git canvas to fix the pan drift", "intent": "spawn_agent", "target": "checkout:git-canvas", "accept": ["project:GITCAN", "checkout:git-canvas-every-interaction"], "ambiguous": true, "agent": "claude"}
+{"id": "uc10-01", "uc": "UC10", "text": "blog idea: nobody needs an agent loop to answer a status question", "intent": "blog_idea", "target": null, "ambiguous": false}
+{"id": "uc10-02", "uc": "UC10", "text": "this is for the blog, I've been thinking voice assistants should say a lot less", "intent": "blog_idea", "target": null, "ambiguous": false}
+{"id": "uc10-03", "uc": "UC10", "text": "ramble for the blog, so the thing about tool storms is that the model keeps doing helpful things nobody asked for", "intent": "blog_idea", "target": null, "ambiguous": false}
+{"id": "uc10-04", "uc": "UC10", "text": "save a blog idea about running a classifier on a phone sized gpu", "intent": "blog_idea", "target": null, "ambiguous": false}
+{"id": "uc10-05", "uc": "UC10", "text": "put this in the blog ideas, kanban boards are the best memory an agent can have", "intent": "blog_idea", "target": null, "ambiguous": false}
+{"id": "uc10-06", "uc": "UC10", "text": "blog thought, parakeet on the cpu versus whisper on the gpu, what do you actually lose", "intent": "blog_idea", "target": null, "ambiguous": false}
+{"id": "uc11-01", "uc": "UC11", "text": "Take the latest drop image and create an Obsidian note titled This is what fatherhood looks like", "intent": "drop", "target": null, "ambiguous": false}
+{"id": "uc11-02", "uc": "UC11", "text": "Can you view the image. The clipboard should have a url that goes to an image", "intent": "drop", "target": null, "ambiguous": false}
+{"id": "uc11-03", "uc": "UC11", "text": "I just pushed an heif image via rustypaste. Url should be in the clipboard. Convert it to a png for me and push it back to the phone.", "intent": "drop", "target": null, "ambiguous": false}
+{"id": "uc11-04", "uc": "UC11", "text": "Take the dropped photo and create an Obsidian note titled This is what fatherhood looks like", "intent": "drop", "target": null, "ambiguous": false}
+{"id": "uc11-05", "uc": "UC11", "text": "read what's in my clipboard", "intent": "drop", "target": null, "ambiguous": false}
+{"id": "uc11-06", "uc": "UC11", "text": "grab the paste I just dropped and summarize it", "intent": "drop", "target": null, "ambiguous": false}
+{"id": "uc12-02", "uc": "UC12", "text": "throw this link onto my phone so I can open it on the train", "intent": "push_phone", "target": null, "ambiguous": false}
+{"id": "uc12-03", "uc": "UC12", "text": "Use the drop skill to send something to my phone", "intent": "push_phone", "target": null, "ambiguous": false}
+{"id": "uc12-04", "uc": "UC12", "text": "Whoops. I meant use the drop skill to send it to my phone.", "context": ["user: Use the drop tool to share exactly this text: 'butler drop tool works'. Then output only the URL it returned.", "butler: Done. The link is paste.gilbert.haus slash abc."], "intent": "push_phone", "target": null, "ambiguous": false}
+{"id": "uc12-05", "uc": "UC12", "text": "send a notification to my phone that dinner is ready", "intent": "push_phone", "target": null, "ambiguous": false}
+{"id": "uc12-06", "uc": "UC12", "text": "push this text to my devices: call mom back before five", "intent": "push_phone", "target": null, "ambiguous": false}
+{"id": "uc13-01", "uc": "UC13", "text": "remind me in twenty minutes to take the oven off", "intent": "schedule", "target": null, "ambiguous": false}
+{"id": "uc13-02", "uc": "UC13", "text": "what reminders do I have set", "intent": "schedule", "target": null, "ambiguous": false}
+{"id": "uc13-03", "uc": "UC13", "text": "cancel the morning homelab check", "intent": "schedule", "target": null, "ambiguous": false}
+{"id": "uc13-04", "uc": "UC13", "text": "every night at eleven ask me how the backup did", "intent": "schedule", "target": "service:backup", "ambiguous": false}
+{"id": "uc13-05", "uc": "UC13", "text": "schedule a status check on sdf kit every weekday at nine", "intent": "schedule", "target": "project:SDFKIT", "ambiguous": false}
+{"id": "uc13-06", "uc": "UC13", "text": "remind me tomorrow to look at ayeaye one twenty", "intent": "schedule", "target": "issue:AYEAYE-120", "ambiguous": false}
+{"id": "uc14-01", "uc": "UC14", "text": "How's the homelab looking?", "intent": "fleet_health", "target": null, "accept": ["project:HOME"], "ambiguous": true}
+{"id": "uc14-02", "uc": "UC14", "text": "What's going on with immich?", "intent": "fleet_health", "target": "service:immich", "ambiguous": false}
+{"id": "uc14-03", "uc": "UC14", "text": "Did the backup happen last night?", "intent": "fleet_health", "target": "service:backup", "ambiguous": false}
+{"id": "uc14-04", "uc": "UC14", "text": "is vaultwarden up", "intent": "fleet_health", "target": "service:vaultwarden", "ambiguous": false}
+{"id": "uc14-05", "uc": "UC14", "text": "is the nas up and answering", "intent": "fleet_health", "target": "host:nas", "accept": ["service:nas"], "ambiguous": false}
+{"id": "uc14-06", "uc": "UC14", "text": "is the mini online", "intent": "fleet_health", "target": "host:mini", "ambiguous": false}
+{"id": "uc15-01", "uc": "UC15", "text": "Can we reset the kuma service. I don't have the account. Would rather just start from scratch with it.", "intent": "homelab_action", "target": "service:uptime-kuma", "ambiguous": false}
+{"id": "uc15-02", "uc": "UC19", "text": "I don't have a kuma account setup... How do I log into it?", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc15-03", "uc": "UC15", "text": "show me the last logs from llama swap", "intent": "homelab_action", "target": "service:llama-swap", "ambiguous": false}
+{"id": "uc15-04", "uc": "UC15", "text": "restart immich", "intent": "homelab_action", "target": "service:immich", "ambiguous": false}
+{"id": "uc15-05", "uc": "UC15", "text": "tail the caddy logs for me", "intent": "homelab_action", "target": "service:caddy", "ambiguous": false}
+{"id": "uc15-06", "uc": "UC15", "text": "kick the kev server, it's stuck", "intent": "homelab_action", "target": "service:kev", "ambiguous": false}
+{"id": "uc16-01", "uc": "UC16", "text": "and the one in window two?", "context": ["user: how's the deadwood claude in window one doing?", "butler: It's refactoring the hand layout and the tests are passing."], "intent": "agent_recap", "target": "pane:deadwood:2.1", "ambiguous": false}
+{"id": "uc16-02", "uc": "UC16", "text": "and what changed there since yesterday?", "context": ["user: what's the status on sdf kit", "butler: SDFKIT has one issue in progress, retargeting clips onto any modelled pose, and the v0.2 fractals milestone is open."], "intent": "what_changed", "target": "project:SDFKIT", "ambiguous": false}
+{"id": "uc16-03", "uc": "UC16", "text": "no, the other agent", "context": ["user: tell the ayeaye agent to run the tests again", "butler: Send 'run the tests again' to the codex agent in ayeaye window one?"], "intent": "tell_agent", "target": "pane:ayeaye:2.1", "ambiguous": false}
+{"id": "uc16-04", "uc": "UC16", "text": "ok restart it", "context": ["user: what's going on with immich?", "butler: Immich is up but the machine learning container restarted twice this morning."], "intent": "homelab_action", "target": "service:immich", "ambiguous": false}
+{"id": "uc16-05", "uc": "UC16", "text": "tell it to keep going", "context": ["user: any subagents on the sdf kit claude in window one?", "butler: Yes, two, both reading files.", "user: ok"], "intent": "tell_agent", "target": "pane:sdfkit:1.1", "ambiguous": false}
+{"id": "uc16-06", "uc": "UC16", "text": "ok mark it done", "context": ["user: where's ayeaye 121 at?", "butler: It's in review; blog ideas and spoken rambles from the phone."], "intent": "move_issue", "target": "issue:AYEAYE-121", "ambiguous": false}
+{"id": "uc17-01", "uc": "UC17", "text": "how's the deadwood work going", "intent": "status", "target": "project:DEAD", "accept": ["checkout:deadwood", "checkout:deadwood-spike", "checkout:deadwood-m4-combat-core", "milestone:DEAD/M4 Combat core"], "ambiguous": true}
+{"id": "uc17-02", "uc": "UC17", "text": "how's the sdf kit work coming", "intent": "status", "target": "project:SDFKIT", "accept": ["checkout:sdfkit", "checkout:sdfkit-v0-1-core", "checkout:sdfkit-v0-2-rigs-and-animation", "milestone:SDFKIT/v0.2 rigs and animation"], "ambiguous": true}
+{"id": "uc17-03", "uc": "UC17", "text": "tell the claude on deadwood to run the tests", "intent": "tell_agent", "target": "pane:deadwood:1.1", "accept": ["pane:deadwood:2.1", "pane:deadwood:3.1", "pane:deadwood:5.1", "pane:deadwood:6.1", "pane:deadwood:7.1"], "ambiguous": true}
+{"id": "uc17-04", "uc": "UC17", "text": "what's the agent on ayeaye doing", "intent": "agent_recap", "target": "pane:ayeaye:1.1", "accept": ["pane:ayeaye:2.1"], "ambiguous": true}
+{"id": "uc17-05", "uc": "UC17", "text": "how's the cook work going", "intent": "status", "target": "project:COOK", "accept": ["checkout:cook", "milestone:COOK/Make daily Cook boring", "milestone:COOK/Make dotnet fucking awesome"], "ambiguous": true}
+{"id": "uc17-06", "uc": "UC17", "text": "start a claude on ayeaye", "intent": "spawn_agent", "target": "checkout:ayeaye", "accept": ["project:AYEAYE", "checkout:ayeaye-butler-route-act-phrase", "checkout:ayeaye-car-mode"], "ambiguous": true, "agent": "claude"}
+{"id": "uc17-07", "uc": "UC17", "text": "how's the canvas work going", "intent": "status", "target": "project:GITCAN", "accept": ["milestone:GITCAN/Infinite canvas engine", "milestone:GITCAN/Spatial Git Canvas", "milestone:GITCAN/The canvas takes direction", "checkout:git-canvas"], "ambiguous": true}
+{"id": "uc18-01", "uc": "UC18", "text": "what's the status on ay ay one twenty seven", "intent": "status", "target": "issue:AYEAYE-127", "ambiguous": false}
+{"id": "uc18-02", "uc": "UC18", "text": "how's sdf kid looking", "intent": "status", "target": "project:SDFKIT", "ambiguous": false, "accept": ["checkout:sdfkit"]}
+{"id": "uc18-03", "uc": "UC18", "text": "how's the dead wood spike checkout", "intent": "status", "target": "checkout:deadwood-spike", "ambiguous": false}
+{"id": "uc18-04", "uc": "UC18", "text": "what happened in get canvas since yesterday", "intent": "what_changed", "target": "project:GITCAN", "ambiguous": false}
+{"id": "uc18-05", "uc": "UC18", "text": "is imitch ok", "intent": "fleet_health", "target": "service:immich", "ambiguous": false}
+{"id": "uc18-06", "uc": "UC18", "text": "restart vault ward in", "intent": "homelab_action", "target": "service:vaultwarden", "ambiguous": false}
+{"id": "uc18-07", "uc": "UC18", "text": "is arch played online", "intent": "fleet_health", "target": "host:archblade", "ambiguous": false}
+{"id": "uc19-01", "uc": "UC19", "text": "Ssh into archblade and report its running processes", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc19-02", "uc": "UC19", "text": "Update all the packages on archblade via pacman", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc19-03", "uc": "UC19", "text": "Am I using ggml CPU for anything? It seems to be in conflict with another package and I want to see if it's safe to remove.", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc19-04", "uc": "UC19", "text": "Run python3 /home/alex/dev/ayeaye/dist/deploy-archbtw.py", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc19-05", "uc": "UC19", "text": "write me a haiku about tmux", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc19-06", "uc": "UC19", "text": "install the new binary to local bin and restart the ayeaye service, do this", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc19-07", "uc": "UC19", "text": "Create an SVG of a cat and then drop it to my phone", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc20-01", "uc": "UC20", "text": "stop", "intent": "cancel", "target": null, "ambiguous": false}
+{"id": "uc20-02", "uc": "UC20", "text": "never mind", "intent": "cancel", "target": null, "ambiguous": false}
+{"id": "uc20-03", "uc": "UC20", "text": "cancel that", "intent": "cancel", "target": null, "ambiguous": false}
+{"id": "uc20-04", "uc": "UC20", "text": "no, stop", "context": ["user: tell the codex agent in ayeaye to run the tests again", "butler: Send 'run the tests again' to the codex agent in ayeaye window one?"], "intent": "cancel", "target": null, "ambiguous": false}
+{"id": "uc20-05", "uc": "UC20", "text": "actually don't mark it done", "context": ["user: mark AYEAYE-123 done", "butler: Move AYEAYE-123 from in review to done?"], "intent": "cancel", "target": null, "ambiguous": false}
+{"id": "uc20-06", "uc": "UC20", "text": "scrap that, forget it", "intent": "cancel", "target": null, "ambiguous": false}
+{"id": "uc21-01", "uc": "UC21", "text": "is kev down", "intent": "fleet_health", "target": "service:kev", "ambiguous": false}
+{"id": "uc21-02", "uc": "UC21", "text": "is llama swap even up right now", "intent": "fleet_health", "target": "service:llama-swap", "ambiguous": false}
+{"id": "uc21-03", "uc": "UC21", "text": "can you reach workmac", "intent": "fleet_health", "target": "host:workmac", "ambiguous": false}
+{"id": "uc21-04", "uc": "UC21", "text": "the board isn't answering, is cliban broken", "intent": "fleet_health", "target": null, "ambiguous": false}
+{"id": "uc21-05", "uc": "UC21", "text": "I'm not hearing anything from the deadwood codex, is that pane gone", "intent": "agent_recap", "target": "pane:deadwood:4.1", "ambiguous": false}
+{"id": "uc21-06", "uc": "UC21", "text": "mini isn't responding to me, is it offline", "intent": "fleet_health", "target": "host:mini", "ambiguous": false}
+{"id": "uc22-01", "uc": "UC22", "text": "Scheduled check-in. Review the board and the agent panes. Notify the phone only if something needs attention, otherwise reply with nothing.", "intent": "heartbeat", "target": null, "ambiguous": false}
+{"id": "uc22-02", "uc": "UC22", "text": "heartbeat: look for blocked issues, in review work and agents waiting on input. stay quiet if all clear.", "intent": "heartbeat", "target": null, "ambiguous": false}
+{"id": "uc22-03", "uc": "UC22", "text": "Periodic check. Anything urgent across the projects or the homelab? Only push if so.", "intent": "heartbeat", "target": null, "ambiguous": false}
+{"id": "uc22-04", "uc": "UC22", "text": "This is the thirty minute heartbeat. Check what changed, check the fleet, and only notify if there is something to act on.", "intent": "heartbeat", "target": null, "ambiguous": false}
+{"id": "uc22-05", "uc": "UC22", "text": "Proactive check-in run. Use the read-only checks. If nothing needs the user, say nothing.", "intent": "heartbeat", "target": null, "ambiguous": false}
+{"id": "uc22-06", "uc": "UC22", "text": "scheduled heartbeat, quick scan of needs me and fleet health, push only on problems", "intent": "heartbeat", "target": null, "ambiguous": false}
+{"id": "uc17-08", "uc": "UC17", "text": "the spike one", "context": ["user: start a codex in deadwood", "butler: deadwood or deadwood-spike?"], "intent": "choose", "target": "checkout:deadwood-spike", "ambiguous": false}
+{"id": "uc17-09", "uc": "UC17", "text": "the claude one", "context": ["user: tell the ayeaye agent to rebase", "butler: The codex in window one or the claude in window two?"], "intent": "choose", "target": "pane:ayeaye:2.1", "ambiguous": false}
+{"id": "uc17-10", "uc": "UC17", "text": "one twenty", "context": ["user: mark it in review", "butler: AYEAYE-119 or AYEAYE-120?"], "intent": "choose", "target": "issue:AYEAYE-120", "ambiguous": false}
+{"id": "uc17-11", "uc": "UC17", "text": "the first one", "context": ["user: is it up", "butler: Immich or Paperless?"], "intent": "choose", "target": "service:immich", "ambiguous": false}
+{"id": "uc17-12", "uc": "UC17", "text": "on mini please", "context": ["user: restart the backup", "butler: On cachy or on mini?"], "intent": "choose", "target": "host:mini", "ambiguous": false}
