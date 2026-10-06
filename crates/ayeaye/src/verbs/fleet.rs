@@ -48,10 +48,18 @@ pub(super) async fn health(
         Some(_) => None,
         None => mention(ctx, &mut out),
     };
-    match target
+    let asked = target
         .filter(|t| t.kind == SERVICE || t.kind == HOST)
-        .or(mentioned.as_ref())
-    {
+        .or(mentioned.as_ref());
+    if let Some(checked) = asked.and_then(|t| {
+        RECIPES
+            .iter()
+            .find(|r| r.name == t.tail() && r.kind == t.kind)
+    }) {
+        out.extend(recipe_lines(ctx, cook, checked).await);
+        return Ok(neutralise(&out.join("\n")));
+    }
+    match asked {
         Some(t) if t.kind == SERVICE => {
             let name = t.tail();
             if !valid_service(name) {
@@ -66,6 +74,180 @@ pub(super) async fn health(
         }
     }
     Ok(neutralise(&out.join("\n")))
+}
+
+/// Things the homelab checks with its own read-only recipes rather than a
+/// `services/<name>/ctl.sh`.
+pub struct Checked {
+    pub name: &'static str,
+    pub kind: &'static str,
+    /// Other words that name it.
+    said: &'static [&'static str],
+    recipes: &'static [&'static str],
+}
+
+pub const RECIPES: &[Checked] = &[
+    Checked {
+        name: "nas",
+        kind: HOST,
+        said: &[],
+        recipes: &["entware-check", "nas-status"],
+    },
+    Checked {
+        name: "gitea",
+        kind: SERVICE,
+        said: &["ci"],
+        recipes: &["gitea-status"],
+    },
+];
+
+impl Checked {
+    pub fn target(&self) -> Target {
+        if self.kind == HOST {
+            Target::host(self.name)
+        } else {
+            Target::service(self.name)
+        }
+    }
+}
+
+/// Run `checked`'s recipes and say what they found, a sentence a line.
+async fn recipe_lines(ctx: &Ctx, cook: &str, checked: &Checked) -> Vec<String> {
+    let Some(root) = &ctx.homelab else {
+        return vec!["There is no homelab checkout on this machine.".into()];
+    };
+    let mut out = Vec::new();
+    let mut answered = true;
+    let mut remote = false;
+    for recipe in checked.recipes {
+        match capture(cook, &[recipe], Some(root), COOK_TIMEOUT).await {
+            Err(why) => {
+                answered = false;
+                out.push(why);
+                break;
+            }
+            Ok((text, code)) => {
+                let (said, real) = read_recipe(checked.name, checked.kind, &text);
+                out.extend(said);
+                remote |= real;
+                if let Some(code) = code {
+                    answered &= !text.contains("(stderr) ");
+                    out.push(format!("cook {recipe} exited {code}."));
+                    break;
+                }
+            }
+        }
+    }
+    if answered && remote && checked.kind == HOST {
+        out.insert(
+            0,
+            format!("The {} is up: it answers over ssh.", checked.name),
+        );
+    }
+    let said = super::words(&ctx.text);
+    if ["full", "space", "disk", "disks", "storage", "capacity"]
+        .iter()
+        .any(|w| super::has(&said, w))
+    {
+        out.insert(
+            0,
+            format!(
+                "The {} checks do not report disk use, so I can't say how full it is.",
+                checked.name
+            ),
+        );
+    }
+    out
+}
+
+/// Sentences from a nas-management recipe's output: only the lines cook
+/// prefixes with `[recipe/node] `, each read under its section heading. The
+/// flag says whether any sentence is real remote output rather than a failure.
+fn read_recipe(name: &str, kind: &str, text: &str) -> (Vec<String>, bool) {
+    let host = kind == HOST;
+    let the = |cap: bool| match (host, cap) {
+        (false, _) => name.to_string(),
+        (true, true) => format!("The {name}"),
+        (true, false) => format!("the {name}"),
+    };
+    let mut real = false;
+    let mut out = Vec::new();
+    let mut ports = Vec::new();
+    let mut section = String::new();
+    for raw in text.lines() {
+        let Some(line) = raw
+            .trim_start()
+            .strip_prefix('[')
+            .and_then(|l| l.split_once("] "))
+            .map(|(_, l)| l.trim())
+        else {
+            continue;
+        };
+        if let Some(why) = line.strip_prefix("(stderr) ") {
+            out.push(match why.starts_with("ssh:") {
+                true => format!("Could not reach {}: {why}", the(false)),
+                false => format!("{name} said: {why}"),
+            });
+            continue;
+        }
+        if line.is_empty() || line.starts_with("command exited") || line.starts_with("→") {
+            continue;
+        }
+        if line.starts_with(['═', '─']) {
+            section = line.trim_matches(['═', '─', ' ']).to_lowercase();
+            continue;
+        }
+        if section.contains("log") {
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.first().is_some_and(|f| f.starts_with("tcp")) && line.contains("LISTEN") {
+            ports.extend(fields.get(3).and_then(|a| a.rsplit(':').next()));
+            continue;
+        }
+        let said = if fields
+            .first()
+            .is_some_and(|f| f.bytes().all(|b| b.is_ascii_digit()))
+        {
+            // A `ps` row: pid user size state program args.
+            let program = fields
+                .get(4)
+                .map_or("", |p| p.rsplit('/').next().unwrap_or(p));
+            let arg = fields.get(5).filter(|a| !a.starts_with('-')).copied();
+            format!(
+                "{} is running.",
+                [Some(program), arg]
+                    .iter()
+                    .flatten()
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        } else {
+            let line = line.trim_end_matches(['✓', '✗', ' ']);
+            let bad = raw.contains('✗');
+            let line: String = line.chars().take(CLIP).collect();
+            match (section.is_empty(), bad) {
+                (true, true) => format!("Problem: {line}."),
+                (true, false) => format!("{line}."),
+                (false, true) => format!("{section} problem: {line}."),
+                (false, false) => format!("{section}: {line}."),
+            }
+        };
+        out.push(said);
+        real = true;
+    }
+    if !ports.is_empty() {
+        ports.sort();
+        ports.dedup();
+        out.push(format!(
+            "{} is listening on ports {}.",
+            the(true),
+            ports.join(" and ")
+        ));
+        real = true;
+    }
+    (out, real)
 }
 
 /// Words that say nothing about which thing was asked after.
@@ -177,6 +359,13 @@ fn mention(ctx: &Ctx, out: &mut Vec<String>) -> Option<Target> {
         return Some(Target::service(s));
     }
     let ws: Vec<&str> = said.split_whitespace().collect();
+    if ctx.homelab.is_some()
+        && let Some(checked) = RECIPES
+            .iter()
+            .find(|r| ws.iter().any(|w| *w == r.name || r.said.contains(w)))
+    {
+        return Some(checked.target());
+    }
     let mut unknown = None;
     for (i, &w) in ws.iter().enumerate() {
         if let Some(t) = ctx
@@ -576,7 +765,7 @@ cook done in 1.2s
         let app = fake_daemon(vec![("/api/overview", overview.to_string())]).await;
         let (cliban, _) = fakes::cliban(name, "");
         let mut c = fakes::ctx(cliban, Some(app), "how is the fleet");
-        c.homelab = Some(homelab(name, &["immich", "nas"]));
+        c.homelab = Some(homelab(name, &["immich", "plex"]));
         (c, program.display().to_string(), log)
     }
 
@@ -643,15 +832,17 @@ cook done in 1.2s
 
     #[tokio::test]
     async fn a_host_that_is_also_a_service_gets_cook_status_too() {
-        let (c, cook, log) = ctx("fleet-nas", "echo 'nas: OK (pong)'", OVERVIEW).await;
-        let ov = r#"{"host":"archbtw","hosts":[{"host":"archbtw"},{"host":"nas"}]}"#;
+        let (c, cook, log) = ctx("fleet-nas", "echo 'plex: OK (pong)'", OVERVIEW).await;
+        let ov = r#"{"host":"archbtw","hosts":[{"host":"archbtw"},{"host":"plex"}]}"#;
         let (c2, _, _) = ctx("fleet-nas2", "", ov).await;
         let mut c = c;
         c.app = c2.app;
-        let out = health(&c, Some(&Target::host("nas")), &cook).await.unwrap();
-        assert!(out.contains("nas is answering."), "{out}");
+        let out = health(&c, Some(&Target::host("plex")), &cook)
+            .await
+            .unwrap();
+        assert!(out.contains("plex is answering."), "{out}");
         assert!(out.contains("1 checks OK"), "{out}");
-        assert_eq!(std::fs::read_to_string(log).unwrap().trim(), "nas status");
+        assert_eq!(std::fs::read_to_string(log).unwrap().trim(), "plex status");
     }
 
     const BACKUPS: &str = "-- last backup-cachy run --
@@ -699,7 +890,7 @@ Oct 06 04:12:40 cachy-two systemd[1280]: Finished nightly off-site restic backup
     #[tokio::test]
     async fn everyday_phrasings_name_no_unknown_thing_but_a_status_question_does() {
         let (mut c, cook, _) = ctx("fleet-everyday", "echo '  a: OK (x)'", OVERVIEW).await;
-        c.homelab = Some(homelab("fleet-everyday", &["immich", "nas", "backup"]));
+        c.homelab = Some(homelab("fleet-everyday", &["immich", "plex", "backup"]));
         for said in [
             "did the backup run",
             "is anything broken",
@@ -737,11 +928,11 @@ Oct 06 04:12:40 cachy-two systemd[1280]: Finished nightly off-site restic backup
 
     #[tokio::test]
     async fn a_service_named_in_the_words_is_asked_after_alone() {
-        let (mut c, cook, log) = ctx("fleet-said", "echo 'nas: OK (pong)'", OVERVIEW).await;
-        c.text = "is the nas alive".into();
+        let (mut c, cook, log) = ctx("fleet-said", "echo 'plex: OK (pong)'", OVERVIEW).await;
+        c.text = "is the plex alive".into();
         let out = health(&c, None, &cook).await.unwrap();
         assert!(!out.contains("don't have"), "{out}");
-        assert_eq!(std::fs::read_to_string(log).unwrap().trim(), "nas status");
+        assert_eq!(std::fs::read_to_string(log).unwrap().trim(), "plex status");
     }
 
     #[tokio::test]
@@ -750,5 +941,126 @@ Oct 06 04:12:40 cachy-two systemd[1280]: Finished nightly off-site restic backup
         c.homelab = None;
         let out = health(&c, None, &cook).await.unwrap();
         assert!(out.contains("no homelab checkout"), "{out}");
+    }
+
+    const GITEA: &str = "  gitea-status             queued  (1 nodes)
+  [gitea-status/$ssh] ── gitea web ──
+  [gitea-status/$ssh]  6254 adminadm 129344 S   /share/gitea/bin/gitea web --config /share/app.ini
+  [gitea-status/$ssh] 
+  [gitea-status/$ssh] ── act_runner ──
+  [gitea-status/$ssh]   not running
+  [gitea-status/$ssh] ── ports ──
+  [gitea-status/$ssh] tcp        0      0 :::3000                 :::*                    LISTEN      
+  [gitea-status/$ssh] tcp        0      0 :::2222                 :::*                    LISTEN      
+  [gitea-status/$ssh] ── gitea log tail (/tmp/gitea.out) ──
+  [gitea-status/$ssh] 2026/09/18 08:22:56 cmd/web.go:263:runWeb() [I] Starting Gitea on PID: 6254
+  gitea-status/$ssh                                    168ms
+cook done in 169ms (1 nodes, 0 cached recipes, 1 done)
+";
+
+    #[test]
+    fn a_recipe_is_read_as_sentences_under_its_sections() {
+        assert_eq!(
+            read_recipe("gitea", SERVICE, GITEA).0,
+            [
+                "gitea web is running.",
+                "act_runner: not running.",
+                "gitea is listening on ports 2222 and 3000.",
+            ]
+        );
+        let check = "  [entware-check/$ssh] /opt is a symlink → /x ✓\n  [entware-check/$ssh] git: not found at /opt/bin/git ✗\n  [entware-check/$ssh] → run: cook entware-enable\n";
+        assert_eq!(
+            read_recipe("nas", HOST, check).0,
+            [
+                "/opt is a symlink → /x.",
+                "Problem: git: not found at /opt/bin/git."
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_nas_is_a_host_answered_from_its_own_recipes() {
+        let (mut c, cook, log) = ctx(
+            "fleet-nas-host",
+            "echo '  [r/$ssh] Enable=TRUE ✓'",
+            OVERVIEW,
+        )
+        .await;
+        let out = health(&c, Some(&Target::host("nas")), &cook).await.unwrap();
+        assert!(
+            out.starts_with("The nas is up: it answers over ssh.\nEnable=TRUE."),
+            "{out}"
+        );
+        assert!(!out.contains("not a host ayeaye knows"), "{out}");
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "entware-check\nnas-status\n"
+        );
+        c.text = "how full is the nas".into();
+        let out = health(&c, None, &cook).await.unwrap();
+        assert!(
+            out.starts_with("The nas checks do not report disk use"),
+            "{out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_nas_is_said_and_not_called_up() {
+        let body = "echo '  [r/$ssh] (stderr) ssh: connect to host nas port 22: No route to host' >&2; exit 1";
+        let (c, cook, log) = ctx("fleet-nas-down", body, OVERVIEW).await;
+        let out = health(&c, Some(&Target::host("nas")), &cook).await.unwrap();
+        assert!(!out.contains("is up"), "{out}");
+        assert!(
+            out.contains("Could not reach the nas: ssh: connect"),
+            "{out}"
+        );
+        assert!(out.contains("cook entware-check exited 1."), "{out}");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "entware-check\n");
+    }
+
+    #[tokio::test]
+    async fn the_nas_is_not_up_without_real_remote_output() {
+        for (name, body) in [
+            ("fleet-nas-silent", "exit 1"),
+            (
+                "fleet-nas-exit-only",
+                "echo '  [r/$ssh] command exited with code 255: ssh nas' >&2; exit 1",
+            ),
+        ] {
+            let (c, cook, _) = ctx(name, body, OVERVIEW).await;
+            let out = health(&c, Some(&Target::host("nas")), &cook).await.unwrap();
+            assert!(!out.contains("is up"), "{out}");
+        }
+    }
+
+    #[test]
+    fn only_ssh_stderr_is_unreachable_and_a_port_is_said_once() {
+        let text = "  [r/$ssh] (stderr) ssh: Could not resolve hostname nas\n  [r/$ssh] (stderr) warning: x\n  [r/$ssh] tcp 0 0 0.0.0.0:22 0.0.0.0:* LISTEN\n  [r/$ssh] tcp6 0 0 :::22 :::* LISTEN\n";
+        assert_eq!(
+            read_recipe("nas", HOST, text).0,
+            [
+                "Could not reach the nas: ssh: Could not resolve hostname nas",
+                "nas said: warning: x",
+                "The nas is listening on ports 22.",
+            ]
+        );
+        assert_eq!(
+            read_recipe("gitea", SERVICE, text).0[0],
+            "Could not reach gitea: ssh: Could not resolve hostname nas"
+        );
+        assert_eq!(
+            read_recipe("gitea", SERVICE, text).0[2],
+            "gitea is listening on ports 22."
+        );
+    }
+
+    #[tokio::test]
+    async fn ci_in_the_words_is_gitea() {
+        let body = format!("cat <<'EOF'\n{GITEA}EOF");
+        let (mut c, cook, log) = ctx("fleet-ci", &body, OVERVIEW).await;
+        c.text = "is ci up".into();
+        let out = health(&c, None, &cook).await.unwrap();
+        assert!(out.starts_with("gitea web is running."), "{out}");
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "gitea-status\n");
     }
 }

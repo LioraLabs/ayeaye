@@ -614,6 +614,14 @@ pub async fn candidates(
                 .map(|s| Target::service(s)),
         );
     }
+    if homelab.is_some() {
+        for checked in fleet::RECIPES.iter().filter(|r| wants(r.kind)) {
+            let t = checked.target();
+            if !targets.iter().any(|have| have.id == t.id) {
+                targets.push(t);
+            }
+        }
+    }
     (targets, failed)
 }
 
@@ -1474,9 +1482,22 @@ mod tests {
         let cliban = Cliban::new("/nonexistent/cliban".into());
         let (targets, failed) = candidates("", &cliban, None, None, Some(&root), &[SERVICE]).await;
         std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(ids(&targets), ["service:caddy", "service:immich"]);
+        assert_eq!(
+            ids(&targets),
+            ["service:caddy", "service:immich", "service:gitea"]
+        );
         assert_eq!(targets[1].label, "immich service");
         assert!(failed.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_nas_is_a_host_when_a_homelab_is_set() {
+        let root = std::env::temp_dir().join(format!("ayeaye-nas-host-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let cliban = Cliban::new("/nonexistent/cliban".into());
+        let (targets, _) = candidates("", &cliban, None, None, Some(&root), &[HOST]).await;
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(ids(&targets).contains(&"host:nas"));
     }
 }
 
