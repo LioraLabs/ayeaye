@@ -691,6 +691,12 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
         (Write::BlogIdea { .. } | Write::Notify { .. } | Write::Push { .. }, Yes) => {
             crate::verbs::perform(&confirmed).await
         }
+        (Write::StopAgent { to, .. }, NewAgent) => {
+            format!("That was about closing the {to}, not a new agent, so I didn't do it.")
+        }
+        (Write::StopAgent { pane, to, .. }, Yes) => {
+            crate::verbs::stop_agent::close(pane, to, app.as_ref()).await
+        }
     };
     Answer {
         reply,
@@ -719,6 +725,9 @@ fn sending(confirmed: &Confirmed) -> String {
         }
         Write::Notify { .. } | Write::Push { .. } => {
             "I'm not sure that reached your phone: it was interrupted. I won't retry it.".to_string()
+        }
+        Write::StopAgent { to, .. } => {
+            crate::verbs::stop_agent::unsure_closed(to, "it was interrupted")
         }
     }
 }
@@ -1076,6 +1085,15 @@ mod tests {
                 },
                 "That was a message for the work pane, not a new agent, so I didn't send it.",
             ),
+            (
+                Write::StopAgent {
+                    pane: "p".into(),
+                    to: "work pane".into(),
+                    state: String::new(),
+                    last: String::new(),
+                },
+                "That was about closing the work pane, not a new agent, so I didn't do it.",
+            ),
         ];
         for (write, said) in writes {
             let mut slot = confirm::Slot::default();
@@ -1093,5 +1111,39 @@ mod tests {
         assert!(!log.exists(), "cliban was called");
         let nothing = tokio::time::timeout(Duration::from_millis(100), sent.accept()).await;
         assert!(nothing.is_err(), "something was sent");
+    }
+
+    #[tokio::test]
+    async fn a_yes_to_a_close_kills_the_pane_through_the_app() {
+        let app = crate::verbs::fake_daemon(vec![(
+            ayeaye_core::http::route::KILL,
+            r#"{"ok":true}"#.into(),
+        )])
+        .await;
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline = Arc::new(
+            Pipeline::from_settings(&settings, "/nonexistent/cliban".into())
+                .unwrap()
+                .with_app(Some(app)),
+        );
+        let mut slot = confirm::Slot::default();
+        slot.hold(
+            confirm::Pending::Confirm {
+                id: "c1".into(),
+                write: Write::StopAgent {
+                    pane: "archbtw/%5".into(),
+                    to: "codex agent in cook session, window 2".into(),
+                    state: "waiting".into(),
+                    last: String::new(),
+                },
+            },
+            10,
+        );
+        let confirmed = slot.confirm("c1", 0, confirm::Reply::Yes).unwrap();
+        let answer = execute(confirmed, pipeline).await;
+        assert_eq!(
+            answer.reply,
+            "Closed the codex agent in cook session, window 2."
+        );
     }
 }

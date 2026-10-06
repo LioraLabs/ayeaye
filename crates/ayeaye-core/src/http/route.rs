@@ -105,8 +105,8 @@ pub const SEND: &str = "/api/send";
 pub const SPAWN: &str = "/api/spawn";
 
 /// Killing a pane. The same, and the one endpoint here that destroys
-/// something.
-const KILL: &str = "/api/kill";
+/// something; also where a confirmed Butler close goes.
+pub const KILL: &str = "/api/kill";
 
 /// A clip of audio. A POST, and the only endpoint whose body is not text.
 const DICTATE: &str = "/api/dictate";

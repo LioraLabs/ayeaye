@@ -55,6 +55,7 @@ pub mod push;
 pub mod recap;
 pub mod spawn;
 pub mod status;
+pub mod stop_agent;
 pub mod tell;
 
 /// This machine's own daemon, read over its HTTP API: it already merges the
@@ -141,7 +142,8 @@ pub(crate) async fn perform_in(confirmed: &Confirmed, bin: Option<&Path>) -> Str
         | Write::Move { .. }
         | Write::Capture { .. }
         | Write::Spawn { .. }
-        | Write::Handoff { .. } => "I can't do that from here.".into(),
+        | Write::Handoff { .. }
+        | Write::StopAgent { .. } => "I can't do that from here.".into(),
     }
 }
 
@@ -214,6 +216,7 @@ pub const WRITERS: &[Writer] = &[
     handoff::HOMELAB,
     blog_idea::WRITER,
     push::WRITER,
+    stop_agent::WRITER,
 ];
 
 /// The transcript as lowercase words, padded with spaces so whole-word phrases
@@ -285,6 +288,23 @@ pub fn readback(write: &Write) -> String {
         } => format!(
             "Make a backlog ticket in {project_name}: \"{title}\"? Say yes to make it, or no to cancel."
         ),
+        Write::StopAgent {
+            to, state, last, ..
+        } => {
+            // A quoted sentence already ends itself.
+            let stop = if last.ends_with(['.', '!', '?']) {
+                ""
+            } else {
+                "."
+            };
+            let doing = match (state.is_empty(), last.is_empty()) {
+                (true, true) => String::new(),
+                (false, true) => format!(" It's {state}."),
+                (true, false) => format!(" It last said \"{last}\"{stop}"),
+                (false, false) => format!(" It's {state}, last said \"{last}\"{stop}"),
+            };
+            format!("Close the {to}?{doing} Say yes to close it, or no to cancel.")
+        }
     }
 }
 

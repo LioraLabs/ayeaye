@@ -137,7 +137,7 @@ pub fn asked(name: &str) -> Option<&'static str> {
         "edit_issue" => "changing a ticket",
         "agents" => "a list of your agents",
         "answer_prompt" => "answering an agent's prompt",
-        "stop_agent" => "closing an agent",
+        STOP_AGENT => "closing an agent",
         "clean_up" => "a clean-up",
         "cancel" => "stopping",
         OUT_OF_SCOPE => "something I can't do",
@@ -184,6 +184,8 @@ pub const HOMELAB_ACTION: &str = "homelab_action";
 pub const MOVE_ISSUE: &str = "move_issue";
 /// The intent for making a backlog ticket from what was said.
 pub const CAPTURE_ISSUE: &str = "capture_issue";
+/// The intent for closing one agent pane.
+pub const STOP_AGENT: &str = "stop_agent";
 
 const STOP: &[&str] = &[
     "a", "an", "and", "the", "of", "to", "in", "on", "at", "for", "is", "it", "its", "my", "me",
@@ -970,7 +972,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["pane"],
     },
     Intent {
-        name: "stop_agent",
+        name: STOP_AGENT,
         description: "close or kill one named agent pane",
         examples: &[
             "kill the codex pane in cook",

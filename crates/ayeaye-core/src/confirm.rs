@@ -160,6 +160,14 @@ pub enum Write {
         label: String,
         spec: String,
     },
+    /// Close the agent pane `pane` (a qualified pane id, read aloud as `to`),
+    /// which was last `state` and last said `last`.
+    StopAgent {
+        pane: String,
+        to: String,
+        state: String,
+        last: String,
+    },
 }
 
 impl Write {
@@ -177,6 +185,7 @@ impl Write {
             Write::Notify { .. } | Write::Push { .. } => "Push to your phone".to_string(),
             Write::Move { key, to, .. } => format!("Move {key} to {to}"),
             Write::Capture { project_name, .. } => format!("New ticket in {project_name}"),
+            Write::StopAgent { to, .. } => format!("Close the {to}"),
         }
     }
 
@@ -188,6 +197,7 @@ impl Write {
             Write::BlogIdea { idea, .. } => idea,
             Write::Notify { text, .. } | Write::Push { text, .. } => text,
             Write::Move { title, .. } | Write::Capture { title, .. } => title,
+            Write::StopAgent { last, .. } => last,
         }
     }
 }
