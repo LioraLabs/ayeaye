@@ -389,7 +389,7 @@ async fn routed_with(router_port: Option<u16>, limits: Limits) -> (Fixture, Fake
     let pipeline = fakes
         .pipeline(router_port.unwrap_or(fakes.port))
         .with_app(None);
-    let manager = Manager::route(pipeline, limits);
+    let manager = Manager::logged(pipeline, limits, root.join("state/butler/turns.jsonl"));
     (Fixture::serve(root, manager).await, fakes)
 }
 
@@ -490,6 +490,46 @@ async fn a_move_is_read_back_and_written_only_after_a_yes() {
     let v = say("no").await;
     assert_eq!(last(&v)["text"], "Okay, I won't do it.");
     assert_eq!(mvs().lines().count(), 1, "a no moved something");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn every_turn_and_its_outcome_is_logged_for_retraining() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("review-issue"), "").unwrap();
+    fakes.script(json!({"intent": {"move_issue": 0.9, "out_of_scope": 0.1}, "target": {"issue:PROJ-9": 0.9}}));
+    let turns = fakes.root.join("state/butler/turns.jsonl");
+
+    say(&f, "approve the launch post").await;
+    say_again(&f, "no").await;
+    let lines: Vec<Value> = std::fs::read_to_string(&turns)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    let turn = &lines[0];
+    assert_eq!(turn["event"], "turn");
+    assert_eq!(turn["text"], "approve the launch post");
+    assert_eq!(turn["resumed"], false);
+    assert_eq!(turn["proposed"], true);
+    assert_eq!(turn["trace"]["intent"], "move_issue");
+    assert_eq!(turn["trace"]["target"], "issue:PROJ-9");
+    assert_eq!(turn["trace"]["intents"][0], json!(["move_issue", 0.9]));
+    assert!(
+        turn["trace"]["shortlist"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t == "issue:PROJ-9"),
+        "{turn}"
+    );
+    assert!(
+        turn["reply"].as_str().unwrap().starts_with("Move PROJ-9"),
+        "{turn}"
+    );
+    assert_eq!(lines[1]["event"], "no");
+    assert!(lines[1]["at"].as_u64().unwrap() >= turn["at"].as_u64().unwrap());
     f.close().await;
 }
 

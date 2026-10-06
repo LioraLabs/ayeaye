@@ -579,6 +579,11 @@ pub struct Trace {
     pub target: Option<String>,
     pub intent_p: Option<f64>,
     pub target_p: Option<f64>,
+    /// Kev's probabilities, best first, and the targets it was offered: what
+    /// a retrain needs to see where it was unsure.
+    pub intents: Vec<(String, f64)>,
+    pub targets: Vec<(String, f64)>,
+    pub shortlist: Vec<String>,
     pub prompt_tokens: Option<u64>,
     /// Why the phraser gave nothing, so a down phraser is not read as an
     /// ungrounded draft.
@@ -780,6 +785,9 @@ impl Pipeline {
         out.trace.target = routed.target.clone();
         out.trace.intent_p = Some(routed.intent_p);
         out.trace.target_p = Some(routed.target_p);
+        out.trace.intents = routed.intents.clone();
+        out.trace.targets = routed.targets.clone();
+        out.trace.shortlist = routed.shortlist.clone();
 
         let kinds = intent(&routed.intent).map_or(&[][..], |i| i.target_kinds);
         let targetless = kinds.is_empty()

@@ -1,7 +1,9 @@
 //! Butler's chat: HTTP exposes snapshots and specific actions, answered by the route pipeline.
 use std::collections::VecDeque;
 use std::future::Future;
+use std::io::Write as _;
 use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -174,6 +176,8 @@ pub struct Manager {
     state: Arc<Mutex<State>>,
     /// The request in flight.
     task: Mutex<Option<JoinHandle<()>>>,
+    /// Where every turn and confirmation outcome is logged; `None` logs nothing.
+    turns: Option<PathBuf>,
 }
 impl Manager {
     pub fn from_env() -> Arc<Self> {
@@ -182,13 +186,22 @@ impl Manager {
             crate::config::locate_cliban(),
         )
         .map(Arc::new);
-        Self::build(route, Limits::default())
+        let turns = crate::config::state_dir().map(|dir| dir.join("butler/turns.jsonl"));
+        Self::build(route, Limits::default(), turns)
     }
     /// A Manager over the given pipeline, for tests.
     pub fn route(pipeline: Pipeline, limits: Limits) -> Arc<Self> {
-        Self::build(Ok(Arc::new(pipeline)), limits)
+        Self::build(Ok(Arc::new(pipeline)), limits, None)
     }
-    fn build(route: Result<Arc<Pipeline>, String>, limits: Limits) -> Arc<Self> {
+    /// A tested Manager that logs its turns to `turns`.
+    pub fn logged(pipeline: Pipeline, limits: Limits, turns: PathBuf) -> Arc<Self> {
+        Self::build(Ok(Arc::new(pipeline)), limits, Some(turns))
+    }
+    fn build(
+        route: Result<Arc<Pipeline>, String>,
+        limits: Limits,
+        turns: Option<PathBuf>,
+    ) -> Arc<Self> {
         let mut random = [0u8; 16];
         OsRng.fill_bytes(&mut random);
         Arc::new(Self {
@@ -219,6 +232,7 @@ impl Manager {
             route,
             limits,
             task: Mutex::new(None),
+            turns,
         })
     }
     pub fn configure_app(&self, base: String, token: String) {
@@ -320,14 +334,19 @@ impl Manager {
                     (
                         Some(confirm::Pending::Confirm { id, .. }),
                         Some(r @ (confirm::Reply::Yes | confirm::Reply::NewAgent)),
-                    ) => confirmed = s.slot.confirm(&id, now, r),
+                    ) => {
+                        log(self.turns.as_deref(), json!({"event": outcome(r)}));
+                        confirmed = s.slot.confirm(&id, now, r)
+                    }
                     (Some(confirm::Pending::Confirm { .. }), Some(confirm::Reply::No)) => {
+                        log(self.turns.as_deref(), json!({"event": "no"}));
                         s.slot.clear();
                         s.answer_aside(&request.text, WONT_SEND);
                         drop(s);
                         return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
                     }
                     (Some(confirm::Pending::Clarify(_)), Some(confirm::Reply::No)) => {
+                        log(self.turns.as_deref(), json!({"event": "never_mind"}));
                         s.slot.clear();
                         s.answer_aside(&request.text, NEVER_MIND);
                         drop(s);
@@ -385,11 +404,28 @@ impl Manager {
                     ));
                 }
                 let pipeline = Arc::clone(pipeline);
+                let turns = self.turns.clone();
                 let work = async move {
-                    match asked {
+                    let resumed = asked.is_some();
+                    let answer = match asked {
                         Some(c) => pipeline.resume(c, &text, &history, deadline).await,
                         None => pipeline.answer(&text, &history, deadline).await,
-                    }
+                    };
+                    log(
+                        turns.as_deref(),
+                        json!({
+                            "event": "turn",
+                            "text": text,
+                            "history": history,
+                            "resumed": resumed,
+                            "trace": answer.trace,
+                            "reply": answer.reply,
+                            "proposed": answer.proposal.is_some(),
+                            "asked": answer.clarify.as_ref()
+                                .map(|c| c.options.iter().map(|t| &t.id).collect::<Vec<_>>()),
+                        }),
+                    );
+                    answer
                 };
                 Ok(self.launch(s, generation, id, work))
             }
@@ -399,6 +435,7 @@ impl Manager {
                 // A pending confirmation or question survives an interrupt:
                 // only a new request, a no, or expiry cancels it.
                 if s.view.phase == "running" {
+                    log(self.turns.as_deref(), json!({"event": "interrupt"}));
                     self.abort_task();
                     if let Some(line) = s.sending.take() {
                         s.message(
@@ -436,6 +473,7 @@ impl Manager {
                     if !held {
                         return Err(unknown());
                     }
+                    log(self.turns.as_deref(), json!({"event": "no"}));
                     s.slot.clear();
                     s.answer_aside("", WONT_SEND);
                     drop(s);
@@ -445,6 +483,7 @@ impl Manager {
                     .slot
                     .confirm(&request.id, now, confirm::Reply::Yes)
                     .ok_or_else(unknown)?;
+                log(self.turns.as_deref(), json!({"event": "yes"}));
                 s.sending = Some(sending(&confirmed));
                 let (id, generation) = s.begin();
                 Ok(self.launch(s, generation, id, execute(confirmed, Arc::clone(pipeline))))
@@ -540,6 +579,32 @@ fn clip(text: &str, max: usize) -> (String, bool) {
 const NEVER_MIND: &str = "Okay, never mind.";
 const WONT_SEND: &str = "Okay, I won't do it.";
 const NOTHING_WAITING: &str = "There's nothing waiting for a yes or no, so I didn't do anything.";
+
+fn outcome(reply: confirm::Reply) -> &'static str {
+    match reply {
+        confirm::Reply::Yes => "yes",
+        confirm::Reply::No => "no",
+        confirm::Reply::NewAgent => "new_one",
+    }
+}
+
+/// Append one line to the turn log. A log that cannot be written never fails
+/// the turn it describes.
+// ponytail: grows forever; rotate if it ever gets large.
+fn log(path: Option<&Path>, mut line: Value) {
+    let Some(path) = path else { return };
+    line["at"] = json!(now_ms());
+    let _ = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| {
+            std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+        })
+        .and_then(|mut file| writeln!(file, "{line}"));
+}
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -831,7 +896,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_confirmed_write_that_overran_says_it_may_not_have_landed() {
-        let manager = Manager::build(Err(String::new()), Limits::default());
+        let manager = Manager::build(Err(String::new()), Limits::default(), None);
         let limits = Limits {
             route: Duration::from_millis(50),
             ..Limits::default()
@@ -878,7 +943,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_pipeline_that_failed_to_build_is_reported_and_answers_503() {
-        let manager = Manager::build(Err("why".into()), Limits::default());
+        let manager = Manager::build(Err("why".into()), Limits::default(), None);
         assert_eq!(manager.snapshot().error.as_deref(), Some("why"));
         let answered = manager.action("send", br#"{"text":"hi"}"#).await;
         assert_eq!(answered.status, 503);
@@ -887,7 +952,7 @@ mod tests {
 
     #[test]
     fn fail_clears_the_pending_slot() {
-        let manager = Manager::build(Err(String::new()), Limits::default());
+        let manager = Manager::build(Err(String::new()), Limits::default(), None);
         held(&manager, "c1");
         let mut s = manager.state.lock().unwrap();
         s.fail("gone");
@@ -941,7 +1006,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_panicking_answer_settles_with_an_error_instead_of_running_forever() {
-        let manager = Manager::build(Err(String::new()), Limits::default());
+        let manager = Manager::build(Err(String::new()), Limits::default(), None);
         let (generation, id) = {
             let mut s = manager.state.lock().unwrap();
             let id = s.id();
