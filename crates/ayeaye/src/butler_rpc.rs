@@ -944,6 +944,7 @@ mod tests {
             to: "work pane".into(),
             text: "hi".into(),
             relay: false,
+            state: None,
         };
         let mut s = manager.state.lock().unwrap();
         let expires = now_ms() + 60_000;
@@ -1088,6 +1089,7 @@ mod tests {
                     to: "work pane".into(),
                     text: "hi".into(),
                     relay: false,
+                    state: None,
                 },
                 "That was a message for the work pane, not a new agent, so I didn't send it.",
             ),

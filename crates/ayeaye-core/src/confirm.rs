@@ -12,6 +12,7 @@
 //! crate reads no clock.
 
 use crate::route::{self, Target};
+use crate::session::status::State;
 
 /// How long a confirmation waits before it lapses.
 pub const TTL_MS: u64 = 60_000;
@@ -98,12 +99,14 @@ pub fn reply(text: &str) -> Option<Reply> {
 pub enum Write {
     /// Type `text` into the pane `pane` (a qualified pane id) and submit it.
     /// `to` is how the pane reads aloud; `relay` when the user named a
-    /// file-only helper and this goes to its parent instead.
+    /// file-only helper and this goes to its parent instead. `state` is the
+    /// pane's when it was proposed, for the readback.
     Tell {
         pane: String,
         to: String,
         text: String,
         relay: bool,
+        state: Option<State>,
     },
     /// Start `agent` in the checkout `dir` with `prompt` as its opening message.
     /// `place` is how the directory reads aloud; `summary` is what is spoken of the prompt.
@@ -306,6 +309,7 @@ mod tests {
                 to: "codex agent".into(),
                 text: "run the tests".into(),
                 relay: false,
+                state: None,
             },
         }
     }

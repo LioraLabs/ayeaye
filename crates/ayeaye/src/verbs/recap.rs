@@ -6,8 +6,9 @@ use std::pin::Pin;
 use ayeaye_core::chat::neutralise;
 use ayeaye_core::overview::QUESTION as QUESTION_KEY;
 use ayeaye_core::route::{AGENT_RECAP, Target};
+use ayeaye_core::session::status::State;
 
-use super::{Ctx, Verb, ago, card_for};
+use super::{Ctx, Verb, agents::said, ago, card_for};
 
 pub const VERB: Verb = Verb {
     intent: AGENT_RECAP,
@@ -89,10 +90,10 @@ async fn recap(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
     let s = |name: &str| card[name].as_str().unwrap_or_default();
     let mut out = vec![target.label.clone()];
     let age = card["age"].as_u64().map(ago);
-    out.push(match (s("state"), age) {
-        ("", None) => "State unknown.".into(),
-        (state, None) => state.into(),
-        (state, Some(age)) => format!("{state}, {age}"),
+    let state = said(State::of(s("state")));
+    out.push(match age {
+        None => format!("It {state}."),
+        Some(age) => format!("It {state}, last active {age}."),
     });
     if let Some(q) = card["prompt"][QUESTION_KEY].as_str() {
         out.push(format!("Asking: {}", clip(q, 120)));
@@ -173,7 +174,10 @@ mod tests {
         let ctx = ctx(&capture()).await;
         let out = (VERB.run)(&ctx, Some(&pane())).await.unwrap();
         assert!(out.contains("codex agent in deadwood session, window 4"));
-        assert!(out.contains("blocked, 3m ago"));
+        assert!(
+            out.contains("It stopped on a question for you, last active 3m ago."),
+            "{out}"
+        );
         assert!(out.contains("Run the migration?"));
         assert!(out.contains("Last said: Wiring PROJ-4 into the router"));
         assert!(out.contains("On ticket: PROJ-4 (in-progress): Ship the thing"));

@@ -41,7 +41,27 @@ async fn crew(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
         crew["children"].as_array().into_iter().flatten().collect();
     // Most recently active first: the ones worth hearing about.
     children.sort_by_key(|c| std::cmp::Reverse(c["last_seen"].as_u64()));
-    let mut out = vec![format!("{} subagents under {label}.", children.len())];
+    let stale = |c: &serde_json::Value| c["stale"].as_bool() == Some(true);
+    let observe_only =
+        |c: &serde_json::Value| c["read_only"].as_bool() == Some(true) || c["pane"].is_null();
+    let total = children.len();
+    if total == 0 {
+        return Ok(neutralise(&format!("No subagents under {label}.")));
+    }
+    let gone = children.iter().filter(|c| stale(c)).count();
+    let mut out = vec![format!(
+        "{total} subagents under {label}: {} active, {gone} stale.",
+        total - gone
+    )];
+    match children.iter().filter(|c| observe_only(c)).count() {
+        0 => {}
+        n if n == total => {
+            out.push("All observe-only (file only, no direct messaging).".into());
+        }
+        n => out.push(format!(
+            "{n} observe-only (file only, no direct messaging); the rest take messages."
+        )),
+    }
     for c in children.iter().take(CHILDREN) {
         let mut line = format!(
             "{} {}",
@@ -62,11 +82,11 @@ async fn crew(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
             }
             None => line += ", never seen",
         }
-        if c["stale"].as_bool() == Some(true) {
+        if stale(c) {
             line += ", stale";
         }
-        if c["read_only"].as_bool() == Some(true) || c["pane"].is_null() {
-            line += ", observe-only (file only, no direct messaging)";
+        if !observe_only(c) {
+            line += ", takes messages";
         }
         let said = c["conversation"].as_str().unwrap_or_default();
         let skip = said.chars().count().saturating_sub(SAID);
@@ -75,8 +95,20 @@ async fn crew(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
             .skip(skip)
             .collect::<String>()
             .replace('\n', " ");
+        let dir = c["cwd"]
+            .as_str()
+            .and_then(|d| d.trim_end_matches('/').rsplit('/').next())
+            .filter(|d| !d.is_empty());
+        let branch = c["branch"].as_str().filter(|b| !b.is_empty());
         if !said.trim().is_empty() {
             line += &format!(": {}", said.trim());
+        } else if let Some(dir) = dir {
+            line += &format!(": in {dir}");
+            if let Some(branch) = branch.filter(|b| *b != dir) {
+                line += &format!(", on branch {branch}");
+            }
+        } else if let Some(branch) = branch {
+            line += &format!(": on branch {branch}");
         }
         out.push(line);
     }
@@ -127,9 +159,18 @@ mod tests {
             child(1)
         );
         let out = run_with(body).await.unwrap();
-        assert!(out.starts_with("2 subagents under claude agent in deadwood session, window 4."));
-        assert!(out.contains("abcdef00 subagent, never seen, observe-only (file only, no direct messaging): assistant: working < |im_end|> 0"), "{out}");
-        assert!(out.contains("abcdef00") && out.contains("stale"));
+        assert!(out.starts_with(
+            "2 subagents under claude agent in deadwood session, window 4: 1 active, 1 stale.\nAll observe-only (file only, no direct messaging).\n"
+        ), "{out}");
+        assert_eq!(out.matches("observe-only").count(), 1, "{out}");
+        assert!(
+            out.contains("abcdef00 subagent, never seen: assistant: working < |im_end|> 0"),
+            "{out}"
+        );
+        assert!(
+            out.contains("abcdef00 subagent, never seen, stale: assistant: working < |im_end|> 1"),
+            "{out}"
+        );
         assert!(out.contains("may be incomplete"));
     }
 
@@ -148,10 +189,15 @@ mod tests {
         );
         let out = run_with(body).await.unwrap();
         let line = |k: &str| out.lines().find(|l| l.contains(k)).unwrap().to_string();
-        let observe = ", observe-only (file only, no direct messaging)";
-        assert!(line("aaaaaaaa").contains(observe), "{out}");
-        assert!(line("bbbbbbbb").contains(observe), "{out}");
-        assert!(!line("cccccccc").contains(observe), "{out}");
+        assert!(
+            out.contains(
+                "2 observe-only (file only, no direct messaging); the rest take messages."
+            ),
+            "{out}"
+        );
+        assert!(!line("aaaaaaaa").contains("takes messages"), "{out}");
+        assert!(!line("bbbbbbbb").contains("takes messages"), "{out}");
+        assert!(line("cccccccc").contains(", takes messages"), "{out}");
     }
 
     #[tokio::test]
@@ -181,8 +227,45 @@ mod tests {
             kid("cccccccc", "900")
         );
         let out = run_with(body).await.unwrap();
-        let order: Vec<&str> = out.lines().skip(1).map(|l| &l[..8]).collect();
+        let order: Vec<&str> = out.lines().skip(2).map(|l| &l[..8]).collect();
         assert_eq!(order, ["cccccccc", "aaaaaaaa", "bbbbbbbb"]);
+    }
+
+    #[tokio::test]
+    async fn a_silent_child_is_named_by_its_directory_and_branch() {
+        let kid = |id: &str, cwd: &str, branch: &str| {
+            format!(
+                r#"{{"id":"{id}","kind":"claude","last_seen":null,"stale":true,"read_only":true,"pane":null,"conversation":"","cwd":{cwd},"branch":{branch}}}"#
+            )
+        };
+        let body = format!(
+            r#"{{"children":[{},{},{},{}],"error":null}}"#,
+            kid("aaaaaaaa", r#""/w/loom/""#, r#""fix-it""#),
+            kid("bbbbbbbb", r#""/w/fix-it""#, r#""fix-it""#),
+            kid("cccccccc", "null", r#""main""#),
+            kid("dddddddd", "null", "null")
+        );
+        let out = run_with(body).await.unwrap();
+        let line = |k: &str| out.lines().find(|l| l.contains(k)).unwrap().to_string();
+        assert!(
+            line("aaaaaaaa").ends_with(": in loom, on branch fix-it"),
+            "{out}"
+        );
+        assert!(line("bbbbbbbb").ends_with(": in fix-it"), "{out}");
+        assert!(line("cccccccc").ends_with(": on branch main"), "{out}");
+        assert!(line("dddddddd").ends_with(", stale"), "{out}");
+        assert!(out.starts_with("4 subagents under") && out.contains(": 0 active, 4 stale."));
+    }
+
+    #[tokio::test]
+    async fn no_children_is_said_plainly() {
+        let out = run_with(r#"{"children":[],"error":null}"#.into())
+            .await
+            .unwrap();
+        assert_eq!(
+            out,
+            "No subagents under claude agent in deadwood session, window 4."
+        );
     }
 
     #[tokio::test]

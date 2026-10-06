@@ -219,7 +219,16 @@ pub fn observe(root: &Path, session: &Session, pane: &str) -> Value {
             .and_then(|m| m.modified().ok())
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|t| t.as_secs());
-        children.push(json!({"id":id,"parent_id":parent,"kind":session.kind.as_str(),"state":"unknown",
+        // Where the child works, to name it by when it has said nothing.
+        let meta = if session.kind == Kind::Codex {
+            &record["payload"]
+        } else {
+            &record
+        };
+        let branch = meta["gitBranch"]
+            .as_str()
+            .or(meta["git"]["branch"].as_str());
+        children.push(json!({"id":id,"cwd":meta["cwd"].as_str(),"branch":branch,"parent_id":parent,"kind":session.kind.as_str(),"state":"unknown",
             "last_seen":last_seen,"stale":last_seen.is_none_or(|t|now().saturating_sub(t)>300),
             "read_only":true,"pane":null,"parent_pane":pane,"source":format!("/api/crew?pane={}", form_urlencoded::byte_serialize(pane.as_bytes()).collect::<String>()),
             "conversation":excerpt(&path,session.kind)}));

@@ -236,12 +236,35 @@ pub(super) fn has(words: &str, phrase: &str) -> bool {
 pub fn readback(write: &Write) -> String {
     match write {
         Write::Tell {
-            to, text, relay, ..
-        } if *relay => format!(
-            "Its helpers can't take messages directly. Send \"{text}\" to their parent, the {to}, instead? Say yes to send it, or no to cancel."
-        ),
-        Write::Tell { to, text, .. } => {
-            format!("Send \"{text}\" to the {to}? Say yes to send it, or no to cancel.")
+            to,
+            text,
+            relay,
+            state,
+            ..
+        } => {
+            use ayeaye_core::session::status::State;
+            let now = state.map(|s| {
+                let queue = matches!(s, State::Working | State::Running | State::Delegating);
+                format!(
+                    " {}{}.",
+                    agents::said(Some(s)),
+                    if queue { ", so this will queue" } else { "" }
+                )
+            });
+            match (relay, now) {
+                (true, None) => format!(
+                    "Its helpers can't take messages directly. Send \"{text}\" to their parent, the {to}, instead? Say yes to send it, or no to cancel."
+                ),
+                (true, Some(now)) => format!(
+                    "Its helpers can't take messages directly. Their parent, the {to},{now} Send \"{text}\" to it instead? Say yes to send it, or no to cancel."
+                ),
+                (false, None) => {
+                    format!("Send \"{text}\" to the {to}? Say yes to send it, or no to cancel.")
+                }
+                (false, Some(now)) => format!(
+                    "The {to}{now} Send \"{text}\" to it? Say yes to send it, or no to cancel."
+                ),
+            }
         }
         Write::Spawn {
             agent,

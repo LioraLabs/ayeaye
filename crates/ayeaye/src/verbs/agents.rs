@@ -35,6 +35,21 @@ fn run<'a>(
     Box::pin(agents_brief(ctx, target))
 }
 
+/// What a state means, as a phrase after the agent: "the codex ... finished
+/// its turn and is waiting for you". Every answer that speaks a state says it
+/// this way.
+pub(crate) fn said(state: Option<State>) -> &'static str {
+    match state {
+        Some(State::Blocked) => "stopped on a question for you",
+        Some(State::Waiting) => "finished its turn and is waiting for you",
+        Some(State::Working) => "is working",
+        Some(State::Running) => "is running a tool",
+        Some(State::Delegating) => "is waiting on background agents of its own",
+        Some(State::Gone) => "is gone; its transcript can't be read",
+        None => "is in a state I don't know",
+    }
+}
+
 /// One agent pane off the overview.
 pub(crate) struct Agent<'a> {
     /// The card's pane id, `host/%N`, as the daemon addresses it.
@@ -162,14 +177,13 @@ async fn agents_brief(ctx: &Ctx, scope: Option<&Target>) -> Result<String, Strin
     ));
     for agent in &found {
         let s = |name: &str| agent.card[name].as_str().unwrap_or_default();
-        let state = word(agent.state);
-        let mut first = state.chars();
+        let mut first = agent.label.chars();
         let mut line: String = first
             .next()
             .into_iter()
             .flat_map(char::to_uppercase)
             .collect();
-        line += &format!("{}: {}", first.as_str(), agent.label);
+        line += &format!("{} {}", first.as_str(), said(agent.state));
         if let Some(age) = agent.age {
             line += &format!(", last active {}", ago(age));
         }
@@ -212,10 +226,10 @@ mod tests {
             [
                 "Couldn't read panes on mini.",
                 "4 agents: 1 blocked, 1 waiting, 1 working, 1 gone.",
-                "Blocked: the claude in loom, window 2, on workmac, last active 3m ago",
-                "Waiting: the codex in deadwood, window 4, last active 2h ago",
-                "Working: the claude in ayeaye-butler, window 2, last active just now, on PROJ-4 (in-progress): Ship the thing",
-                "Gone: the claude in ayeaye, window 3",
+                "The claude in loom, window 2, on workmac stopped on a question for you, last active 3m ago",
+                "The codex in deadwood, window 4 finished its turn and is waiting for you, last active 2h ago",
+                "The claude in ayeaye-butler, window 2 is working, last active just now, on PROJ-4 (in-progress): Ship the thing",
+                "The claude in ayeaye, window 3 is gone; its transcript can't be read",
             ],
             "{out}"
         );
@@ -228,7 +242,7 @@ mod tests {
             host.contains("1 agent in host workmac: 1 blocked."),
             "{host}"
         );
-        assert_eq!(host.matches(": the ").count(), 1, "{host}");
+        assert_eq!(host.matches("\nThe ").count(), 1, "{host}");
 
         let project = brief(Some(Target::project("AYE", "Ayeaye"))).await;
         assert!(

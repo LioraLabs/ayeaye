@@ -978,7 +978,9 @@ fn private_pane(private: &common::Private) -> (String, String) {
 }
 
 fn readback(label: &str) -> String {
-    format!("Send \"echo hello-there\" to the {label}? Say yes to send it, or no to cancel.")
+    format!(
+        "The {label} finished its turn and is waiting for you. Send \"echo hello-there\" to it? Say yes to send it, or no to cancel."
+    )
 }
 
 struct Shell {

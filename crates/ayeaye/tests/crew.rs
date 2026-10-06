@@ -10,7 +10,7 @@ fn canonical_parentage_partial_records_and_containment() {
     fs::create_dir_all(&root).unwrap();
     let parent = "12345678-parent-full";
     let write = |name: &str, id: &str, ancestor: &str| {
-        fs::write(root.join(name),format!("{}\n{}\n",json!({"type":"session_meta","payload":{"id":id,"parent_thread_id":ancestor}}),json!({"type":"response_item","payload":{"role":"assistant","content":[{"text":"Source transcript"}]}}))).unwrap();
+        fs::write(root.join(name),format!("{}\n{}\n",json!({"type":"session_meta","payload":{"id":id,"parent_thread_id":ancestor,"cwd":"/w/thing","git":{"branch":"fix-it"}}}),json!({"type":"response_item","payload":{"role":"assistant","content":[{"text":"Source transcript"}]}}))).unwrap();
     };
     write("parent.jsonl", parent, "");
     write("one.jsonl", "12345678-child-one", parent);
@@ -48,6 +48,8 @@ fn canonical_parentage_partial_records_and_containment() {
         assert_eq!(child["read_only"], true);
         assert_eq!(child["pane"], serde_json::Value::Null);
         assert_eq!(child["state"], "unknown");
+        assert_eq!(child["cwd"], "/w/thing");
+        assert_eq!(child["branch"], "fix-it");
         assert!(
             child["conversation"]
                 .as_str()
@@ -78,7 +80,7 @@ fn claude_children_need_parent_directory_and_metadata() {
     .unwrap();
     fs::write(
         dir.join("agent-worker-full.jsonl"),
-        "{\"sessionId\":\"parent-full\",\"agentId\":\"worker-full\",\"isSidechain\":true}\n",
+        "{\"sessionId\":\"parent-full\",\"agentId\":\"worker-full\",\"isSidechain\":true,\"cwd\":\"/w/thing\",\"gitBranch\":\"fix-it\"}\n",
     )
     .unwrap();
     fs::write(
@@ -93,5 +95,7 @@ fn claude_children_need_parent_directory_and_metadata() {
     );
     assert_eq!(data["children"].as_array().unwrap().len(), 1);
     assert_eq!(data["children"][0]["id"], "worker-full");
+    assert_eq!(data["children"][0]["cwd"], "/w/thing");
+    assert_eq!(data["children"][0]["branch"], "fix-it");
     fs::remove_dir_all(root).unwrap();
 }
