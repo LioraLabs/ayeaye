@@ -888,6 +888,7 @@ impl Pipeline {
         deadline: Instant,
         out: &mut Answer,
     ) -> String {
+        let failed = &relevant(failed, intent);
         let (text, turns) = (ctx.text.as_str(), ctx.turns.as_slice());
         let target = target.as_ref();
         let begun = Instant::now();
@@ -1110,6 +1111,26 @@ pub(super) fn ago(secs: u64) -> String {
     }
 }
 
+/// The failed sources an intent could have used: a status answer is not
+/// incomplete for a panes list it never reads.
+fn relevant(failed: &[String], intent_name: &str) -> Vec<String> {
+    let kinds = intent(intent_name).map_or(&[][..], |i| i.target_kinds);
+    let uses = |k: &str| kinds.contains(&k);
+    failed
+        .iter()
+        .filter(|f| match f.as_str() {
+            "projects" => uses("project"),
+            "milestone lists" => uses(MILESTONE),
+            "issues" => uses("issue"),
+            "hosts" => uses(HOST),
+            "panes and hosts" => uses(PANE) || uses(HOST),
+            p if p.starts_with("panes") => uses(PANE),
+            _ => true,
+        })
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1219,6 +1240,68 @@ mod tests {
         let (targets, failed) = candidates(&cliban, None, Some(&app), None, &[PANE]).await;
         assert!(targets.is_empty());
         assert_eq!(failed, ["panes"]);
+    }
+
+    #[test]
+    fn a_failed_source_counts_only_for_an_intent_that_reads_it() {
+        let failed: Vec<String> = [
+            "projects",
+            "milestone lists",
+            "issues",
+            "panes",
+            "panes on mini",
+            "hosts",
+            "panes and hosts",
+        ]
+        .map(String::from)
+        .into();
+        assert_eq!(
+            relevant(&failed, "status"),
+            ["projects", "milestone lists", "issues"]
+        );
+        assert_eq!(relevant(&failed, "needs_me"), Vec::<String>::new());
+        assert_eq!(relevant(&failed, "no-such-intent"), Vec::<String>::new());
+    }
+
+    /// The reply to "how is kite going" over a cliban that runs `board`.
+    async fn kite_status(board: &str) -> String {
+        let (cliban, _) = fakes::script("relevant-act", "cliban", board);
+        let app = fake_daemon(vec![("/api/overview", OVERVIEW.to_string())]).await;
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline = Pipeline::from_settings(&settings, cliban.display().to_string())
+            .unwrap()
+            .with_app(Some(app))
+            .with_checkouts(None);
+        let asked = clarification(
+            "status",
+            "how is kite going",
+            vec![
+                Target::project("KITE", "kite"),
+                Target::project("TOY", "toy"),
+            ],
+            None,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        pipeline.resume(asked, "kite", &[], deadline).await.reply
+    }
+
+    #[tokio::test]
+    async fn a_status_answer_is_not_called_incomplete_for_panes_it_never_listed() {
+        let said = kite_status(
+            r#"case "$*" in "project show KITE --brief") echo 'Project KITE, kite.';; esac"#,
+        )
+        .await;
+        assert!(said.contains("Project KITE"), "{said}");
+        assert!(!said.contains("incomplete"), "{said}");
+    }
+
+    #[tokio::test]
+    async fn a_status_answer_still_names_a_host_it_could_not_read() {
+        // An empty board leaves the agents block and the note after it as the
+        // brief's first lines, which is what a skipped phraser speaks.
+        let said = kite_status("true").await;
+        assert!(said.contains("Couldn't read panes on mini."), "{said}");
+        assert!(!said.contains("incomplete"), "{said}");
     }
 
     #[tokio::test]

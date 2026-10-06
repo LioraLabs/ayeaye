@@ -911,7 +911,9 @@ pub const INTENTS: &[Intent] = &[
             "show me everything I've set up for later",
             "delete the recurring weekly job",
         ],
-        target_kinds: &["project", MILESTONE, "issue", "pane", "service", "host", "none"],
+        target_kinds: &[
+            "project", MILESTONE, "issue", "pane", "service", "host", "none",
+        ],
     },
     Intent {
         name: FLEET_HEALTH,

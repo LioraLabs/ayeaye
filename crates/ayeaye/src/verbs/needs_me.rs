@@ -8,9 +8,11 @@ use ayeaye_core::chat::neutralise;
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::overview::QUESTION as QUESTION_KEY;
 use ayeaye_core::route::{NEEDS_ME, Target};
+use ayeaye_core::session::status::State;
 use serde_json::Value;
 
 use super::{BRIEF_LINES, Ctx, Verb, ago, panes, status::show_with, unread_hosts};
+use crate::cliban::Cliban;
 
 pub const VERB: Verb = Verb {
     intent: NEEDS_ME,
@@ -51,6 +53,41 @@ fn in_review(json: &str) -> String {
         .join("\n")
 }
 
+/// The issues in review in `project` (`*` for all), named up to [`NAMED`] deep.
+/// `Err` when the board could not be read.
+pub(super) async fn in_review_lines(cliban: &Cliban, project: &str) -> Result<Vec<String>, String> {
+    let args = ["issue", "ls", "-p", project, "-s", "in-review"];
+    let text = show_with(cliban, &args, in_review).await?;
+    let all: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("In review:"))
+        .collect();
+    let mut named: Vec<String> = all.iter().take(NAMED).map(|l| l.to_string()).collect();
+    if all.len() > NAMED {
+        named.push(format!("plus {} more in review.", all.len() - NAMED));
+    }
+    Ok(named)
+}
+
+/// What an agent card asking for the user says: "Blocked: {label}, 3m ago,
+/// asking: {question}" or "Waiting for you: {label}, 3m ago"; `None` for any
+/// other state.
+pub(super) fn attention(label: &str, card: &Value) -> Option<String> {
+    let at = match card["age"].as_u64().map(ago) {
+        Some(when) => format!("{label}, {when}"),
+        None => label.to_string(),
+    };
+    match card["state"].as_str().and_then(State::of)? {
+        State::Blocked => {
+            let q = neutralise(card["prompt"][QUESTION_KEY].as_str().unwrap_or_default());
+            let q: String = q.chars().take(QUESTION).collect();
+            Some(format!("Blocked: {at}, asking: {q}"))
+        }
+        State::Waiting => Some(format!("Waiting for you: {at}")),
+        _ => None,
+    }
+}
+
 /// cliban's "KEY was completed: title" activity lines, newest first.
 fn finished(brief: &str) -> Vec<String> {
     brief
@@ -79,17 +116,13 @@ async fn pane_lines(ctx: &Ctx) -> Result<(Vec<String>, Vec<String>), String> {
             target.label,
             if when.is_empty() { "" } else { ", " }
         );
-        match card["state"].as_str() {
-            Some("blocked") => {
-                let q = neutralise(card["prompt"][QUESTION_KEY].as_str().unwrap_or_default());
-                let q: String = q.chars().take(QUESTION).collect();
-                blocked.push(format!("Blocked: {at}, asking: {q}"));
+        let line = attention(&target.label, card);
+        match card["state"].as_str().and_then(State::of) {
+            Some(State::Blocked) => blocked.extend(line),
+            Some(State::Waiting) => {
+                waiting.extend(line.map(|l| (card["age"].as_u64().unwrap_or(u64::MAX), l)))
             }
-            Some("waiting") => waiting.push((
-                card["age"].as_u64().unwrap_or(u64::MAX),
-                format!("Waiting for you: {at}"),
-            )),
-            Some("working") => {
+            Some(State::Working) => {
                 let last = neutralise(card["last"].as_str().unwrap_or_default());
                 let last: String = last.trim().chars().take(LAST).collect();
                 working.push(if last.is_empty() {
@@ -126,12 +159,7 @@ async fn pane_lines(ctx: &Ctx) -> Result<(Vec<String>, Vec<String>), String> {
 }
 
 async fn needs_me(ctx: &Ctx) -> Result<String, String> {
-    let board = show_with(
-        &ctx.cliban,
-        &["issue", "ls", "-p", "*", "-s", "in-review"],
-        in_review,
-    )
-    .await;
+    let board = in_review_lines(&ctx.cliban, "*").await;
     let panes = pane_lines(ctx).await;
     let (board, panes) = match (board, panes) {
         (Err(a), Err(b)) => return Err(format!("{a}; {b}")),
@@ -149,20 +177,7 @@ async fn needs_me(ctx: &Ctx) -> Result<String, String> {
         .unwrap_or_else(|_| vec!["Couldn't read what finished.".into()]);
     // The phraser speaks a few sentences from the top, so the agents lead and
     // the review list, usually the longest and stalest, comes last and short.
-    let review: Vec<String> = match board {
-        Ok(text) => {
-            let all: Vec<&str> = text
-                .lines()
-                .filter(|l| l.starts_with("In review:"))
-                .collect();
-            let mut named: Vec<String> = all.iter().take(NAMED).map(|l| l.to_string()).collect();
-            if all.len() > NAMED {
-                named.push(format!("plus {} more in review.", all.len() - NAMED));
-            }
-            named
-        }
-        Err(_) => vec!["Couldn't read the board.".into()],
-    };
+    let review = board.unwrap_or_else(|_| vec!["Couldn't read the board.".into()]);
     pane_part.extend(working);
     pane_part.extend(done);
     pane_part.extend(review);
