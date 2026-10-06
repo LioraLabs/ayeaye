@@ -192,6 +192,7 @@ pub const VERBS: &[Verb] = &[
     drops::VERB,
     agents::VERB,
     find_issues::VERB,
+    handoff::READ,
 ];
 
 /// A writer's proposal: the write to confirm, or the reason there is none.
@@ -220,6 +221,14 @@ pub const WRITERS: &[Writer] = &[
     push::WRITER,
     stop_agent::WRITER,
 ];
+
+/// The writer that serves `intent` for these words, if any: a homelab
+/// request that only reads logs or status goes to its verb instead.
+fn writer_for(intent: &str, text: &str) -> Option<&'static Writer> {
+    WRITERS.iter().find(|w| {
+        w.intent == intent && !(intent == handoff::HOMELAB.intent && handoff::reads(text))
+    })
+}
 
 /// The transcript as lowercase words, padded with spaces so whole-word phrases
 /// can be found by substring (see [`has`]).
@@ -831,7 +840,8 @@ impl Pipeline {
         out.trace.shortlist = routed.shortlist.clone();
 
         let kinds = intent(&routed.intent).map_or(&[][..], |i| i.target_kinds);
-        let reads = VERBS.iter().any(|v| v.intent == routed.intent);
+        let reads = writer_for(&routed.intent, text).is_none()
+            && VERBS.iter().any(|v| v.intent == routed.intent);
         let targetless =
             kinds.is_empty() || (!reads && !WRITERS.iter().any(|w| w.intent == routed.intent));
         let unsure = routed.target_p < ASK_BELOW;
@@ -916,7 +926,7 @@ impl Pipeline {
         let (text, turns) = (ctx.text.as_str(), ctx.turns.as_slice());
         let target = target.as_ref();
         let begun = Instant::now();
-        if let Some(writer) = WRITERS.iter().find(|w| w.intent == intent) {
+        if let Some(writer) = writer_for(intent, text) {
             let proposed = (writer.propose)(ctx, target).await;
             out.trace.act_ms = ms(begun);
             let mut said = match proposed {

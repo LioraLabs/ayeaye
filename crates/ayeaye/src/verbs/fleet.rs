@@ -20,7 +20,7 @@ pub const VERB: Verb = Verb {
 
 const PROBLEMS: usize = 30;
 const OKS: usize = 10;
-const CLIP: usize = 160;
+pub(super) const CLIP: usize = 160;
 const COOK_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn run<'a>(
@@ -31,16 +31,27 @@ fn run<'a>(
 }
 
 /// `^[a-z0-9_-]{1,32}$`: a verb never hands unvalidated text to a program.
-fn valid_service(name: &str) -> bool {
+pub(super) fn valid_service(name: &str) -> bool {
     (1..=32).contains(&name.len())
         && name
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
 }
 
-async fn health(ctx: &Ctx, target: Option<&Target>, cook: &str) -> Result<String, String> {
+pub(super) async fn health(
+    ctx: &Ctx,
+    target: Option<&Target>,
+    cook: &str,
+) -> Result<String, String> {
     let mut out = Vec::new();
-    match target.filter(|t| t.kind == SERVICE || t.kind == HOST) {
+    let mentioned = match target.filter(|t| t.kind == SERVICE || t.kind == HOST) {
+        Some(_) => None,
+        None => mention(ctx, &mut out),
+    };
+    match target
+        .filter(|t| t.kind == SERVICE || t.kind == HOST)
+        .or(mentioned.as_ref())
+    {
         Some(t) if t.kind == SERVICE => {
             let name = t.tail();
             if !valid_service(name) {
@@ -55,6 +66,136 @@ async fn health(ctx: &Ctx, target: Option<&Target>, cook: &str) -> Result<String
         }
     }
     Ok(neutralise(&out.join("\n")))
+}
+
+/// Words that say nothing about which thing was asked after.
+// ponytail: an unknown word is named only right before a status word or right
+// after reach/ping, so "the plex is down" works but "is plex in trouble" stays
+// silent. Ceiling: ask the router for the slot.
+const STOP: &[&str] = &[
+    "is",
+    "are",
+    "was",
+    "the",
+    "my",
+    "our",
+    "a",
+    "an",
+    "of",
+    "it",
+    "its",
+    "up",
+    "down",
+    "alive",
+    "running",
+    "online",
+    "offline",
+    "ok",
+    "okay",
+    "working",
+    "everything",
+    "all",
+    "green",
+    "homelab",
+    "fleet",
+    "server",
+    "servers",
+    "service",
+    "services",
+    "machine",
+    "machines",
+    "host",
+    "hosts",
+    "how",
+    "hows",
+    "doing",
+    "can",
+    "you",
+    "reach",
+    "check",
+    "on",
+    "still",
+    "what",
+    "whats",
+    "status",
+    "health",
+    "healthy",
+    "today",
+    "now",
+    "right",
+    "currently",
+    "any",
+    "anything",
+    "good",
+    "fine",
+    "well",
+    "to",
+    "for",
+    "in",
+    "this",
+    "that",
+    "there",
+    "i",
+    "me",
+    "do",
+    "does",
+    "tell",
+    "show",
+    "give",
+    "please",
+    "whether",
+    "if",
+    "so",
+    "far",
+    "wrong",
+    "problems",
+    "problem",
+];
+
+/// Words that follow the name of the thing asked after.
+const STATUS: &[&str] = &[
+    "up", "down", "alive", "running", "online", "offline", "ok", "okay", "working", "healthy",
+    "dead", "broken", "status",
+];
+
+/// The first of `known` that `said` (already `words`) names.
+pub(super) fn known_in<'a>(known: &'a [String], said: &str) -> Option<&'a String> {
+    said.split_whitespace()
+        .find_map(|w| known.iter().find(|s| *s == w))
+}
+
+/// The service or host the utterance names when the router did not; or, when
+/// it names something unknown, say so first in `out`.
+fn mention(ctx: &Ctx, out: &mut Vec<String>) -> Option<Target> {
+    let said = super::words(&ctx.text);
+    let known = ctx
+        .homelab
+        .as_deref()
+        .map(crate::butler::services)
+        .unwrap_or_default();
+    if let Some(s) = known_in(&known, &said) {
+        return Some(Target::service(s));
+    }
+    let ws: Vec<&str> = said.split_whitespace().collect();
+    let mut unknown = None;
+    for (i, &w) in ws.iter().enumerate() {
+        if let Some(t) = ctx
+            .targets
+            .iter()
+            .find(|t| (t.kind == SERVICE || t.kind == HOST) && t.tail() == w)
+        {
+            return Some(t.clone());
+        }
+        let named = ws.get(i + 1).is_some_and(|n| STATUS.contains(n))
+            || i > 0 && ["reach", "ping"].contains(&ws[i - 1]);
+        if unknown.is_none() && named && !STOP.contains(&w) {
+            unknown = Some(w);
+        }
+    }
+    if let Some(w) = unknown {
+        out.push(format!("I don't have a service or host called {w}."));
+    }
+    None
 }
 
 /// One line per host ayeaye could not read, or that all of them answer.
@@ -136,7 +277,7 @@ async fn machine_lines() -> Vec<String> {
         &["/usr/bin/uptime"],
         &["/usr/bin/df", "-h", "/"],
     ] {
-        match capture(cmd[0], &cmd[1..], None).await {
+        match capture(cmd[0], &cmd[1..], None, COOK_TIMEOUT).await {
             Ok((text, _)) => out.extend(text.lines().map(|l| l.trim().to_string())),
             Err(why) => out.push(why),
         }
@@ -147,10 +288,11 @@ async fn machine_lines() -> Vec<String> {
 
 /// Run `program`, stdout and stderr together, with the cook timeout. A
 /// non-zero exit still returns what it printed, with the code.
-async fn capture(
+pub(super) async fn capture(
     program: &str,
     args: &[&str],
     cwd: Option<&Path>,
+    limit: Duration,
 ) -> Result<(String, Option<i32>), String> {
     let mut command = tokio::process::Command::new(program);
     command
@@ -160,13 +302,13 @@ async fn capture(
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
-    let done = match tokio::time::timeout(COOK_TIMEOUT, command.output()).await {
+    let done = match tokio::time::timeout(limit, command.output()).await {
         Ok(Ok(done)) => done,
         Ok(Err(why)) => return Err(format!("{program} could not run: {why}.")),
         Err(_) => {
             return Err(format!(
                 "{program} did not finish within {} seconds.",
-                COOK_TIMEOUT.as_secs()
+                limit.as_secs()
             ));
         }
     };
@@ -180,7 +322,7 @@ async fn cook_lines(ctx: &Ctx, cook: &str, args: &[&str]) -> Vec<String> {
     let Some(root) = &ctx.homelab else {
         return vec!["There is no homelab checkout on this machine.".into()];
     };
-    match capture(cook, args, Some(root)).await {
+    match capture(cook, args, Some(root), COOK_TIMEOUT).await {
         Err(why) => vec![why],
         Ok((text, code)) => {
             let mut out = condense(&text);
@@ -242,12 +384,66 @@ fn noise(line: &str) -> bool {
         || line.starts_with(' ') && first.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// `backup-cachy` from a `-- last backup-cachy run --` header.
+fn backup_run(header: &str) -> Option<&str> {
+    let name = header
+        .trim_matches(['-', ' '])
+        .strip_prefix("last ")?
+        .strip_suffix(" run")?;
+    name.starts_with("backup-").then_some(name)
+}
+
+/// Whether the section holding the line at the head of `after` has a "Finished" line.
+fn run_finished(after: &[&str], before: &[&str]) -> bool {
+    let is_header = |l: &&&str| {
+        let t = l.trim();
+        t.starts_with("--") && t.ends_with("--")
+    };
+    after
+        .iter()
+        .take_while(|l| !is_header(l))
+        .any(|l| l.contains("Finished"))
+        || before
+            .iter()
+            .rev()
+            .take_while(|l| !is_header(l))
+            .any(|l| l.contains("Finished"))
+}
+
 /// A few lines out of a tool's long output: how many checks are fine, then
 /// the ones that are not (or, when none, which ones were fine).
 pub fn condense(text: &str) -> Vec<String> {
     let (mut oks, mut problems) = (Vec::new(), Vec::new());
-    for line in text.lines().filter(|l| !noise(l)) {
-        let line: String = line.trim().chars().take(CLIP).collect();
+    let mut skipped: Vec<(String, String, Vec<String>)> = Vec::new();
+    let all: Vec<&str> = text.lines().collect();
+    let mut section = "";
+    for (i, raw) in all.iter().enumerate() {
+        let t = raw.trim();
+        if t.starts_with("--") && t.ends_with("--") {
+            section = t;
+        }
+        // A backup run that finished and only could not open some files.
+        if let Some(name) = backup_run(section)
+            && let Some(rest) = t.split("error: open ").nth(1)
+            && let Some((path, why)) = rest.rsplit_once(": ")
+            && run_finished(&all[i..], &all[..i])
+        {
+            let path = path.rsplitn(4, '/').take(3).collect::<Vec<_>>();
+            let path = path.iter().rev().copied().collect::<Vec<_>>().join("/");
+            match skipped.iter_mut().find(|(n, _, _)| n == name) {
+                Some((_, _, paths)) => {
+                    if !paths.contains(&path) {
+                        paths.push(path);
+                    }
+                }
+                None => skipped.push((name.into(), why.into(), vec![path])),
+            }
+            continue;
+        }
+        if noise(raw) {
+            continue;
+        }
+        let line: String = raw.trim().chars().take(CLIP).collect();
         let lower = line.to_lowercase();
         if is_problem(&lower) {
             if !problems.contains(&line) {
@@ -256,6 +452,14 @@ pub fn condense(text: &str) -> Vec<String> {
         } else if is_ok(&line) {
             oks.push(line);
         }
+    }
+    for (name, why, paths) in skipped {
+        let n = paths.len();
+        let s = if n == 1 { "" } else { "s" };
+        problems.push(format!(
+            "The {name} run finished but skipped {n} file{s} ({why}): {}.",
+            paths.join(", ")
+        ));
     }
     let mut out = vec![format!(
         "{} checks OK, {} problems.",
@@ -447,6 +651,96 @@ cook done in 1.2s
         let out = health(&c, Some(&Target::host("nas")), &cook).await.unwrap();
         assert!(out.contains("nas is answering."), "{out}");
         assert!(out.contains("1 checks OK"), "{out}");
+        assert_eq!(std::fs::read_to_string(log).unwrap().trim(), "nas status");
+    }
+
+    const BACKUPS: &str = "-- last backup-cachy run --
+Oct 06 02:39:53 cachy-two backup-cachy.sh[3]: error: open /home/alex/nvme2/srv/authentik/redis/dump.rdb: permission denied
+Oct 06 02:39:55 cachy-two backup-cachy.sh[3]: error: open /home/alex/nvme2/srv/paperless/redisdata/dump.rdb: permission denied
+Oct 06 02:40:22 cachy-two systemd[1280]: Finished nightly restic backup of cachy to the NAS.
+
+-- last backup-offsite run --
+Oct 06 04:10:16 cachy-two backup-offsite.sh[4]: error: open /home/alex/nvme2/srv/authentik/redis/dump.rdb: permission denied
+Oct 06 04:10:19 cachy-two backup-offsite.sh[4]: error: open /home/alex/nvme2/srv/paperless/redisdata/dump.rdb: permission denied
+Oct 06 04:12:40 cachy-two systemd[1280]: Finished nightly off-site restic backup (S3 off-site).
+";
+
+    #[test]
+    fn a_finished_backup_that_skipped_files_is_one_line_each() {
+        let out = condense(BACKUPS);
+        assert_eq!(out.len(), 3, "{out:?}");
+        assert_eq!(out[0], "0 checks OK, 2 problems.");
+        assert_eq!(
+            out[1],
+            "The backup-cachy run finished but skipped 2 files (permission denied): authentik/redis/dump.rdb, paperless/redisdata/dump.rdb."
+        );
+        assert!(out[2].starts_with("The backup-offsite run finished"));
+        let out = condense(&BACKUPS.replace("Finished", "Started"));
+        assert!(out.join("\n").contains("error: open"), "{out:?}");
+    }
+
+    #[test]
+    fn each_backup_run_is_judged_by_its_own_lines() {
+        let (first, second) = BACKUPS.split_once("\n-- last backup-offsite").unwrap();
+        let second = second.replace("Finished", "Started");
+        let out = condense(&format!("{first}\n-- last backup-offsite{second}"));
+        let all = out.join("\n");
+        assert!(
+            all.contains("The backup-cachy run finished but skipped 2 files"),
+            "{out:?}"
+        );
+        assert!(!all.contains("backup-offsite run finished"), "{out:?}");
+        assert!(
+            all.contains("error: open") && all.contains("backup-offsite.sh"),
+            "{out:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn everyday_phrasings_name_no_unknown_thing_but_a_status_question_does() {
+        let (mut c, cook, _) = ctx("fleet-everyday", "echo '  a: OK (x)'", OVERVIEW).await;
+        c.homelab = Some(homelab("fleet-everyday", &["immich", "nas", "backup"]));
+        for said in [
+            "did the backup run",
+            "is anything broken",
+            "are there any errors",
+            "how is the fleet looking",
+            "was last nights backup ok",
+        ] {
+            c.text = said.into();
+            let out = health(&c, None, &cook).await.unwrap();
+            assert!(!out.contains("don't have"), "{said}: {out}");
+        }
+        c.text = "can you reach foo".into();
+        let out = health(&c, None, &cook).await.unwrap();
+        assert!(
+            out.starts_with("I don't have a service or host called foo."),
+            "{out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unknown_name_is_said_first_and_generic_asks_get_no_such_line() {
+        let (mut c, cook, _) = ctx("fleet-unk", "echo '  a: OK (x)'", OVERVIEW).await;
+        c.text = "is ollama down".into();
+        let out = health(&c, None, &cook).await.unwrap();
+        assert!(
+            out.starts_with("I don't have a service or host called ollama.\n1 checks OK"),
+            "{out}"
+        );
+        for said in ["hows the homelab doing", "is everything green"] {
+            c.text = said.into();
+            let out = health(&c, None, &cook).await.unwrap();
+            assert!(!out.contains("don't have"), "{out}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_service_named_in_the_words_is_asked_after_alone() {
+        let (mut c, cook, log) = ctx("fleet-said", "echo 'nas: OK (pong)'", OVERVIEW).await;
+        c.text = "is the nas alive".into();
+        let out = health(&c, None, &cook).await.unwrap();
+        assert!(!out.contains("don't have"), "{out}");
         assert_eq!(std::fs::read_to_string(log).unwrap().trim(), "nas status");
     }
 

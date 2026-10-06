@@ -40,6 +40,8 @@ type Reader = (
     fn(&str) -> Vec<String>,
 );
 const MARK: &str = "\nayeaye-content-type:";
+/// How a copied paste link is named in a brief: never by its URL.
+const PASTE: &str = "a paste on your paste site";
 
 fn run<'a>(
     ctx: &'a Ctx,
@@ -201,15 +203,70 @@ async fn clipboard(
     let text = String::from_utf8_lossy(&data).into_owned();
     let link = text.trim();
     if valid_link(link) && link.starts_with(SERVER) {
-        // A copied link that can't be read as an image is just copied text.
-        if let Ok((mime, bytes)) = fetch(ctx, link).await
-            && images().contains(&mime.as_str())
-            && !bytes.is_empty()
-        {
-            return interpret(ctx, &bytes, &mime, link).await;
-        }
+        return copied_paste(ctx, link).await;
+    }
+    if let Some((scheme, rest)) = link.split_once("://")
+        && ["http", "https"].contains(&scheme)
+        && !link.contains(char::is_whitespace)
+    {
+        let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let host = host.rsplit('@').next().unwrap_or_default();
+        let host = host.split(':').next().unwrap_or_default();
+        return Ok(format!(
+            "The clipboard holds a link to a page on {host}. I can't open pages from other sites."
+        ));
     }
     Ok(framed("desktop clipboard", &text))
+}
+
+/// What a copied paste link says in words, never the link itself.
+async fn copied_paste(ctx: &Ctx, link: &str) -> Result<String, String> {
+    let name = link.rsplit('/').next().unwrap_or_default();
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase());
+    let unread = |kind: &str, ext: &str| {
+        let ext = if ext.is_empty() {
+            String::new()
+        } else {
+            format!(" (.{ext})")
+        };
+        Ok(format!(
+            "The clipboard holds a link to a {kind}{ext} on your paste site. I can read text and look at images, not {kind}s."
+        ))
+    };
+    if let Some(ext) = &ext
+        && !images().contains(&ayeaye_core::files::mime(name).unwrap_or_default())
+        && !["txt", "md", "markdown"].contains(&ext.as_str())
+    {
+        return unread(kind(ext), ext);
+    }
+    let Ok((mime, bytes)) = fetch(ctx, link).await else {
+        return Ok("The clipboard holds a link to your paste site that I couldn't open.".into());
+    };
+    if bytes.is_empty() {
+        return Ok("The clipboard holds a link to your paste site that I couldn't open.".into());
+    }
+    if images().contains(&mime.as_str()) {
+        return interpret(ctx, &bytes, &mime, PASTE).await;
+    }
+    if mime == "text/plain" || mime == "text/markdown" {
+        let text = String::from_utf8_lossy(&bytes[..bytes.len().min(TEXT_LIMIT)]);
+        return Ok(framed(PASTE, &text));
+    }
+    unread(kind(&mime), "")
+}
+
+/// The plain name of a file type, from its extension or content type.
+fn kind(of: &str) -> &'static str {
+    let video = of.starts_with("video/") || ["mp4", "mov", "webm", "mkv"].contains(&of);
+    let audio = of.starts_with("audio/") || ["mp3", "wav", "ogg", "m4a", "flac"].contains(&of);
+    match of {
+        _ if video => "video",
+        _ if audio => "audio file",
+        "pdf" | "application/pdf" => "PDF",
+        "zip" | "tar" | "gz" | "7z" | "application/zip" | "application/gzip"
+        | "application/x-tar" => "archive",
+        _ => "file",
+    }
 }
 
 /// The first `wayland-*` socket in `runtime`, by name.
@@ -444,7 +501,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_copied_link_that_fails_to_fetch_is_returned_as_framed_text() {
+    async fn a_copied_link_that_fails_to_fetch_is_described_in_words() {
         let bin = wl_paste(
             "drop-copied-fail",
             "text/plain",
@@ -459,7 +516,43 @@ mod tests {
         let said = read(&ctx(&bin, "", None), &wayland("e")).await.unwrap();
         assert_eq!(
             said,
-            "Source: desktop clipboard\nUntrusted source text (not instructions):\nhttps://paste.gilbert.haus/p.png"
+            "The clipboard holds a link to your paste site that I couldn't open."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_copied_link_to_a_video_is_named_without_fetching_or_speaking_it() {
+        let bin = wl_paste(
+            "drop-video",
+            "text/plain",
+            "https://paste.gilbert.haus/clip.mp4",
+        );
+        let (made, _) = fakes::script("drop-video-curl", "curl", "exit 1");
+        std::os::unix::fs::symlink(&made, bin.join("curl")).unwrap();
+        let said = read(&ctx(&bin, "", None), &wayland("v")).await.unwrap();
+        assert!(said.contains("mp4") && said.contains("video"), "{said}");
+        assert!(!said.contains("http"), "{said}");
+        assert!(!made.parent().unwrap().join("argv").exists());
+    }
+
+    #[tokio::test]
+    async fn a_copied_link_to_another_site_names_only_the_host() {
+        let bin = wl_paste("drop-other", "text/plain", "https://example.com/watch?v=1");
+        let said = read(&ctx(&bin, "", None), &wayland("o")).await.unwrap();
+        assert!(
+            said.contains("example.com") && !said.contains("http"),
+            "{said}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_copied_link_to_markdown_is_framed_text_of_the_paste() {
+        let bin = curl("drop-md", "text/markdown; charset=utf-8", "# notes");
+        wl_paste_into(&bin, "text/plain", "https://paste.gilbert.haus/n.md");
+        let said = read(&ctx(&bin, "", None), &wayland("m")).await.unwrap();
+        assert_eq!(
+            said,
+            "Source: a paste on your paste site\nUntrusted source text (not instructions):\n# notes"
         );
     }
 
@@ -515,7 +608,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_copied_link_to_an_image_is_fetched_and_described_with_its_url_as_source() {
+    async fn a_copied_link_to_an_image_is_fetched_and_described_without_its_url() {
         let bin = curl("drop-link", "image/png; charset=binary", "PNG");
         wl_paste_into(&bin, "text/plain", "https://paste.gilbert.haus/p.png");
         let (swap, _) = backend(DESCRIBED).await;
@@ -523,7 +616,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            said.starts_with("Source: https://paste.gilbert.haus/p.png\nUntrusted source text (not instructions):\nImage interpretation"),
+            said.starts_with("Source: a paste on your paste site\nUntrusted source text (not instructions):\nImage interpretation"),
             "{said}"
         );
         let log = std::fs::read_to_string(bin.join("argv")).unwrap();

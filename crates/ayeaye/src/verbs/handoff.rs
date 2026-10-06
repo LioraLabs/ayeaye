@@ -6,6 +6,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
 use ayeaye_core::confirm::Write;
 use ayeaye_core::http::route::OVERVIEW;
@@ -13,7 +14,7 @@ use ayeaye_core::route::{
     self, CHECKOUT, HOMELAB_ACTION, HOST, SERVICE, Target, shortlist, spoken,
 };
 
-use super::{Ctx, Writer, has, panes, spawn, tell, words};
+use super::{Ctx, Verb, Writer, fleet, has, panes, spawn, tell, words};
 
 pub const OUT_OF_SCOPE: Writer = Writer {
     intent: route::OUT_OF_SCOPE,
@@ -24,6 +25,81 @@ pub const HOMELAB: Writer = Writer {
     intent: HOMELAB_ACTION,
     propose: homelab,
 };
+
+/// Logs and status are read without an agent; the same homelab intent also
+/// carries restarts and runbooks, which stay hand-offs.
+pub const READ: Verb = Verb {
+    intent: HOMELAB_ACTION,
+    run: read_run,
+};
+
+const LOOK: &[&str] = &["log", "logs", "status"];
+// ponytail: a fixed word list; a write it lacks reads as a read of logs, which
+// is harmless. Ceiling: ask the router for read versus write.
+const WRITES: &[&str] = &[
+    "restart", "bounce", "start", "stop", "kill", "deploy", "run", "update", "upgrade", "install",
+    "fix", "enable", "disable", "reload", "rebuild", "restore", "backup", "prune", "delete",
+    "remove", "clear", "bring", "take", "rotate", "reset",
+];
+const LOG_LINES: usize = 20;
+const LOG_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Whether the words ask only to look at logs or status.
+pub fn reads(text: &str) -> bool {
+    let said = words(text);
+    LOOK.iter().any(|w| has(&said, w)) && !WRITES.iter().any(|w| has(&said, w))
+}
+
+fn read_run<'a>(
+    ctx: &'a Ctx,
+    target: Option<&'a Target>,
+) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+    Box::pin(read(ctx, target, "cook"))
+}
+
+async fn read(ctx: &Ctx, target: Option<&Target>, cook: &str) -> Result<String, String> {
+    let Some(root) = &ctx.homelab else {
+        return Ok("There is no homelab checkout on this machine.".into());
+    };
+    let known = crate::butler::services(root);
+    let said = words(&ctx.text);
+    let service = match target.filter(|t| t.kind == SERVICE) {
+        Some(t) => Some(t.tail().to_string()),
+        None => fleet::known_in(&known, &said).cloned(),
+    };
+    let logs = ["log", "logs"].iter().any(|w| has(&said, w));
+    let Some(service) = service else {
+        if !logs {
+            return fleet::health(ctx, None, cook).await;
+        }
+        return Ok(format!(
+            "No service was named. Services with logs: {}.",
+            known.join(", ")
+        ));
+    };
+    if !fleet::valid_service(&service) {
+        return Err(format!("{service:?} is not a service name I will run"));
+    }
+    if !logs {
+        return fleet::health(ctx, Some(&Target::service(&service)), cook).await;
+    }
+    let (text, code) = fleet::capture(cook, &[&service, "logs"], Some(root), LOG_TIMEOUT).await?;
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| l.trim().chars().take(fleet::CLIP).collect::<String>())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let tail = &lines[lines.len().saturating_sub(LOG_LINES)..];
+    let mut out = vec![format!(
+        "The last {} lines of the {service} logs, newest last:",
+        tail.len()
+    )];
+    out.extend(tail.iter().cloned());
+    if let Some(code) = code {
+        out.push(format!("cook exited {code}."));
+    }
+    Ok(ayeaye_core::chat::neutralise(&out.join("\n")))
+}
 
 const NO_PLACE: &str = "That's not something I can do directly, and I couldn't tell which project to hand it to. Say it again with the project's name and I'll offer it to an agent there.";
 
@@ -118,6 +194,97 @@ mod tests {
     use super::*;
     use crate::verbs::spawn::tests::phraser;
     use crate::verbs::{fake_daemon, fakes, readback};
+
+    #[test]
+    fn logs_and_status_are_reads_and_anything_that_writes_is_not() {
+        for said in [
+            "show me the caddy logs",
+            "tail the caddy logs for me",
+            "whats the status of immich",
+        ] {
+            assert!(reads(said), "{said}");
+        }
+        for said in [
+            "restart immich",
+            "run the backup runbook",
+            "restart the work service and check the logs",
+        ] {
+            assert!(!reads(said), "{said}");
+        }
+    }
+
+    fn homelab(name: &str, services: &[&str]) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!("ayeaye-hr-{name}-{}", std::process::id()));
+        for s in services {
+            let d = root.join("services").join(s);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("ctl.sh"), "").unwrap();
+        }
+        root
+    }
+
+    async fn reading(name: &str, said: &str) -> (Ctx, String, std::path::PathBuf) {
+        let body = "i=1; while [ $i -le 30 ]; do echo \"line $i\"; i=$((i+1)); done";
+        let (program, log) = fakes::script(name, "cook", body);
+        let app = fake_daemon(vec![(
+            "/api/overview",
+            r#"{"host":"archbtw","hosts":[]}"#.into(),
+        )])
+        .await;
+        let (cliban, _) = fakes::cliban(name, "");
+        let mut c = fakes::ctx(cliban, Some(app), said);
+        c.homelab = Some(homelab(name, &["caddy", "immich"]));
+        (c, program.display().to_string(), log)
+    }
+
+    #[tokio::test]
+    async fn logs_run_cook_logs_for_the_routed_or_the_spoken_service() {
+        let (c, cook, log) = reading("hr-target", "show me the caddy logs").await;
+        let out = read(&c, Some(&Target::service("caddy")), &cook)
+            .await
+            .unwrap();
+        assert!(
+            out.starts_with("The last 20 lines of the caddy logs, newest last:"),
+            "{out}"
+        );
+        assert!(
+            out.contains("line 30") && !out.contains("line 10\n"),
+            "{out}"
+        );
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "caddy logs");
+        let (c, cook, log) = reading("hr-said", "show me the caddy logs").await;
+        let out = read(&c, None, &cook).await.unwrap();
+        assert!(out.contains("caddy logs"), "{out}");
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "caddy logs");
+    }
+
+    #[tokio::test]
+    async fn status_asks_cook_status_and_logs_without_a_service_run_nothing() {
+        let (c, cook, log) = reading("hr-status", "status of immich").await;
+        read(&c, None, &cook).await.unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap().trim(),
+            "immich status"
+        );
+        let (c, cook, log) = reading("hr-none", "show me the logs").await;
+        let out = read(&c, None, &cook).await.unwrap();
+        assert_eq!(
+            out,
+            "No service was named. Services with logs: caddy, immich."
+        );
+        assert!(!log.exists());
+    }
+
+    #[tokio::test]
+    async fn a_routed_service_with_a_bad_name_is_refused_without_running_cook() {
+        let (c, cook, log) = reading("hr-bad", "show me the logs").await;
+        assert!(
+            read(&c, Some(&Target::service("Bad Name")), &cook)
+                .await
+                .is_err()
+        );
+        assert!(!log.exists());
+    }
 
     const SAID: &str = "restart the work service and check the logs";
     const PROMPT: &str = "Restart the work service and check the logs.";
