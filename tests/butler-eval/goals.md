@@ -102,12 +102,15 @@ Follow-ups: "and the other pane?", "what did it change?", "tell it to carry on"
 | 63 | Stop its helpers | "tell the helpers to stop" | tell_agent | pane | ✓ relays to the parent |
 | 64 | Start an agent on a task | "fire up claude on cook to fix the flaky test" | spawn_agent | checkout/project | ✓ |
 | 65 | Start an agent on a ticket | "get a codex on 118" | spawn_agent | issue | ✓ |
-| 66 | Start a pi agent | "launch a pi agent in loom" | spawn_agent | checkout | ~ router offers pi, spawn refuses it |
+| 66 | Start a pi agent | "launch a pi agent in loom" | spawn_agent | checkout | ✗ says it starts claude or codex only |
 | 67 | Start on another host | "start a claude on the gpu host in sdfkit" | spawn_agent | checkout | ~ spawn ignores host |
 | 68 | Start where I was yesterday | "spawn a codex where I was yesterday" | spawn_agent | checkout | ~ no recency ranking |
 | 69 | Hand off anything else | "get an agent to rename these files" | out_of_scope | – | → ✓ |
 | 70 | Give an agent my clipboard | "share my clipboard with the loom agent" | tell_agent | pane | ~ text only |
 | 71 | Give an agent a photo | "send the last photo to the claude in dev" | tell_agent | pane | ~ no drop attach |
+| 108 | Clear out idle agents | "kill every agent that hasn't said anything in a day" | stop_agent | none | + bulk: read back the list, one yes closes them all |
+| 109 | Clear out finished agents | "close all the agents that are done" | stop_agent | none | + bulk, as above |
+| 110 | Clear out idle agents on one project or host | "clean up the old panes on the gpu box" | stop_agent | project/host | + bulk, as above |
 
 Follow-ups: "yes", "new one", "no, the other agent", "and tell it to push too".
 
@@ -177,9 +180,12 @@ Intents go from 18 to 23. Everything else stays where it is.
   cards). Rows 48–50. Read-only.
 - **answer_prompt**: answer an agent's prompt or press a key in its pane
   (`/api/prompt`, `/api/answer`, with the risk verdict). Rows 57–61. A writer.
-- **stop_agent**: close a pane (`/api/kill`). Row 62. A writer.
+- **stop_agent**: close one pane, or every pane matching a filter: idle
+  longer than a given time (the overview card's age), done, or on one
+  project or host (`/api/kill`). Rows 62 and 108–110. A writer: the readback
+  names every pane it will close, and one yes closes them all.
 
-Also fix: drop `pi` from the router's agent list, or teach spawn to start it (row 66).
+Also fix: drop `pi` from the router's agent list (row 66); Butler starts claude or codex only.
 
 ## Hard near-misses for the generator
 
@@ -204,3 +210,5 @@ both sides where possible.
 - **blog_idea vs capture_issue vs push_phone**: "note this down", "ticket
   this", "send this to me".
 - **cancel vs move_issue/stop_agent**: "stop" vs "stop the deadwood agent".
+- **stop_agent vs tell_agent**: "kill the idle agents" vs "tell the agent to
+  stop what it's doing".
