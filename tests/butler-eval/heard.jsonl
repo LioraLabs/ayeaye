@@ -895,3 +895,176 @@
 {"text": "do a sweep of all the old worktrees and branches", "heard": "Do a sweep of all the old work trees and branches.", "voice": "af_bella"}
 {"text": "what's left?", "heard": "What's left?", "voice": "af_nova"}
 {"text": "get rid of crafty's old worktrees", "heard": "Get rid of crafties old work trees.", "voice": "am_puck"}
+{"text": "hows Thingamajig doing", "heard": "How's Thinger Magic doing?", "voice": "bm_lewis"}
+{"text": "hows tarn's claude doing", "heard": "How's Tarnes Claw doing?", "voice": "af_kore"}
+{"text": "so what's the codex in sonar up to right now", "heard": "So what's the codex in Sonar up to right now?", "voice": "bm_daniel"}
+{"text": "um catch me up on the sprocket claude", "heard": "Um catch me up on the sprocket claude.", "voice": "bf_alice"}
+{"text": "is bramble finished yet or what", "heard": "Is Bramble finished yet or what?", "voice": "am_puck"}
+{"text": "is pocket garden's codex finished yet or what", "heard": "Is Pocket Gardens Codex finished yet or what?", "voice": "af_nicole"}
+{"text": "any progress on harbor", "heard": "Any progress on harbor.", "voice": "af_nova"}
+{"text": "right, quick update on sprocket if you can", "heard": "Write quick update on Sprocket if you can.", "voice": "af_jessica"}
+{"text": "right, quick update on the agent in window 4 of tempo if you can", "heard": "Write quick update on the agent in window four of tempo if you can.", "voice": "am_adam"}
+{"text": "is arcade going alright", "heard": "Is arcade going all right?", "voice": "af_bella"}
+{"text": "is meadow's claude going alright", "heard": "Is Meadows Claude going alright?", "voice": "am_echo"}
+{"text": "what comes first on week 6 sync", "heard": "What comes first on week six sync?", "voice": "am_liam"}
+{"text": "which one goes first in pingpong, do you know", "heard": "Which one goes first in ping pong do you know?", "voice": "am_liam"}
+{"text": "is there much work left on aur package you reckon", "heard": "Is there much work left on or package, you reckon?", "voice": "bm_george"}
+{"text": "whats urgent before walkman ships", "heard": "What's urgent before Walkmanships?", "voice": "am_fenrir"}
+{"text": "who's working on what in nest", "heard": "Who's working on what a nest?", "voice": "af_bella"}
+{"text": "what moved on trailhead this week", "heard": "What moved on Trailhead this week?", "voice": "bf_lily"}
+{"text": "what's the overall state of thingama", "heard": "What's the overall state of Tingama?", "voice": "am_santa"}
+{"text": "what changed on osprey 126", "heard": "What changed on OSPRE 126?", "voice": "bm_fable"}
+{"text": "what's the full history on FERNWOOD-56", "heard": "What the full history on Fernwood fifty six.", "voice": "am_adam"}
+{"text": "anything happen with billing this afternoon", "heard": "Anything happened with Billing this afternoon?", "voice": "af_alloy"}
+{"text": "how's multiplayer looking", "heard": "How's multiplayer looking?", "voice": "af_aoede"}
+{"text": "has anything moved on gizmo this week", "heard": "Has anything moved on Gizmo this week?", "voice": "bm_fable"}
+{"text": "what's the prompt on tidal's claude say", "heard": "What's the prompt on titles Claude say?", "voice": "bf_alice"}
+{"text": "say yes to the prompt on cairn's claude then", "heard": "Say yes to the prompt on Karen's Claude then.", "voice": "af_aoede"}
+{"text": "what options is the codex agent in anemone giving me here", "heard": "What options is the codex agent in anemone giving me here?", "voice": "af_river"}
+{"text": "pick always allow for the agent in window 3 of crafty here", "heard": "Pick always allow for the agent in window 3 of Crafty here.", "voice": "am_eric"}
+{"text": "what's the agent in loot box sat waiting for", "heard": "What's the agent in loot box sat waiting for?", "voice": "bf_lily"}
+{"text": "hit tab on the claude in the nova 2 session, it's sat waiting", "heard": "Hit tab on the Claude in the Nova 2 session. It sat waiting.", "voice": "bm_lewis"}
+{"text": "what's byte sized's claude stuck on", "heard": "What's bite sized Claude stuck on?", "voice": "am_adam"}
+{"text": "what is the parsley codex asking permission for", "heard": "What is the Parsley Codex asking permission for?", "voice": "bf_alice"}
+{"text": "the answer to the ping claude's question is yes", "heard": "The answer to the Ping Claude's question is yes.", "voice": "am_santa"}
+{"text": "can you patch the inventory duplication exploit in ridge procedural maps", "heard": "Can you patch the inventory duplication exploit in ridge procedural maps?", "voice": "bf_emma"}
+{"text": "i need claude to add pagination to the projects endpoint over in nova-2", "heard": "I need Claude to add pagination to the projects in point over in Nova 2.", "voice": "bm_daniel"}
+{"text": "write me a script that dedupes my photos", "heard": "Write me a script that dedupes my photos.", "voice": "af_nova"}
+{"text": "go check whether we still need the legacy importer", "heard": "Go check whether we still need the legacy importer.", "voice": "bf_emma"}
+{"text": "go rotate the logs properly in mapper-q3-testing", "heard": "Go rotate the logs properly in Mapper Q3 testing.", "voice": "af_river"}
+{"text": "refactor the config loader", "heard": "Refactor the config loader.", "voice": "bm_lewis"}
+{"text": "help me sketch a design doc for offline mode", "heard": "Help me sketch a design doc for offline mode.", "voice": "am_echo"}
+{"text": "knock out a quick fix for the login bug in radar-lite", "heard": "Knock out a quick fix for the login bug in Raider Lite.", "voice": "af_kore"}
+{"text": "knock out a quick fix for the login bug in sonar", "heard": "Knock out a quick fix for the login bug in Sonar.", "voice": "af_nova"}
+{"text": "get an agent to go over the open dependabot prs please", "heard": "Get an agent to go over the Open Dependabot PRS please.", "voice": "af_nova"}
+{"text": "get an agent to budget retries for outbound calls please", "heard": "Get an agent to budget retries for outbound calls please.", "voice": "am_echo"}
+{"text": "uh write unit tests for the date parser", "heard": "A write unit tests for the date parser.", "voice": "af_river"}
+{"text": "uh get claude writing unit tests for the date parser on Marsh", "heard": "A get clawed writing unit tests for the date parser on Marsh.", "voice": "af_bella"}
+{"text": "uh get a claude writing unit tests for the date parser on Gadget Box", "heard": "A get a clawed writing unit tests for the date parser on gadget box.", "voice": "af_aoede"}
+{"text": "port this function to rust", "heard": "Port this function to Rust.", "voice": "am_liam"}
+{"text": "get claude agent to stop the leaderboard showing negative scores there", "heard": "Get Claude Agent to stop the leaderboard showing negative scores there.", "voice": "bm_fable"}
+{"text": "in typescript please", "heard": "In TypeScript please.", "voice": "bf_emma"}
+{"text": "check influxdb's logs at the minute", "heard": "Check InflixDB's logs at the minute.", "voice": "am_onyx"}
+{"text": "why is freshrss slow at the moment", "heard": "Why is Fresh as slow at the moment?", "voice": "am_liam"}
+{"text": "why is photoprism slow at the moment", "heard": "Why is photoprism slow at the moment?", "voice": "am_puck"}
+{"text": "get tandoor running again", "heard": "Get Tandor running again.", "voice": "bf_isabella"}
+{"text": "can you even reach steamdeck", "heard": "Can you even reach Steam Deck?", "voice": "bf_emma"}
+{"text": "is influxdb throwing errors", "heard": "Is InfluxDB throwing errors?", "voice": "af_river"}
+{"text": "is freshrss up at the moment", "heard": "is fresh as up at the moment.", "voice": "bf_isabella"}
+{"text": "is leantime up to date at the moment", "heard": "Is Lean Time up to date at the moment?", "voice": "am_santa"}
+{"text": "is traefik up to date at the moment", "heard": "Is Trefik up to date at the moment?", "voice": "af_bella"}
+{"text": "what models has homarr got loaded", "heard": "What models is Hammer got loaded?", "voice": "af_bella"}
+{"text": "check minio", "heard": "Check Minio.", "voice": "af_heart"}
+{"text": "check komga's logs from last night", "heard": "Check Conga's logs from last night.", "voice": "bf_alice"}
+{"text": "free up some space on droplet, it's getting full", "heard": "Free up some space on droplet, it's getting full.", "voice": "am_liam"}
+{"text": "um is gitea back", "heard": "Um is guitier back.", "voice": "bf_isabella"}
+{"text": "update desktop right now", "heard": "Update desktop right now.", "voice": "bm_fable"}
+{"text": "update shield right now", "heard": "Update Shield right now.", "voice": "af_river"}
+{"text": "why isn't sonarr even responding", "heard": "Why isn't Sonar even responding?", "voice": "af_kore"}
+{"text": "why isn't readarr even responding", "heard": "Why isn't Radar even responding?", "voice": "af_heart"}
+{"text": "is it up now?", "heard": "Is it up now?", "voice": "af_sarah"}
+{"text": "what do the logs say?", "heard": "What do the logs say?", "voice": "af_alloy"}
+{"text": "have the claude in window 1 of thicket unify the three logging setups next", "heard": "Have the Claude and Window 1 of Thicket unify the three logging setups next.", "voice": "af_jessica"}
+{"text": "have a fresh a codex agent in sprocket-q3-testing write tests for the pan code next", "heard": "Have a fresh a codex agent in Sprocket Q, three testing right tests for the pan code next.", "voice": "am_michael"}
+{"text": "get the codex agent in window 1 of pinball going on meeple 197", "heard": "Get the codex agent in window, one of pinball going on meeple 197.", "voice": "am_adam"}
+{"text": "get the agent in the mirage session going on mirage 66", "heard": "Get the agent in the Mirage Session going on Mirage 66.", "voice": "am_onyx"}
+{"text": "put mapper's claude on plover-104 next", "heard": "But mappers clawed on plover 104 next.", "voice": "af_heart"}
+{"text": "okay so get the sage claude to add type hints to the scheduler module would you", "heard": "Okay so get the Sage Claude to add type hints to the scheduler module, would you?", "voice": "am_puck"}
+{"text": "hand one twenty four to summit's claude", "heard": "HAN 124 to summits Claude.", "voice": "am_fenrir"}
+{"text": "tell the agent in mirage yes, go ahead and push", "heard": "Tell the agent in Mirage yes go ahead and push.", "voice": "am_eric"}
+{"text": "say yes to the boombox codex's prompt", "heard": "Say yes to the Boombox Codex's prompt.", "voice": "bf_emma"}
+{"text": "tell the ember codex no, make the jump a bit snappier", "heard": "Tell the Ember Codex no, make the jump a bit snappier.", "voice": "af_bella"}
+{"text": "tell the agent in tokenizer no, list the open questions", "heard": "Tell the agent and tokenizer no list the open questions.", "voice": "af_jessica"}
+{"text": "send the quill codex an enter", "heard": "Send the quill codex and enter.", "voice": "af_bella"}
+{"text": "tell the agent in window 3 of reverb on hypervisor to carry on with it", "heard": "Tell the agent in window 3 of Reverb on Hypervisor to carry on with it.", "voice": "bm_george"}
+{"text": "hit enter on the agent in mapper so it carries on with it", "heard": "Hit enter on the agent and mapper so it carries on with it.", "voice": "af_sky"}
+{"text": "let gamepad's claude go ahead with that command", "heard": "Let GamePad's Claw go ahead with that command.", "voice": "am_puck"}
+{"text": "uh tell the loot box claude yeah sounds good and then port the tests from jest to vitest", "heard": "Attel the loot box clawed yay sounds good and then port the tests from jest to vitist.", "voice": "af_aoede"}
+{"text": "no, a new codex, in roguelite-q4-sync", "heard": "No, a new codex, in Rogolite Q4Sync.", "voice": "af_bella"}
+{"text": "put BARNACLE-86 in review", "heard": "But Barnacle eighty six in review.", "voice": "am_adam"}
+{"text": "stick 7 in the backlog for now", "heard": "Stick 7 in the backlog for now.", "voice": "af_sky"}
+{"text": "bump thirty to review", "heard": "Bump 30 to review.", "voice": "am_onyx"}
+{"text": "set gizmo 199 as high priority priority", "heard": "Set Gizmo 199 as high priority priority.", "voice": "af_river"}
+{"text": "dx 142 is done by the way", "heard": "DX142 is done by the way.", "voice": "bm_george"}
+{"text": "crafty 166 is due next monday by the way", "heard": "Crafty one hundred sixty-six is due next Monday, by the way.", "voice": "af_sky"}
+{"text": "one thirty one is blocked", "heard": "131 is blocked.", "voice": "bm_george"}
+{"text": "one hundred and twenty six blocks thirty nine", "heard": "one hundred and twenty six blocks thirty nine.", "voice": "bf_lily"}
+{"text": "send one forty five over to v1.5 polish", "heard": "Send 145 over to V1.5 Polish.", "voice": "bm_fable"}
+{"text": "tick off 135, it's finished", "heard": "Tick off 135, it's finished.", "voice": "bf_alice"}
+{"text": "park fen 80 under v0.3 polish", "heard": "ParkFen eighty under V0.3 polish.", "voice": "am_echo"}
+{"text": "park TOKENIZE-22 under performance sprint", "heard": "Park tokenize 22 under performance sprint.", "voice": "af_sarah"}
+{"text": "push beacon 126 to review", "heard": "Push Beacon 126 to review.", "voice": "am_puck"}
+{"text": "push one hundred and ninety one to october thirtieth", "heard": "Push 191 to October 30th.", "voice": "af_alloy"}
+{"text": "walkman 47 can't move, waiting on seventeen, mark it blocked", "heard": "Walkman 47 can't move. Waiting on 17. Market blocked.", "voice": "bm_lewis"}
+{"text": "and put it in review too", "heard": "And put it in review too.", "voice": "am_eric"}
+{"text": "how many tickets left on Cinder", "heard": "How many tickets left on Cinder?", "voice": "bm_lewis"}
+{"text": "list the milestones on Meadow", "heard": "List the milestones on Meadow.", "voice": "am_onyx"}
+{"text": "list the milestones on summit", "heard": "List the milestones on Summit.", "voice": "af_river"}
+{"text": "is the codex agent in the d20 session on gpu-box done at the moment", "heard": "is the codex agent in the D20 session on GPU box done at the moment.", "voice": "af_alloy"}
+{"text": "what has the taiga codex been doing", "heard": "What has the Tega Codex been doing?", "voice": "bm_fable"}
+{"text": "which agents are running at all", "heard": "Which agents are running at all?", "voice": "af_heart"}
+{"text": "when did the claude agent in drift last do anything at all", "heard": "When did the clawed agent in Drift last do anything at all?", "voice": "bf_alice"}
+{"text": "did the claude agent in synth wave get it done now", "heard": "Did the Claude Agent and Synth Wave get it done now?", "voice": "am_eric"}
+{"text": "which agents are running right now", "heard": "Which agents are running right now?", "voice": "af_sarah"}
+{"text": "list the agents", "heard": "List the agents.", "voice": "af_river"}
+{"text": "how many agents have i got going", "heard": "How many agents have I got going?", "voice": "bm_daniel"}
+{"text": "are the sub agents under the agent in window 5 of sonar done", "heard": "Are the sub-agents under the agent in window 5 of Sonar done?", "voice": "am_fenrir"}
+{"text": "what agents are on jump at the minute", "heard": "What agents are on jump at the minute?", "voice": "bm_lewis"}
+{"text": "show me the helpers the claude in window 6 of hedgerow spun up", "heard": "Show me the helpers the clot in Windows 6 of Hedgerow spun up.", "voice": "af_aoede"}
+{"text": "show me the helpers the agent in tofu spun up", "heard": "Show me the helpers the agent in tofu spun up.", "voice": "bf_alice"}
+{"text": "how's llama swap doing tonight", "heard": "How's Lama swap doing tonight?", "voice": "af_river"}
+{"text": "is dashy ok then", "heard": "Is Dashi okay then?", "voice": "bf_lily"}
+{"text": "status of immich", "heard": "Status of a mix", "voice": "af_aoede"}
+{"text": "how's bastion looking", "heard": "How's Bastian looking?", "voice": "af_river"}
+{"text": "is Warren looking healthy, like are we on schedule", "heard": "Is Warren looking healthy like are we on schedule?", "voice": "am_onyx"}
+{"text": "quick check on pve2", "heard": "Quick check on PVE too.", "voice": "af_bella"}
+{"text": "quick check on mixtape", "heard": "Quick check on mixtape.", "voice": "af_river"}
+{"text": "how's the ember board", "heard": "How's the emberboard?", "voice": "af_bella"}
+{"text": "go clean up optiplex", "heard": "Go clean up Optiplex.", "voice": "af_sky"}
+{"text": "go clean up the disk on proxmox", "heard": "Go clean up the disc on Proxmox.", "voice": "af_nicole"}
+{"text": "restart unbound please", "heard": "Restart unbound please.", "voice": "af_kore"}
+{"text": "tidy up the logs on mac mini", "heard": "Tidy up the logs on Mac Mini.", "voice": "af_jessica"}
+{"text": "tidy up the logs on ci-runner", "heard": "Tidy up the logs on SciRunner.", "voice": "af_heart"}
+{"text": "delete the old branches in nibble", "heard": "Delete the old branches in nibble, and", "voice": "bf_isabella"}
+{"text": "kill everything idle on gpu-box", "heard": "Kill everything idle on GPU Box.", "voice": "bm_daniel"}
+{"text": "is jellyfin down for everyone or just me", "heard": "Is Jellifin down for everyone or just me?", "voice": "af_kore"}
+{"text": "is pi4 still alive", "heard": "Is Pi four still alive?", "voice": "am_onyx"}
+{"text": "is the corner shop still open", "heard": "Is the corner shop still open?", "voice": "bf_lily"}
+{"text": "is mariadb working", "heard": "Is Maria D B working?", "voice": "bf_isabella"}
+{"text": "is print-server up yet", "heard": "Is Prince Irva up yet?", "voice": "bf_emma"}
+{"text": "is server up yet", "heard": "Is server up yet?", "voice": "af_nova"}
+{"text": "is the sun up yet do you think", "heard": "Is the sun up yet do you think?", "voice": "af_kore"}
+{"text": "pick option two on the waypoint codex", "heard": "Pick option 2 on the Waypoint Codex.", "voice": "af_kore"}
+{"text": "what's in progress right now", "heard": "What's in progress right now?", "voice": "af_river"}
+{"text": "how's Meadow right now", "heard": "How's Meadow right now?", "voice": "bf_emma"}
+{"text": "what's stuck on me at all", "heard": "What stuck on me at all is", "voice": "bf_isabella"}
+{"text": "uh is there anything that needs me", "heard": "Ah, is there anything that needs me?", "voice": "af_nova"}
+{"text": "uh is there anything on fire", "heard": "Uh is there anything on fire?", "voice": "am_michael"}
+{"text": "ticket this one for osprey, switch to vite", "heard": "To get this one for Osprey, switch to Vite.", "voice": "af_alloy"}
+{"text": "send this one to me, i'll read it later", "heard": "Send this one to me, I'll read it later.", "voice": "af_sky"}
+{"text": "jot that down as a post idea", "heard": "Jot that down as a post idea.", "voice": "bf_lily"}
+{"text": "write this down, blog idea, writing music for my own games", "heard": "Write this down blog idea, writing music for my own games.", "voice": "bm_fable"}
+{"text": "write this down, blog idea, a tiny event bus and why i deleted it", "heard": "Write this down, blog idea, a tiny event bus and why I deleted it.", "voice": "am_santa"}
+{"text": "write this down as a ticket on gadget box, let it read from stdin", "heard": "Write this down as a ticket on gadget box, let it read from SDIN.", "voice": "bf_emma"}
+{"text": "no stop, don't", "heard": "No stop downturn.", "voice": "bf_lily"}
+{"text": "tell the sigil codex to stop what it's doing for now", "heard": "Tell the Sigil Codex to stop what it's doing for now.", "voice": "bm_daniel"}
+{"text": "close the claude in doohickey down", "heard": "Close the clawed in Duhickey down.", "voice": "bm_fable"}
+{"text": "close tide pool's claude down", "heard": "Those tide pools clawed down.", "voice": "af_aoede"}
+{"text": "close all the done agents down", "heard": "Close all the done agents down.", "voice": "af_nova"}
+{"text": "tell the den claude to close the PR", "heard": "Tell the Denclaw to close the PR.", "voice": "bm_lewis"}
+{"text": "shut marsh's codex down now", "heard": "Shut Marsh's codex down now.", "voice": "af_sarah"}
+{"text": "shut down every finished agent on macbook", "heard": "Shut down every finished agent on MacBook.", "voice": "af_sky"}
+{"text": "clean up jukebox now", "heard": "Clean up jukebox now.", "voice": "am_santa"}
+{"text": "what's the state of mirage now", "heard": "With the state of Mirage now.", "voice": "am_fenrir"}
+{"text": "clear out the done stuff on Jukebox", "heard": "Clear out the done stuff on Jukebox.", "voice": "am_liam"}
+{"text": "tell me when plover's claude is done with that", "heard": "Tell me when Plover's Claude is done with that.", "voice": "bf_alice"}
+{"text": "send that to my phone now", "heard": "Send that to my phone now.", "voice": "af_river"}
+{"text": "ping my phone when echo's claude finishes", "heard": "Ping my phone when Echoes Claude finishes.", "voice": "am_liam"}
+{"text": "push this file back to me", "heard": "Push this file back to me.", "voice": "am_eric"}
+{"text": "translate what I copied into french and send it to my phone", "heard": "Translate what I copied into French and send it to my phone.", "voice": "bf_alice"}
+{"text": "post idea, media server setup that just works", "heard": "Post idea media server setup that just works.", "voice": "am_liam"}
+{"text": "resize the photo I sent and push it back to me", "heard": "Resize the photo I sent and push it back to me.", "voice": "bf_emma"}
+{"text": "what's in the photo I sent over", "heard": "What's in the photo I sent over?", "voice": "am_eric"}
+{"text": "draft a reply to my landlord and send it to my phone", "heard": "Draft a reply to my landlord and send it to my phone.", "voice": "bm_george"}
+{"text": "generate a logo and text it to me", "heard": "Generate a logo and text it to me.", "voice": "am_santa"}
+{"text": "ok and then send it to my phone", "heard": "Okay and then send it to my phone.", "voice": "af_river"}

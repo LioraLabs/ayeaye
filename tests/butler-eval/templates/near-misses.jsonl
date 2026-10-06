@@ -1,0 +1,493 @@
+{"goal": 1, "intent": "status", "target": "project", "text": "how is {project} going today"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "how is {pane} going today"}
+{"goal": 1, "intent": "status", "target": "project", "text": "hows {project} doing"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "hows {pane} doing"}
+{"goal": 1, "intent": "status", "target": "project", "text": "so what's {project} up to these days"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "so what's {pane} up to right now"}
+{"goal": 1, "intent": "status", "target": "project", "text": "fill me in on how {project} is getting on"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "fill me in on how {pane} is getting on"}
+{"goal": 1, "intent": "status", "target": "project", "text": "um catch me up on the {project} project"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "um catch me up on {pane}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "is {project} finished yet or what"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "is {pane} finished yet or what"}
+{"goal": 1, "intent": "status", "target": "project", "text": "give us the rundown on {project}, cheers"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "give us the rundown on {pane}, cheers"}
+{"goal": 1, "intent": "status", "target": "project", "text": "where's {project} at"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "where's {pane} at with its work"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's it looking over in {project}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "how's it looking with {pane}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "any progress on {project}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "any progress out of {pane}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "right, quick update on {project} if you can"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "right, quick update on {pane} if you can"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how far along is {project} would you say"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "how far along is {pane} would you say"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what's the latest with {project}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what's the latest with {pane}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "status on the {project} project"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "status on {pane}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "is {project} going alright"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "is {pane} going alright"}
+{"goal": 1, "intent": "status", "target": "project", "text": "hey how's {project} coming along, the project I mean"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "hey how's {pane} coming along, the agent I mean"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "how's {milestone} getting on"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "how's {pane} getting on"}
+{"goal": 1, "intent": "status", "target": "project", "text": "and {project} itself, the project?", "context": ["user: how's {pane} doing", "butler: It's running the test suite, nothing failing yet."]}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "and {pane}?", "context": ["user: how's {project} going", "butler: Two tickets in review and one blocked."]}
+{"goal": 1, "intent": "status", "target": "project", "text": "no I meant the project not the agent", "context": ["user: how's {project} doing", "butler: {pane} is idle, it finished the refactor."]}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "so which ticket in {milestone} goes first then"}
+{"goal": 13, "intent": "find_issues", "target": "milestone", "text": "so which tickets in {milestone} are blocked then"}
+{"goal": 20, "intent": "status", "target": "project", "text": "which ticket in {project} goes first"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "which tickets in {project} are blocked right now"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what's left in {project}"}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "what's in progress in {project}"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "what have we got left on {milestone}"}
+{"goal": 13, "intent": "find_issues", "target": "milestone", "text": "what have we got stuck on {milestone}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how much is left on {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "how many bugs are open on {project}"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "what's left to do for {milestone}"}
+{"goal": 16, "intent": "find_issues", "target": "milestone", "text": "what's due for {milestone} this week"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what comes first on {milestone}"}
+{"goal": 15, "intent": "find_issues", "target": "milestone", "text": "what's urgent on {milestone}"}
+{"goal": 20, "intent": "status", "target": "project", "text": "which one goes first in {project}, do you know"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "which ones are blocked in {project}, do you know"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what's still to do on {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "what bugs are still open on {project}"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "is there much work left on {milestone} you reckon"}
+{"goal": 13, "intent": "find_issues", "target": "milestone", "text": "does {milestone} have anything sitting blocked"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "what's remaining for {milestone}"}
+{"goal": 12, "intent": "find_issues", "target": "milestone", "text": "what's in flight for {milestone}"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "uh what order is {milestone} in"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "uh what milestones is {project} in"}
+{"goal": 20, "intent": "status", "target": "project", "text": "in what order should I tackle {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what should I tackle next on {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "whats left before {project} is done"}
+{"goal": 15, "intent": "find_issues", "target": "project", "text": "whats urgent before {project} ships"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "um who's actually working on {issue}"}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "who's working on what in {project}"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "where's the {issue_title} ticket at"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "find the {issue_title} ticket"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what's {issue} about again, the gist"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "which ticket is about {title}"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what's first up in {milestone}"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's in progress across the board"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "so what's left in {milestone} then?", "context": ["user: what's blocked on {milestone}", "butler: Nothing's blocked there."]}
+{"goal": 13, "intent": "find_issues", "target": "milestone", "text": "and which of those are blocked?", "context": ["user: what's left in {milestone}", "butler: Four tickets, two in progress and two in the backlog."]}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what happened on {project} today"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's {project} today"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what moved on {project} {when}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "where's {project} sitting"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what's new with {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what's the overall state of {project}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what changed on {issue}"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "where does {issue} stand now"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what's the full history on {issue}"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "what's the full status on {issue}"}
+{"goal": 10, "intent": "what_changed", "target": "milestone", "text": "anything happen with {milestone} {when}"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "how's {milestone} looking"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what's gone on with {project} {when}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what's going on over at {project} generally"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "give me the changes on {project} since yesterday"}
+{"goal": 1, "intent": "status", "target": "project", "text": "give me the status on {project}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what did I miss on {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what am I looking at on {project}, overall"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what's happened to {issue} since monday"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "what's up with {issue}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "has anything moved on {project} {when}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "is anything moving on {project}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "so what happened overnight on the board"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "so what's waiting on me this morning"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "and what changed there {when}?", "context": ["user: how's {project}", "butler: Three in progress, one in review."]}
+{"goal": 1, "intent": "status", "target": "project", "text": "ok but where does it stand now?", "context": ["user: what happened on {project} today", "butler: Two tickets moved to done and one got blocked."]}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what does {pane} want me to decide"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "tell {pane} I've decided, {option}"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's {pane} asking me exactly"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "answer what {pane} is asking with {option}"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's the prompt on {pane} say"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "say yes to the prompt on {pane} then"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what options is {pane} giving me here"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "pick {option} for {pane} here"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's {pane} sat waiting for"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "hit {key} on {pane}, it's sat waiting"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what permission does {pane} need"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "give {pane} the permission it needs"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what is it {pane} wants to run"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "fine, let {pane} run that one"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "read me {pane}'s question"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "answer {pane}'s question, {option}"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what decision does {pane} need from me"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "the decision for {pane} is no"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's {pane} stuck on"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "unstick {pane}, press {key}"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what is {pane} asking permission for"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "approve {pane}'s permission request"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "whats the question {pane} has for me"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "the answer to {pane}'s question is yes"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "okay what does {pane} want from me now"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "okay give {pane} what it wants, allow it"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what does it want me to pick?", "context": ["user: is {pane} done", "butler: No, it's sitting on a prompt."]}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "go with the first", "context": ["user: what's {pane} asking", "butler: It's offering three options, patch it, rewrite it, or skip."]}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "yeah say yes", "context": ["user: what's {pane} waiting for", "butler: It wants to delete the old fixtures, yes or no."]}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "can you {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "can you {task} in {checkout}"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "I need someone to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "I need {agent} to {task} over in {checkout}"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "please {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "none", "text": "please {task} on {project}"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "write me a script that dedupes my photos"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "start {agent} in {checkout} and have it write a script that dedupes the fixtures"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "go {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "go {task} in {checkout}"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "have a go at {task} for me"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "have {agent} have a go at {task} in {checkout}"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "refactor the config loader"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "refactor the config loader in {checkout}"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "help me {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "{agent}", "text": "get {agent} to help me {task} on {project}"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "knock out a quick fix for the login bug"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "knock out a quick fix for the login bug in {checkout}"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "debug the parser for me"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "debug the parser in {checkout} for me"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "can someone {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "can a codex {task} in {checkout}"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "get an agent to {task} please"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "get an agent on {checkout} to {task} please"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "I want an agent to sort my downloads folder"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "I want a claude to sort the test fixtures in {checkout}"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "uh write unit tests for the date parser"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "{agent}", "text": "uh get {agent} writing unit tests for the date parser on {project}"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "port this function to rust"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "port the tokenizer to rust in {checkout}"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "could you look into why the build takes nine minutes"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "none", "text": "could you look into why the build takes nine minutes on {project}, spin something up"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "find something to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "launch pi in {checkout} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "get {agent} to {task} there", "context": ["user: what's happening in {checkout}", "butler: Nothing running there, last commit was yesterday."]}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "codex", "text": "just get a codex on it in {project}", "context": ["user: write me a migration for the users table", "butler: I can't write code myself."]}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "make it sort them by date too", "context": ["user: write me a python script to rename my photos", "butler: That's outside what I can do, I handle the board, agents and the homelab."]}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "ok and have it skip the raw files", "context": ["user: can you {task}", "butler: I can't do that one myself."]}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "in typescript please", "context": ["user: write me a function that parses dates", "butler: That's not something I can do."]}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "what about getting an agent to do it then", "context": ["user: rename all the jpegs in my downloads", "butler: I can't touch files like that."]}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} up and running"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "fix {service} and get it running"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} ok at the minute"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "check {service}'s logs at the minute"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} slow at the moment"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "why is {service} slow at the moment"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} alive or what"}
+{"goal": 92, "intent": "homelab_action", "target": "host", "text": "why is {host} down or what"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "can you tell me if {service} is down"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "can you bring {service} back up"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} running or not"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "get {service} running again"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "did the {service} backup actually go through overnight"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "run the {service} backup through now"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} healthy at the moment"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "what's wrong with {service} at the moment"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "hows {service} doing"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "dig into {service}, it's been flaky"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "can you even reach {host}"}
+{"goal": 94, "intent": "homelab_action", "target": "host", "text": "give {host} a reboot"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} throwing errors"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "show me {service}'s errors"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} up at the moment"}
+{"goal": 99, "intent": "homelab_action", "target": "service", "text": "is {service} up to date at the moment"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "is everything green across the lab"}
+{"goal": 92, "intent": "homelab_action", "target": "none", "text": "why isn't everything green across the lab"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "what models has {service} got loaded"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "unload the models {service} has got loaded"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "check {service}"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "check {service}'s logs from last night"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "has {service} been deployed"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "go ahead and deploy {service}"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "how full is {host} getting"}
+{"goal": 92, "intent": "homelab_action", "target": "host", "text": "free up some space on {host}, it's getting full"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "um is {service} back"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "um bounce {service}"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} online right now"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "update {host} right now"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} even responding"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "why isn't {service} even responding"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "go on restart it then", "context": ["user: is {service} up", "butler: No, it's been down since three this morning."]}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is it up now?", "context": ["user: restart {service}", "butler: Restarted."]}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "what do the logs say?", "context": ["user: is {service} ok", "butler: It's up but slow."]}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "right, get {pane} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "right, get {agent} on {checkout} to {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "have {pane} {task} next"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "have a fresh {agent} in {checkout} {task} next"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "ask {pane} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "start {agent} in {checkout} and ask it to {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "get {pane} going on {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "codex", "text": "get a codex going on {issue}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "set {pane} to work on {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "set {agent} to work on {task} in {checkout}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "put {pane} on {issue} next"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "{agent}", "text": "put {agent} on {issue}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "okay so get {pane} to {task} would you"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "codex", "text": "okay so get a codex on {project} to {task} would you"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "can {pane} {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "can a new claude {task} in {checkout}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "hand {issue} to {pane}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "{agent}", "text": "hand {issue} to {agent}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "get another {agent} on {checkout} to help {pane}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} yes, go ahead and push"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "say yes to {pane}'s prompt"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} no, {message}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "say no to {pane}"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "just type {message} into {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "just press {key} in {pane}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "send {pane} a message, {message}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "send {pane} an enter"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "reply to {pane}, {message}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "reply to {pane}'s prompt with {option}"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to carry on with it"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "hit enter on {pane} so it carries on with it"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} it's fine to {task}"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "allow {pane} to do it"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "let {pane} know {message}"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "let {pane} go ahead with that command"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "uh tell {pane} yeah sounds good and then {task}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "uh answer {pane}'s prompt, yeah"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "say yes to it", "context": ["user: what's {pane} asking", "butler: It wants to run the migration, yes or no."]}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell it yes, push it", "context": ["user: what's {pane} doing", "butler: It finished the refactor and is asking whether you want it pushed."]}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "get it to {task}", "context": ["user: is {pane} done", "butler: Yes, it's idle now."]}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "no, a new {agent}, in {checkout}", "context": ["user: get {pane} to {task}", "butler: Sending that to {pane}, okay?"]}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "move {issue} over to blocked"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} is blocked on {issue2}"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "mark {issue} blocked, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "mark on {issue} that {note}"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "put {issue} in review"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "put {issue} in {milestone}"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "stick {issue} in the backlog for now"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "stick {issue} in the {milestone} milestone for now"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "bump {issue} to review"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "bump {issue} to {priority}"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "set {issue} as {status}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "set {issue} as {priority} priority"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "close {issue} for me"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "archive {issue} for me"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "move {issue} to in progress now"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "move {issue} to {date} now"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "{issue} is done by the way"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "{issue} is due {date} by the way"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "{issue} is blocked"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} blocks {issue2}"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "send {issue} back"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "send {issue} over to {milestone}"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "take {issue} out of review"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "take {issue} out of {milestone}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "I'm done with {issue}, close it"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "I'll take {issue}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "tick off {issue}, it's finished"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "tick off step three on {issue}"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "{issue} is ready for review now"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "{issue} should be called {title} now"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "park {issue}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "park {issue} under {milestone}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "approve {issue} for me"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "stick my name on {issue}, it's mine"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "flag {issue} up as blocked"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "flag {issue} up as a {label}"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "push {issue} to review"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "push {issue} to {date}"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "{issue} can't move, waiting on {issue2}, mark it blocked"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} can't move till {issue2} lands, link them"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "and make it high", "context": ["user: move {issue} to review", "butler: Moved {issue} to review."]}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "and put it in review too", "context": ["user: bump {issue} to high", "butler: {issue} is high priority now."]}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "no I mean it's blocked by {issue2}, it's not blocked blocked", "context": ["user: {issue} is blocked by {issue2}", "butler: Move {issue} to blocked?"]}
+{"goal": 48, "intent": "agents", "target": "project", "text": "which agents are working on {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's the work on {project}"}
+{"goal": 48, "intent": "agents", "target": "project", "text": "what's running in {project}"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what's happening in {checkout}"}
+{"goal": 48, "intent": "agents", "target": "project", "text": "how many agents on {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how many tickets left on {project}"}
+{"goal": 48, "intent": "agents", "target": "project", "text": "what's idle in {project}"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "what's stuck in {project}"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "status of my agents"}
+{"goal": 1, "intent": "status", "target": "project", "text": "status of {project}"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "agents status please"}
+{"goal": 1, "intent": "status", "target": "project", "text": "{project} status please"}
+{"goal": 48, "intent": "agents", "target": "project", "text": "is anything running on {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "is anything happening on {project}"}
+{"goal": 48, "intent": "agents", "target": "project", "text": "list the agents on {project}"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "list the milestones on {project}"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "um how are my agents"}
+{"goal": 1, "intent": "status", "target": "project", "text": "um how is {project}"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "is {pane} idle at the moment"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "is {pane} done at the moment"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how long has {pane} been doing nothing"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what has {pane} been doing"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "is {pane} still running"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "is {pane} still working on the tests"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which agents are running at all"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what's {pane} running at all"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "when did {pane} last do anything at all"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what did {pane} last say"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "is {pane} even alive"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "is {pane} getting anywhere"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "what's on {host}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what's {pane} on"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "has {pane} been sitting there long yet"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "has {pane} wrapped up yet"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which agents are done now"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "did {pane} get it done now"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how long's {pane} been quiet for"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what was the last thing {pane} told me before it went quiet"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "and how long has it been idle?", "context": ["user: what's {pane} doing", "butler: Nothing right now, it finished the docs pass."]}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what did it get done?", "context": ["user: is {pane} idle", "butler: Yes, idle for two hours."]}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which agents are running right now"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "which sub agents are running under {pane}"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "list the agents"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "list the helpers under {pane}"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "how many agents have I got going"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "how many helpers has {pane} got going"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "are the agents done"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "are the sub agents under {pane} done"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "what agents are on {host} at the minute"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "what sub agents does {pane} have at the minute"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "show me the agents"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "show me the helpers {pane} spun up"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which agents are busy"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "which of {pane}'s helpers are busy"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "which helpers are still running", "context": ["user: what's {pane} doing", "butler: It spawned three helpers for the search."]}
+{"goal": 48, "intent": "agents", "target": "none", "text": "no not the helpers, all my agents", "context": ["user: which agents are running", "butler: {pane} has two helpers going."]}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "how's {service} doing tonight"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's {project} doing tonight"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} ok then"}
+{"goal": 1, "intent": "status", "target": "project", "text": "is {project} ok then, on track"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "status of {service}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "status of the {project} project"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "how's {host} looking"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "how's {milestone} looking these days"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "what's up with {service}, is it down"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "what's up with {issue}, is it moving"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} looking healthy"}
+{"goal": 1, "intent": "status", "target": "project", "text": "is {project} looking healthy, like are we on schedule"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "quick check on {host}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "quick check on {project}"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "how's the homelab"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's the {project} board"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "go clean up {host}"}
+{"goal": 92, "intent": "homelab_action", "target": "host", "text": "go clean up the disk on {host}"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "restart {service} please"}
+{"goal": 108, "intent": "clean_up", "target": "host", "text": "kill the idle agents on {host} please"}
+{"goal": 96, "intent": "homelab_action", "target": "host", "text": "prune the old snapshots on {host}"}
+{"goal": 113, "intent": "clean_up", "target": "host", "text": "prune the old worktrees on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "clear out {host} would you"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "clear out {service}'s cache would you"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "tidy up {host}, the old panes"}
+{"goal": 93, "intent": "homelab_action", "target": "host", "text": "tidy up the logs on {host}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "delete the old branches in {project}"}
+{"goal": 96, "intent": "homelab_action", "target": "host", "text": "delete the old backups on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "get rid of the stale panes on {host}"}
+{"goal": 92, "intent": "homelab_action", "target": "host", "text": "get rid of the stale containers on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "kill everything idle on {host}"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "kill {service}"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} up today"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "is the stock market up today"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} down for everyone or just me"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "is reddit down for everyone or just me"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} still alive"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "is the corner shop still open"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} slow"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "is my python script slow because of the loop"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} working"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "is the wifi on the train working"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} up yet"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "is the sun up yet do you think"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "um is {service} broken again"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "um is my bike broken if the chain keeps slipping"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "pick option two on {pane}"}
+{"goal": 101, "intent": "choose", "target": "project2", "text": "option two then", "context": ["butler: {project}, or {project2}?"]}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "the second one, go with that", "context": ["user: what's {pane} asking", "butler: It's offering three options, patch it, rewrite it, or skip."]}
+{"goal": 101, "intent": "choose", "target": "pane2", "text": "the second one I think", "context": ["butler: Did you mean {pane}, or {pane2}?"]}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "go with the first one on {pane}"}
+{"goal": 101, "intent": "choose", "target": "pane", "text": "go with the first one", "context": ["butler: {pane}, or {pane2}?"]}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "number one", "context": ["user: is {pane} waiting on something", "butler: Yes, it's asking which test runner to use, vitest or jest."]}
+{"goal": 101, "intent": "choose", "target": "service", "text": "number one", "context": ["butler: Which one, {service} or {service2}?"]}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "what's in review right now"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's in progress right now"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's {project} right now"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "got anything that's blocked waiting for me"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "got anything that's blocked in {project}"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "so what's waiting on me then"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "so what's waiting on other tickets then"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what's stuck on me at all"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "what's stuck at all"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "right now, is there stuff blocked on me specifically"}
+{"goal": 13, "intent": "find_issues", "target": "milestone", "text": "right now, is there stuff blocked in {milestone}"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "which agent is stuck on me right now"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which agents are idle right now"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "whats blocked on me"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "whats blocked in {project}"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "uh is there anything that needs me"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "uh is there anything on fire"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "anything for me to review"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "anything being worked on"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "note this one down for the blog, {idea}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "ticket this one for {project}, {title}"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send this one to me, I'll read it later"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "jot that down as a post idea", "context": ["user: honestly {idea}", "butler: Want me to save that?"]}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "ticket that one up", "context": ["user: what's blocked on {project}", "butler: Nothing, but {title} came up in review."]}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send that to me", "context": ["user: what's {issue} about", "butler: It's about {title}."]}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "write this down, blog idea, {idea}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "write this down as a ticket on {project}, {title}"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "shoot that over to my phone"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "okay stop stop stop"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "okay stop {pane}, stop it for good"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "ah forget it"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "ah close {pane}, it's done"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "drop it"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "drop {issue} to the backlog"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "no stop, don't"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "just kill it", "context": ["user: what's {pane} doing", "butler: It's looping on the same failing test."]}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "kill that, never mind", "context": ["user: kill {pane}", "butler: Close {pane}?"]}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "kill {pane} for now"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to stop what it's doing for now"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "kill the idle agents for now"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "close {pane} down"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "close all the done agents down"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to close the PR"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "shut {pane} down now"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "shut down every finished agent on {host}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to shut down the dev server"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "get rid of {pane} now"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "get rid of the old agents that are done"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clean up {project} now"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what's the state of {project} now"}
+{"goal": 111, "intent": "clean_up", "target": "checkout", "text": "clean up {checkout}"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what's going on in {checkout}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "sort {project} out, it's a mess"}
+{"goal": 1, "intent": "status", "target": "project", "text": "is {project} a mess right now"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "tidy {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's {project} looking"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "archive {issue}, it's done"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "archive the done stuff on {project}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "clear {issue}'s due date"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clear out the done stuff on {project}"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "get rid of {issue}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "get rid of the merged branches on {project}"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "tell me when {pane} is done with that"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send that to my phone now"}
+{"goal": 80, "intent": "schedule", "target": "service", "text": "buzz me when {service} is back up"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "buzz me now"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "ping my phone when {pane} finishes"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "ping my phone with that"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "text me in an hour to check the build"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "text me that now"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "make an image of a fox and send it to my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send the image to my phone"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "convert this file to pdf then push it back to me"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "push this file back to me"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "translate what I copied into french and send it to my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send what I copied to my phone"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "look up the weather and buzz me with it"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "buzz me with it"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "write the blog post about {idea} and send it to my phone"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "post idea, {idea}"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "resize the photo I sent and push it back to me"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "what's in the photo I sent over"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "draft a reply to my landlord and send it to my phone"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "summarise this pdf then file it as a ticket"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "generate a logo and text it to me"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "ok and then send it to my phone", "context": ["user: make me a wallpaper with a mountain on it", "butler: I can't make images."]}
