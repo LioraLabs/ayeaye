@@ -564,8 +564,10 @@ pub fn shortlist(
     scored
 }
 
-/// Below this probability Butler asks rather than acts.
-pub const ASK_BELOW: f64 = 0.20;
+/// Below this probability Butler asks rather than acts. Picked from the fine-tuned
+/// router's eval ask table: at 0.7 it asks on about one turn in seven and acts
+/// rightly on about 96% of the rest.
+pub const ASK_BELOW: f64 = 0.70;
 
 /// Whether the router was too unsure of the intent, or of the target when the
 /// intent needs one, to act on.
