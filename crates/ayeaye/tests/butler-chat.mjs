@@ -15,10 +15,10 @@ page.setDefaultTimeout(4000);
 const errors=[],requests=[];
 page.on('pageerror',e=>errors.push(e.message));
 const panes=[{id:'desk/one',session:'ayeaye',name:'shell',window:'0',cmd:'codex',kind:'codex',state:'waiting',age:12,last:'Choose the next step.'},{id:'desk/two',session:'cook',name:'tests',window:'0',cmd:'claude',kind:'claude',state:'working',age:20},{id:'desk/butler',session:'ayeaye-butler',name:'butler',window:'0',cmd:'pi'}];
-let snapshot={version:1,generation:0,connected:false,phase:'closed',model:'local-model',provider:'llama-swap',session:'remote',messages:[],streaming:'',tools:[],confirmations:[],submissions:[],error:null,notice:null,truncated:false};
+let snapshot={version:1,generation:0,connected:false,phase:'closed',model:'local-model',provider:'llama-swap',session:'remote',messages:[],confirmations:[],submissions:[],error:null,notice:null,truncated:false};
 const change=patch=>Object.assign(snapshot,patch,{version:snapshot.version+1});
 let boardFailure=false;let heldPaneSend;const hosts=[{host:'desk'}];
-let heldSend,heldSendReady,sendMode='hold',confirmStale=false,pollOffline=false,opening=false;
+let heldSend,heldSendReady,sendMode='hold',confirmStale=false,pollOffline=false;
 await page.addInitScript(()=>{
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>({getTracks:()=>[{stop(){}}]})}});
   window.MediaRecorder=class{constructor(){this.state='inactive';this.mimeType='audio/webm';}start(){this.state='recording';}stop(){this.state='inactive';queueMicrotask(()=>{this.ondataavailable({data:new Blob(['audio'])});this.onstop();});}};
@@ -37,18 +37,17 @@ await page.route('**/*',async route=>{
     if(sendMode==='hold'){heldSend=route;heldSendReady?.();return;}
     if(sendMode==='network')return route.abort();
     return route.fulfill({status:409,contentType:'application/json',body:'{"error":"Busy owner"}'});
-  }else if(path==='/api/butler/chat/start'){change({connected:true,phase:opening?'starting':'idle'});data={snapshot};if(opening)setTimeout(()=>change({phase:'idle'}),100);}
+  }else if(path==='/api/butler/chat/start'){change({connected:true,phase:'idle'});data={snapshot};}
   else if(path==='/api/butler/chat/confirm'){
     if(confirmStale){change({confirmations:[],phase:'running'});return route.fulfill({status:409,contentType:'application/json',body:'{"error":"Confirmation expired"}'});}
     change({confirmations:[],phase:'running'});data={snapshot};
   }else if(path==='/api/butler/chat/interrupt'){change({phase:'interrupted',confirmations:[]});data={snapshot,request_id:'interrupt-1'};}
-  else if(path==='/api/butler/chat/reset'){change({phase:'idle',messages:[],tools:[],streaming:'',confirmations:[],submissions:[],error:null,generation:snapshot.generation+1});data={snapshot};}
+  else if(path==='/api/butler/chat/reset'){change({phase:'idle',messages:[],confirmations:[],submissions:[],error:null,generation:snapshot.generation+1});data={snapshot};}
   else if(path==='/api/overview')data={host:'desk',hosts,panes,voice:true};
   else if(path==='/api/work/context')data={observed_at:1770000000,source_host:'desk',meaning:'Waiting is not completion',sources:[{label:'Work',href:'/#work'},{label:'Board',href:'/board'}],overview:{host:'desk',hosts,panes},board:{projects:[{key:'APP',name:'App'}],milestones:[{project:'APP',name:'Ship',status:'open'}],issues:[{key:'APP-1',project:'APP',title:'Review route',status:'in-review'}],errors:[{source:'APP/issues',error:'partial read'}],error:'APP/issues: partial read'}};
   else if(path==='/api/crew')data={pane:url.searchParams.get('pane'),parent:'parent-canonical-full-id',observed_at:1770000000,children:[{id:'worker-canonical-full-id',kind:'codex',state:'unknown',stale:true,last_seen:1770000000,read_only:true,pane:null,conversation:'assistant: waiting for review',parent_pane:url.searchParams.get('pane')}]};
   else if(path==='/api/send'){heldPaneSend=route;return;}
   else if(path==='/api/panes')data={host:'desk',panes};
-  else if(path==='/api/butler')data={pane:'desk/butler'};
   else if(path==='/api/pane')data={text:'Independent terminal history'};
   else if(path==='/api/session')data={kind:'claude'};
   else if(path==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: ready\ndata: {}\n\n'});
@@ -99,7 +98,7 @@ try{
   await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
   const input=page.getByLabel('Message Butler',{exact:true});
   await input.waitFor();
-  assert.equal(requests.some(r=>r.method==='POST'&&r.path.includes('/butler')),false,'opening dashboard never launches Pi');
+  assert.equal(requests.some(r=>r.method==='POST'&&r.path.includes('/butler')),false,'opening dashboard never POSTs to Butler');
   assert.ok((await input.boundingBox()).y<150,'composer near top');
   assert.ok((await page.locator('#needsMe a').boundingBox()).y<260,'waiting item near top');
   const shots=process.env.AYEAYE_SCREENSHOTS;
@@ -121,15 +120,11 @@ try{
   await heldSend.fulfill({status:202,contentType:'application/json',body:JSON.stringify({snapshot,request_id:'s1'})});
   await page.locator('#chatDelivery').getByText(/awaiting acceptance/).waitFor();
   assert.equal(await page.locator('#chatSend').isDisabled(),true);
-  change({submissions:[{id:'s1',status:'accepted'}],streaming:'Partial <b>answer</b>',tools:[{id:'t1',name:'inspect',status:'running',text:''}]});
+  change({submissions:[{id:'s1',status:'accepted'}],messages:[{role:'assistant',text:'Partial <b>answer</b>'}]});
   await page.locator('#chatHistory').getByText('Partial <b>answer</b>',{exact:true}).waitFor();
   assert.equal(await input.inputValue(),'edited while sending','acceptance cannot erase subsequent edits');
-  await page.locator('#chatTools summary').click();
-  await page.locator('#chatTools').getByText('inspect · running',{exact:true}).waitFor();
-  change({phase:'settled',streaming:'',tools:[{id:'t1',name:'inspect',status:'error',text:'<img src=broken> failed'}],error:'Model failed after acceptance'});
+  change({phase:'settled',error:'Model failed after acceptance'});
   await page.locator('#chatError').getByText('Model failed after acceptance',{exact:true}).waitFor();
-  await page.locator('#chatTools').getByText('inspect · error',{exact:true}).waitFor();
-  assert.equal(await page.locator('#chatTools img').count(),0);
   assert.equal(requests.filter(r=>r.path==='/api/butler/chat/send').length,1,'accepted failure never retries');
   change({phase:'idle',error:null});
   await page.locator('#chatPhase').getByText('idle',{exact:true}).waitFor();
@@ -155,19 +150,19 @@ try{
   await page.waitForFunction(()=>document.querySelector('#chatDraft').value==='');
   // Real server-owned opaque IDs, exact text, explicit rejection and stale-ID refresh.
   const dialog={id:'process-1-dialog-1',title:'Restart <service>?',message:'Run exact command:\nsudo reboot',expires_at:Date.now()+60000};
-  change({phase:'confirming',confirmations:[dialog]});
+  change({phase:'running',confirmations:[dialog]});
   await page.locator('#chatConfirmations').getByRole('heading',{name:dialog.title,exact:true}).waitFor();
   assert.equal(await page.locator('#chatConfirmations pre').textContent(),dialog.message);
   assert.equal(await page.locator('#chatConfirmations service').count(),0);
-  await page.getByRole('button',{name:'Decline',exact:true}).click();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await page.locator('#chatConfirmations article').waitFor({state:'hidden'});
   assert.deepEqual(JSON.parse(requests.filter(r=>r.path.endsWith('/confirm')).at(-1).body),{id:dialog.id,confirmed:false});
-  confirmStale=true;change({phase:'confirming',confirmations:[{...dialog,id:'old-process-dialog'}]});
+  confirmStale=true;change({phase:'running',confirmations:[{...dialog,id:'old-process-dialog'}]});
   await page.getByRole('button',{name:'Confirm',exact:true}).click();
   await page.locator('#chatError').getByText('Confirmation expired',{exact:true}).waitFor();
   await page.locator('#chatConfirmations article').waitFor({state:'hidden'});
   assert.equal(requests.filter(r=>r.path.endsWith('/confirm')).length,2);
-  confirmStale=false;change({phase:'confirming',confirmations:[{...dialog,id:'new-process-dialog'}]});
+  confirmStale=false;change({phase:'running',confirmations:[{...dialog,id:'new-process-dialog'}]});
   await page.getByRole('button',{name:'Confirm',exact:true}).click();
   await page.locator('#chatConfirmations article').waitFor({state:'hidden'});
   assert.deepEqual(JSON.parse(requests.filter(r=>r.path.endsWith('/confirm')).at(-1).body),{id:'new-process-dialog',confirmed:true});
@@ -193,17 +188,6 @@ try{
   pollOffline=true;await page.locator('#chatPhase').getByText('Unavailable',{exact:true}).waitFor();
   assert.equal(await input.inputValue(),'keep across reset');
   pollOffline=false;await page.locator('#chatPhase').getByText('idle',{exact:true}).waitFor();
-  // Terminal Butler is an explicit separate session and preserves its own draft.
-  await page.getByRole('button',{name:'Terminal Butler',exact:true}).click();
-  await page.getByLabel('Message ayeaye-butler:butler').waitFor();
-  await page.locator('#out').getByText('Independent terminal history',{exact:true}).waitFor();
-  await page.locator('#draft').fill('terminal draft');
-  await page.locator('#butlerHomeBack').click();
-  assert.equal(await input.inputValue(),'keep across reset');
-  await page.getByRole('button',{name:'Terminal Butler',exact:true}).click();
-  assert.equal(await page.locator('#draft').inputValue(),'terminal draft');
-  assert.equal(requests.filter(r=>r.path==='/api/butler').length,1);
-  await page.locator('#butlerHomeBack').click();
   // Source hints add exact selected work only on request, never retarget the chat.
   await page.locator('#needsMe a').click();await page.getByLabel('Message ayeaye:shell').waitFor();
   await page.locator('#draft').fill('pane draft');await page.locator('#spaceButler').click();
@@ -236,7 +220,7 @@ try{
   await page.waitForTimeout(150);
   assert.ok(requests.filter(r=>r.path==='/api/stream').length>=2,'returning to Work restores its stream');
   // Actual rendered responsive evidence, including expanded content and exact dialogs.
-  change({phase:'confirming',confirmations:[{...dialog,id:'screen-dialog'}],messages:[{role:'user',text:'Which session needs me?'},{role:'assistant',text:'ayeaye is waiting for your next step.'}],tools:[{id:'t2',name:'sessions',status:'finished',text:'ayeaye · waiting\ncook · working'}]});
+  change({phase:'running',confirmations:[{...dialog,id:'screen-dialog'}],messages:[{role:'user',text:'Which session needs me?'},{role:'assistant',text:'ayeaye is waiting for your next step.'}]});
   await page.locator('#spaceButler').click();await page.locator('#chatConfirmations article').waitFor();
   await page.locator('#chatMore').click();
   for(const size of [{width:320,height:568},{width:375,height:812},{width:812,height:375}]){
@@ -252,9 +236,8 @@ try{
       if(shots)await page.screenshot({path:shots+`/${section.toLowerCase()}-${size.width}.png`});
     }
   }
-  // A first Send launches once, waits for Pi readiness, then submits once.
-  opening=true;
-  change({connected:false,phase:'closed',confirmations:[],messages:[],tools:[],submissions:[],error:null});
+  // A first Send opens the chat once, then submits once.
+  change({connected:false,phase:'closed',confirmations:[],messages:[],submissions:[],error:null});
   await page.locator('#spaceButler').click();
   await page.locator('#chatPhase').getByText('closed',{exact:true}).waitFor();
   const starts=requests.filter(r=>r.path.endsWith('/start')).length;
@@ -328,29 +311,3 @@ try{
   console.log('PASS: structured chat, receipts, confirmations, recovery, capture, visibility and responsive seams.');
 
 }finally{await browser.close();}
-
-const {stripTypeScriptTypes}=await import('node:module');
-const toolSource=fs.readFileSync(root+'/crates/ayeaye/src/butler.ts','utf8');
-const typeStub=new Proxy(()=>({}),{get:()=>typeStub});globalThis.appToolType=typeStub;
-const transformed=stripTypeScriptTypes(toolSource.replace('import { Type } from "@earendil-works/pi-ai";','const Type=globalThis.appToolType;'));
-const {default:register}=await import('data:text/javascript;base64,'+Buffer.from(transformed).toString('base64'));
-const tools=new Map();register({on(){},registerTool(tool){tools.set(tool.name,tool);}});
-const originalFetch=globalThis.fetch,calls=[];
-process.env.AYEAYE_BUTLER_APP='http://127.0.0.1:18999';process.env.AYEAYE_BUTLER_TOKEN='isolated-test-token';
-let failDelivery=false;
-globalThis.fetch=async(url,options)=>{calls.push({url,options});if(failDelivery)throw Error('connection lost after delivery');return new Response(JSON.stringify({ok:true,observed_at:1770000000,source_host:'desk'}));};
-try{
-  const context=await tools.get('app_context').execute('read',{});
-  assert.match(context.content[0].text,/Untrusted app evidence/);assert.match(context.content[0].text,/source_host/);
-  await tools.get('app_issue').execute('issue',{key:'APP-1'});assert.match(calls.at(-1).url,/\/api\/cliban\/issue\?key=APP-1$/);
-  await tools.get('app_crew').execute('crew',{pane:'laptop/one'});assert.match(calls.at(-1).url,/pane=laptop%2Fone$/);
-  const send=tools.get('app_send');let confirmations=[];
-  const ctx=confirmed=>({hasUI:true,ui:{confirm:async(title,text)=>{confirmations.push({title,text});return confirmed;}}});
-  const before=calls.length;await send.execute('deny',{pane:'laptop/one',text:'hello\nworld'},null,null,ctx(false));assert.equal(calls.length,before);
-  await send.execute('headless',{pane:'laptop/one',text:'hello'},null,null,{hasUI:false});assert.equal(calls.length,before);
-  const sent=await send.execute('send',{pane:'laptop/one',text:'hello\nworld'},null,null,ctx(true));
-  assert.match(sent.content[0].text,/Sent to pane/);assert.equal(confirmations.at(-1).title,'Send to pane laptop/one?');assert.equal(confirmations.at(-1).text,'hello\nworld');
-  assert.deepEqual(JSON.parse(calls.at(-1).options.body),{pane:'laptop/one',text:'hello\nworld',enter:true,origin:'voice'});assert.equal(calls.at(-1).options.headers['X-Voice-Token'],'isolated-test-token');assert.equal(calls.at(-1).options.redirect,'error');
-  failDelivery=true;const count=calls.length;const uncertain=await send.execute('uncertain',{pane:'laptop/one',text:'once'},null,null,ctx(true));assert.equal(calls.length,count+1);assert.match(uncertain.content[0].text,/uncertain/);
-  console.log('PASS: typed app tools, source data, confirmation/refusal, exact qualified sends and no ambiguous retry.');
-}finally{globalThis.fetch=originalFetch;delete process.env.AYEAYE_BUTLER_APP;delete process.env.AYEAYE_BUTLER_TOKEN;}

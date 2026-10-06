@@ -126,12 +126,6 @@
 {"id": "uc21-04", "uc": "UC21", "text": "the board isn't answering, is cliban broken", "intent": "fleet_health", "target": null, "ambiguous": false}
 {"id": "uc21-05", "uc": "UC21", "text": "I'm not hearing anything from the deadwood codex, is that pane gone", "intent": "agent_recap", "target": "pane:deadwood:4.1", "ambiguous": false}
 {"id": "uc21-06", "uc": "UC21", "text": "mini isn't responding to me, is it offline", "intent": "fleet_health", "target": "host:mini", "ambiguous": false}
-{"id": "uc22-01", "uc": "UC22", "text": "Scheduled check-in. Review the board and the agent panes. Notify the phone only if something needs attention, otherwise reply with nothing.", "intent": "heartbeat", "target": null, "ambiguous": false}
-{"id": "uc22-02", "uc": "UC22", "text": "heartbeat: look for blocked issues, in review work and agents waiting on input. stay quiet if all clear.", "intent": "heartbeat", "target": null, "ambiguous": false}
-{"id": "uc22-03", "uc": "UC22", "text": "Periodic check. Anything urgent across the projects or the homelab? Only push if so.", "intent": "heartbeat", "target": null, "ambiguous": false}
-{"id": "uc22-04", "uc": "UC22", "text": "This is the thirty minute heartbeat. Check what changed, check the fleet, and only notify if there is something to act on.", "intent": "heartbeat", "target": null, "ambiguous": false}
-{"id": "uc22-05", "uc": "UC22", "text": "Proactive check-in run. Use the read-only checks. If nothing needs the user, say nothing.", "intent": "heartbeat", "target": null, "ambiguous": false}
-{"id": "uc22-06", "uc": "UC22", "text": "scheduled heartbeat, quick scan of needs me and fleet health, push only on problems", "intent": "heartbeat", "target": null, "ambiguous": false}
 {"id": "uc17-08", "uc": "UC17", "text": "the spike one", "context": ["user: start a codex in deadwood", "butler: deadwood or deadwood-spike?"], "intent": "choose", "target": "checkout:deadwood-spike", "ambiguous": false, "asked": ["checkout:deadwood", "checkout:deadwood-spike"]}
 {"id": "uc17-09", "uc": "UC17", "text": "the claude one", "context": ["user: tell the ayeaye agent to rebase", "butler: The codex in window one or the claude in window two?"], "intent": "choose", "target": "pane:ayeaye:2.1", "ambiguous": false, "asked": ["pane:ayeaye:1.1", "pane:ayeaye:2.1"]}
 {"id": "uc17-10", "uc": "UC17", "text": "one twenty", "context": ["user: mark it in review", "butler: AYEAYE-119 or AYEAYE-120?"], "intent": "choose", "target": "issue:AYEAYE-120", "ambiguous": false, "asked": ["issue:AYEAYE-119", "issue:AYEAYE-120"]}

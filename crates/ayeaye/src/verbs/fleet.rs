@@ -419,7 +419,7 @@ cook done in 1.2s
     }
 
     #[tokio::test]
-    async fn this_machine_gets_machine_status_and_a_satellite_its_reachability() {
+    async fn this_machine_gets_its_status_and_a_satellite_its_reachability() {
         let (c, cook, log) = ctx("fleet-host", "echo hi", OVERVIEW).await;
         let out = health(&c, Some(&Target::host("archbtw")), &cook)
             .await

@@ -665,7 +665,7 @@ def validate(cands, rows):
             if difflib.SequenceMatcher(None, e, text).ratio() > 0.75:
                 errs.append(f"{i}: text too close to {n} {e!r}")
         ucs[r.get("uc")] = ucs.get(r.get("uc"), 0) + 1
-    for n in range(1, 23):
+    for n in range(1, 22):  # UC22 (the scheduled heartbeat) was retired
         if ucs.get(f"UC{n}", 0) < 5:
             errs.append(f"UC{n} has {ucs.get(f'UC{n}', 0)} rows (<5)")
     return errs

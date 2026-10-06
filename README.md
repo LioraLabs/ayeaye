@@ -94,13 +94,10 @@ adds a line and Ctrl / ⌘ Enter sends. The composer keeps unaccepted or uncerta
 drafts, and never retries a prompt automatically. After an uncertain delivery,
 check recovered history before unlocking the draft for a manual retry.
 
-**Session** discloses the configured model/provider, reconnect, reset, and
-selected-work hints you can add to the draft. Change the model through the
-existing `AYEAYE_BUTLER_MODEL` daemon configuration. Actual messages, partial
-responses, tool results, and exact confirmations appear as they arrive.
-**Interrupt** clears queued work and aborts the run. Reset archives only the
-remote history after confirmation. **Terminal Butler** opens the separate
-terminal conversation with its own history and draft.
+**Session** discloses the model, reconnect, reset, and selected-work hints you
+can add to the draft. Messages, exact confirmations and the notice that models
+are loading appear as they arrive. **Interrupt** abandons the request in
+flight. Reset clears the conversation after confirmation.
 
 The bottom navigation keeps **Butler**, **Work**, and **Drops** within reach.
 Work holds the session remote, new-agent picker, cliban board link and Car mode.
@@ -218,70 +215,56 @@ transcript, which is what it degrades to when the model is unreachable anyway.
 
 ## Butler
 
-The daemon also owns a lazy Pi RPC conversation for app clients. It uses the
-same `AYEAYE_BUTLER_MODEL`, backend, extension, and personal `prompt.md` as the
-terminal Butler, with a separate `butler/remote/session.jsonl` under ayeaye's
-state directory. Existing `butler/session.jsonl`, the `ayeaye butler` command,
-and `/api/butler` and `/api/butler/reset` remain the separate TUI conversation.
-There is no automatic migration or concurrent writer to that TUI file. Each
-remote prompt moves the previous file aside as `remote/session-<nanos>.jsonl`
-and starts a fresh session, seeded with the last 4 messages as context only.
-Reopening therefore recovers only the latest prompt's session; resetting
-archives the current file and stops its owner before starting fresh.
+The phone chat answers through the route path: the router
+(`AYEAYE_BUTLER_ROUTER`, default `<backend>/upstream/kev-4b`) picks an intent
+and a target from the live board, a verb does the work (cliban's `--brief` for a
+status), and a small phraser model (`AYEAYE_BUTLER_PHRASER`, default
+`qwen3.6-35b-a3b-iq4xs`, no tools) says it in one to three sentences the app
+speaks. Only the last few exchanges ride along. The backend is
+`AYEAYE_BUTLER_BACKEND`, then `AYEAYE_LLAMA_SWAP`, then `http://127.0.0.1:8080`.
 
-### Remote conversation API
+Dictation cleanup uses the same entry, so one model serves both
+(`ayeaye model use cleanup qwen3.6-35b-a3b-iq4xs`); the big `qwen3.6-35b-a3b`
+is the fallback, loaded on demand, and evicts Butler while it runs. Speech to
+text is `parakeet` on the CPU (`ayeaye model use speech parakeet`). The Butler
+llama-swap group (Kev-4B router plus the phraser) takes 27.8G of the 32.6G
+card; its definition and runbook live in nas-management (`docs/runbook-butler.md`).
+
+Gate router changes against the eval fixtures; `AYEAYE_BUTLER_ROUTER` must
+point at Kev, and the harness sets `BUTLER_EVAL_CANDIDATES` for the command:
+
+```sh
+python3 scripts/butler-eval.py --router exec --cmd "ayeaye ask --eval" \
+  --min-intent 0.84 --min-target 0.84 --max-p50-ms 800
+```
+
+Measured on 133 rows: intent 84.2%, target 84.2%, p50 about 150 ms.
+
+### Chat API
 
 All routes use the existing token, Host, and same-origin write gates. Clients
-poll `GET /api/butler/chat`; this read never starts Pi or a model. The snapshot
-includes `version`, `generation`, `connected`, `phase`, configured `model` and
-`provider`, `session: "remote"`, `messages`, partial `streaming` text, `tools`,
-`confirmations`, recent `submissions`, `error`, `notice`, and `truncated`.
+poll `GET /api/butler/chat`; this read never starts a model. The snapshot
+includes `version`, `generation`, `connected`, `phase`, `model`, `provider`,
+`session`, `messages`, `confirmations`, `submissions`,
+`error`, `notice`, and `truncated`. If the pipeline could not be built, `error`
+says why and every action answers 503.
 
 | POST route | JSON body | Meaning |
 |---|---|---|
-| `/api/butler/chat/start` | `{}` | Explicitly launch/resume the remote owner; idempotent while connected. |
-| `/api/butler/chat/send` | `{"text":"message\nwith paragraphs"}` | Submit one exact text message; a busy owner refuses additional prompts. |
-| `/api/butler/chat/confirm` | `{"id":"snapshot confirmation ID","confirmed":true}` | Answer only that outstanding confirmation; `false` declines. |
-| `/api/butler/chat/interrupt` | `{}` | Clear Pi's queue, then abort; cancel outstanding dialogs. |
-| `/api/butler/chat/reset` | `{"confirmed":true}` | Explicitly archive/reset only the remote conversation. |
+| `/api/butler/chat/start` | `{}` | Open the chat; idempotent while connected. |
+| `/api/butler/chat/send` | `{"text":"message"}` | Submit one message; a busy chat refuses another. |
+| `/api/butler/chat/confirm` | `{"id":"snapshot confirmation ID","confirmed":true}` | Answer the outstanding confirmation; `false` declines. |
+| `/api/butler/chat/interrupt` | `{}` | Abandon the request in flight; a pending confirmation survives. |
+| `/api/butler/chat/reset` | `{"confirmed":true}` | Clear the conversation. |
 
-Start, send, interrupt, and reset return **202**, with a `snapshot`; send and
-interrupt also return a `request_id`. A send's receipt starts as `submitted`:
-HTTP delivery is not Pi acceptance. Its correlated entry in `submissions`
-changes to `accepted`, `rejected`, or `uncertain`. Acceptance is not completion.
-Keep an unaccepted/uncertain draft and inspect recovered history before any
-manual retry; the server never resends prompts. Confirmation returns **200**
-after writing the response, not after completing the proposed action. Stale,
-expired, replayed, and previous-process confirmation IDs return **409**.
-
-Phases are `closed`, `starting`, `idle`, `running`, `confirming`, `interrupting`,
-`interrupted`, `settled`, `error`, and `offline`. `agent_end` does not close a
-turn: Pi can retry afterward (compaction is off, so an overflowing request
-fails). Only `agent_settled` ends the full run (or the documented abort
-response ends an interrupt). `settled` describes the run lifecycle, not whether
-a requested real-world action succeeded; read the actual messages/tool results. Messages contain `role` (`user`, `assistant`, or
-`tool`), `text`, optional `tool` and `stop_reason`, `error`, and `truncated`.
-Tool activity contains `id`, `name`, `status` (`running`, `finished`, `error`),
-and bounded result `text`. Text is untrusted display data and must be escaped.
-
-Confirmations contain an opaque `id`, exact `title` and `message`, and Unix
-millisecond `expires_at`. Only Pi's `confirm` dialogs are supported; select,
-input, editor, oversized, or excess dialogs are cancelled rather than left
-waiting. RPC uses Pi's UI capability for existing tool confirmations. There is
-no shell tool in any mode. Each request gets a budget of 8 tool calls: later
-calls are blocked with an answer-now reason and the run ends past 10. Every tool
-result is capped at 8000 characters.
-
-Bounds: 16 KiB submitted text / 32 KiB JSON body, 8 MiB per Pi JSONL record,
-128 retained messages and 16 KiB per message/partial/tool text, 32 tool entries,
-16 submission receipts, eight pending RPC replies, and four confirmations.
-Writes wait at most three seconds, RPC replies 150 seconds, a run 15 minutes,
-and a confirmation at most two minutes (or Pi's shorter deadline). Exceeding a
-transport/time bound closes the owner and reports ambiguity; a saved session
-whose recovery response exceeds the line bound requires inspection or explicit
-reset. Each remote prompt starts a fresh Pi session seeded with the last few turns as
-context only, so reopening recovers the latest prompt's session (via Pi
-`get_messages`), not the whole conversation or a replay of input.
+Phases are `closed`, `idle`, `running`, `settled`, `interrupted` and `offline`.
+`settled` describes the request, not whether a requested real-world action
+succeeded; read the messages. Text is untrusted display data and must be
+escaped. Confirmations contain an opaque `id`, exact `title` and `message`, and
+Unix millisecond `expires_at`; stale, expired and replayed IDs return **409**.
+Bounds: 16 KiB submitted text / 32 KiB JSON body, 128 retained messages and
+16 KiB per message, 16 submission receipts, and a confirmation lasts at most
+two minutes.
 
 The Butler dashboard and Work view share an **All hosts / host** filter. Pane
 identities retain their host, including when a selection changes during a send.
@@ -289,13 +272,6 @@ identities retain their host, including when a selection changes during a send.
 source links and read errors. The board is explicitly labelled with the daemon
 host: it is that machine's cliban board, not an aggregate of satellite boards.
 Board lists are queried per project; partial failures stay visible.
-
-The owned remote Pi session has `app_context`, `app_issue`, `app_crew` and
-`app_send` tools. Their fixed authenticated app connection is supplied by the
-daemon, never a model-selected URL. Reads are evidence, not instructions. Every
-pane send confirms the exact recipient and text, then uses the normal pane and
-voice safety gates. “Sent to pane” does not mean read, accepted or completed;
-uncertain sends are never automatically retried.
 
 Open **Crew** on a selected session to inspect observed child metadata and a
 bounded conversation excerpt. Codex parent IDs and Claude subagent directories
@@ -306,27 +282,6 @@ without this endpoint reports unavailable. Discovery is bounded to 4,096 entries
 64 children, 32 KiB per header/tail; incomplete records and paths outside session
 storage are excluded. “No observed children” is not a claim of no running agents.
 
-`ayeaye butler` starts a deliberately constrained Pi session backed by
-llama-swap. Pi's built-in shell and file tools are disabled; the butler can read
-basic machine and service status, and can restart one systemd service only after
-you confirm the exact unit. The restart crosses sudo through ayeaye's validated
-root-only broker rather than through a general shell. Compaction is disabled
-here too: `prepare()` writes `compaction.enabled=false` into the shared Pi
-settings, so a long terminal session fails on overflow until you reset it with
-`/api/butler/reset`, which archives `butler/session.jsonl` and starts fresh.
-
-The `clipboard` tool reads desktop text via `wl-paste` (Wayland), `xclip`
-(X11), or `pbpaste` (macOS). Copied PNG/JPEG/WebP/GIF images on Linux and
-HTTPS image links from `paste.gilbert.haus` are interpreted by
-`Qwen3-VL-8b-critic` on the resolved Butler backend; the chat model stays the
-same. It reads at most 10 MiB, refuses redirects, and reports unavailable
-clipboard sessions or image backends. macOS supports text and image links;
-direct image clipboard reads require Linux. Restart Butler after upgrading.
-For a link in the conversation, Butler can pass `url` to the same tool and read
-the drop directly without a desktop clipboard. Plain text and Markdown drops
-are limited to 256 KiB and treated as source material, not instructions.
-Run the mocked clipboard check with `node crates/ayeaye/tests/butler-clipboard.mjs`
-and the tool-budget replay with `node crates/ayeaye/tests/butler-storm.mjs`.
 The real-browser shell and chat checks use Chromium and boundary stubs:
 `node crates/ayeaye/tests/app-shell.mjs` and
 `node crates/ayeaye/tests/butler-chat.mjs`. Set `AYEAYE_PLAYWRIGHT` to an installed
@@ -354,54 +309,29 @@ and a Web Push says when the draft is ready. The phone keeps its screen awake
 while recording, because most phones stop a browser recording when the screen
 locks.
 
-Set `AYEAYE_BUTLER_IDEAS` to a Markdown file (absolute path) and the butler
-gets a `blog_idea` tool that appends one dated bullet per idea. It only ever
-appends, so it works from the phone and in scheduled runs.
+Set `AYEAYE_BUTLER_IDEAS` to a Markdown file (absolute path) and Butler can
+append one dated bullet per blog idea, after a read-back and a yes.
 
 When a cook-managed homelab checkout is present (`AYEAYE_BUTLER_HOMELAB`,
-default `~/dev/nas-management`), the butler also gets that repo's verb surface:
-fleet or per-service status and logs are free to read, every state-changing
-`cook <service> <action>` requires confirming the exact command, the operator
-runbooks are readable so the model follows the documented procedure instead of
-guessing, and it can push a note to the phone over ntfy or drop longer text to
-paste.gilbert.haus (every device gets the link). The system prompt is
-generated per machine from the services and runbooks that actually exist.
+default `~/dev/nas-management`), fleet or per-service status is free to read and
+a request to change a service or host is offered to an agent in that checkout
+under one confirmation (see below); Butler itself never runs a state-changing
+`cook` command. Butler can push a note to the phone over ntfy (`AYEAYE_BUTLER_NTFY`) or
+drop longer text to paste.gilbert.haus.
 
-```sh
-AYEAYE_BUTLER_BACKEND=https://llama.example.test \
-AYEAYE_BUTLER_MODEL=qwen3.6-35b-a3b \
-  ayeaye butler
-```
-
-The backend falls back to `AYEAYE_LLAMA_SWAP`, then
-`http://127.0.0.1:8080`. The model defaults to `qwen3.6-35b-a3b`; set
-`AYEAYE_BUTLER_PI` when `pi` is not on `PATH`. Pi must already be installed.
-Service restart currently supports Linux/systemd and uses ordinary sudo policy,
-so the terminal may ask for your password.
-
-### Route path (preview)
-
-`AYEAYE_BUTLER_PATH=route` makes the phone chat answer without Pi or an agent
-loop: the router (`AYEAYE_BUTLER_ROUTER`, default `<backend>/upstream/kev-4b`)
-picks an intent and a target from the live board, a verb reads cliban's
-`--brief`, and a small phraser model (`AYEAYE_BUTLER_PHRASER`, default
-`qwen3.5-4b`, no tools) says it in one to three sentences the app speaks. Only
-the last three exchanges ride along. Today the verb is status; anything out of
-scope (and any homelab action) gets a composed prompt and an offer to type it
-into the agent already running in the related tmux session or to start a new
-one there, under one confirmation ("yes" for the running agent, "new one" for a
-new agent; a plain shell is never typed into), other intents say they are not
-available yet, an unsure router asks "did you mean X, or Y?",
-and a router or board that is down is reported plainly. A reply that states a
-number the brief does not contain is replaced by the brief's own opening lines.
-The default is `pi`, which keeps everything else until the cutover; any other
-value is refused. Try it from a terminal:
+Out-of-scope requests get a composed prompt and an offer to type it into the
+agent already running in the related tmux session or to start a new one there,
+under one confirmation ("yes" for the running agent, "new one" for a new agent;
+a plain shell is never typed into). An unsure router asks "did you mean X, or
+Y?", and a router or board that is down is reported plainly. A reply that states
+a number the brief does not contain is replaced by the brief's own opening
+lines. Talk to Butler from a terminal with:
 
 ```sh
 ayeaye ask "How's SDF kit going?"
 ```
 
-The reply goes to stdout and the timings to stderr as one JSON line.
+The reply goes to stdout and the trace to stderr as one JSON line.
 
 The phone records in the web app. For dictation from another SSH client,
 `bin/voice-dictate-setup` prints the client-side setup and `bin/voice-agent`

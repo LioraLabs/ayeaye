@@ -78,6 +78,14 @@ fn an_unknown_command_fails_and_says_so() {
     assert!(err.contains("usage:"), "stderr was {err:?}");
 }
 
+// The terminal Butler is gone; `ask` is how to talk to it from a shell.
+#[test]
+fn the_terminal_butler_is_an_unknown_command() {
+    let (code, _, err) = ayeaye(&["butler"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("unknown command"), "stderr was {err:?}");
+}
+
 // AYEAYE-42 — a bad argument to `serve` is refused before anything binds, and
 // the message names the flag rather than a stack trace.
 #[test]
@@ -180,76 +188,6 @@ fn scratch(what: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a scratch directory");
     dir
-}
-
-#[test]
-fn butler_launches_pi_with_only_ayeayes_tools() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let home = scratch("butler");
-    let pi = home.join("pi");
-    std::fs::write(
-        &pi,
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$CAPTURE/args\"\nprintf '%s\\n' \"$PI_CODING_AGENT_DIR\" >\"$CAPTURE/config-dir\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&pi, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let pi_dir = home.join("state/ayeaye/butler/pi");
-    std::fs::create_dir_all(&pi_dir).unwrap();
-    std::fs::write(
-        pi_dir.join("settings.json"),
-        r#"{"lastChangelogVersion":"9.9.9","compaction":{"enabled":true}}"#,
-    )
-    .unwrap();
-
-    let output = Command::new(env!("CARGO_BIN_EXE_ayeaye"))
-        .args(["butler", "hello machine"])
-        .env("HOME", &home)
-        .env("XDG_STATE_HOME", home.join("state"))
-        .env("AYEAYE_BUTLER_PI", &pi)
-        .env("AYEAYE_BUTLER_BACKEND", "https://llama.example")
-        .env("AYEAYE_BUTLER_MODEL", "qwen-local")
-        .env("CAPTURE", &home)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    let args = std::fs::read_to_string(home.join("args")).unwrap();
-    assert!(args.contains("--no-builtin-tools\n"), "{args}");
-    assert!(args.contains("--no-extensions\n"), "{args}");
-    assert!(args.contains("--no-skills\n"), "{args}");
-    assert!(args.ends_with("hello machine\n"), "{args}");
-
-    let root = home.join("state/ayeaye/butler");
-    let models = std::fs::read_to_string(root.join("pi/models.json")).unwrap();
-    assert!(models.contains("https://llama.example/v1"), "{models}");
-    assert!(models.contains("qwen-local"), "{models}");
-    let extension = std::fs::read_to_string(root.join("butler.ts")).unwrap();
-    assert!(extension.contains("ctx.ui.confirm"));
-    assert!(extension.contains("ayeaye, \"admin\", \"service-restart\""));
-    // The homelab tools ride cook's verb surface and stay behind the confirm.
-    assert!(extension.contains("homelab_status"));
-    assert!(extension.contains("cook ${service} ${action}"));
-    assert!(extension.contains("runbook-${topic}.md"));
-    // No generic shell: a question cannot become an open-ended crawl.
-    assert!(!extension.contains("name: \"bash\""), "{extension}");
-    // An overflow fails instead of compacting into a summary that gets acted on.
-    let pi_settings: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(pi_dir.join("settings.json")).unwrap())
-            .unwrap();
-    assert_eq!(pi_settings["compaction"]["enabled"], false);
-    assert_eq!(pi_settings["lastChangelogVersion"], "9.9.9");
-
-    for path in [root.join("pi/models.json"), root.join("butler.ts")] {
-        assert_eq!(
-            std::fs::metadata(path).unwrap().permissions().mode() & 0o077,
-            0
-        );
-    }
 }
 
 // AYEAYE-62 — `ayeaye setup` as the binary, on a machine where no service

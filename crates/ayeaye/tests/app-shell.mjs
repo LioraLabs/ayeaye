@@ -40,8 +40,7 @@ await page.route('**/*',async route=>{
   }else if(url.pathname==='/api/panes')body={host:'desk',panes};
   else if(url.pathname==='/api/session')body=transcript?{kind:'claude'}:{};
   else if(url.pathname==='/api/pane')body={text:'Actual terminal output'};
-  else if(url.pathname==='/api/butler/chat')body={version:1,generation:0,connected:false,phase:'closed',model:'local',provider:'llama-swap',messages:[],tools:[],confirmations:[],submissions:[]};
-  else if(url.pathname==='/api/butler')body={pane:'desk/butler'};
+  else if(url.pathname==='/api/butler/chat')body={version:1,generation:0,connected:false,phase:'closed',model:'local',provider:'llama-swap',messages:[],confirmations:[],submissions:[]};
   else if(url.pathname==='/api/drop')body=uploadFailure?{error:'upload unavailable'}:{url:'https://paste.gilbert.haus/'+(url.searchParams.get('name')==='ayeaye-draft.txt'?'draft.txt':'photo.png')};
   else if(url.pathname==='/api/ramble')body=rambleFailure?{error:'disk full'}:{saved:'ideas/ramble.md'};
   else if(url.pathname==='/api/dictate')body={raw:'spoken addition',final:'spoken addition'};
@@ -55,7 +54,6 @@ try{
   assert.equal(await page.getByRole('navigation',{name:'App sections'}).isVisible(),true,'thumb navigation is present');
   await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
   await page.getByRole('heading',{name:/^Waiting/}).waitFor();
-  assert.equal(requests.some(r=>r.path==='/api/butler'),false,'home must not start a model session');
   await page.locator('#sessionCount').filter({hasText:'2'}).waitFor();
   await page.locator('#waitingCount').filter({hasText:'1'}).waitFor();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(24, 22, 22)');
@@ -132,16 +130,6 @@ try{
   assert.match(await page.locator('#dropsRambleStatus').textContent(),/Saved: ideas\/ramble.md/);
   if(shots)await page.screenshot({path:shots+'/drops.png'});
   await page.locator('#spaceButler').click();
-  await page.locator('#chatMore').click();
-  await page.getByRole('button',{name:'Terminal Butler',exact:true}).click();
-  await page.getByLabel('Message ayeaye-butler:butler').waitFor();
-  assert.equal(requests.filter(r=>r.path==='/api/butler').length,1);
-  await page.locator('#draft').fill('Butler draft');
-  await page.goBack();
-  await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Terminal Butler',exact:true}).click();
-  assert.equal(await page.locator('#draft').inputValue(),'Butler draft');
-  assert.equal(requests.filter(r=>r.path==='/api/butler').length,1,'returning to the conversation keeps the same Butler session');
   await page.locator('#spaceAgents').click();
   assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
   await page.locator('#spaceButler').click();

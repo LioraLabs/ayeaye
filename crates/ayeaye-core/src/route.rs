@@ -133,7 +133,6 @@ pub fn asked(name: &str) -> Option<&'static str> {
         SCHEDULE => "a reminder",
         FLEET_HEALTH => "whether the homelab is up",
         HOMELAB_ACTION => "a homelab action",
-        "heartbeat" => "a check-in",
         "cancel" => "stopping",
         OUT_OF_SCOPE => "something I can't do",
         "choose" => "picking one of the options",
@@ -675,6 +674,14 @@ pub fn choose(answer: &str, options: &[Target]) -> Option<usize> {
         .iter()
         .map(|n| content.iter().filter(|t| hit(t, n)).count())
         .collect();
+    // A name or an ordinal answers only a bare answer: a fresh request ("tell the other agent to stop")
+    // has words no option explains and is not one.
+    if content
+        .iter()
+        .any(|t| t != "1" && t != "2" && !names.iter().any(|n| hit(t, n)))
+    {
+        return None;
+    }
     // "deadwood" when the other is "deadwood-spike": the answer is all of one
     // option's own name, which the other only contains.
     let whole: Vec<usize> = (0..options.len())
@@ -685,14 +692,6 @@ pub fn choose(answer: &str, options: &[Target]) -> Option<usize> {
     }
     if hits.len() == 2 && hits[0] != hits[1] {
         return Some(usize::from(hits[1] > hits[0]));
-    }
-    // An ordinal answers only a bare answer: a fresh request ("tell the other agent to stop")
-    // has words no option explains and is not one.
-    if content
-        .iter()
-        .any(|t| t != "1" && t != "2" && !names.iter().any(|n| hit(t, n)))
-    {
-        return None;
     }
     let said = |w: &[&str]| words.iter().any(|x| w.contains(x));
     // "number two", "option 2": a label word then the ordinal.
@@ -744,16 +743,28 @@ pub fn grounded(reply: &str, sources: &[&str]) -> bool {
     numbers(reply).iter().all(|n| known.contains(n))
 }
 
-/// The brief's first two non-empty lines: the answer when nothing better can
+/// The brief's first two content lines (not headings), cut near 300 characters: the answer when nothing better can
 /// be said.
 pub fn lead(brief: &str) -> String {
-    brief
+    const CAP: usize = 300;
+    let said = brief
         .lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty())
+        // Heading lines ("Source: …", "Untrusted source text (…):") say nothing.
+        .filter(|l| !l.is_empty() && !l.ends_with(':') && !l.starts_with("Source:"))
         .take(2)
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" ");
+    match said.char_indices().nth(CAP) {
+        None => said,
+        Some((at, _)) => {
+            let cut = &said[..at];
+            cut.rsplit_once(char::is_whitespace)
+                .map_or(cut, |(head, _)| head)
+                .trim_end()
+                .to_string()
+        }
+    }
 }
 
 /// The router's intents, in the order of the eval fixture.
@@ -860,7 +871,7 @@ pub const INTENTS: &[Intent] = &[
     },
     Intent {
         name: DROP,
-        description: "read the clipboard or a paste drop, or turn a phone photo into a note",
+        description: "read the clipboard or a paste drop, or look at a photo sent from the phone",
         examples: &[
             "peek at whatever I copied last",
             "look at the thing I just pasted",
@@ -890,11 +901,13 @@ pub const INTENTS: &[Intent] = &[
     },
     Intent {
         name: FLEET_HEALTH,
-        description: "is a service or host up, or how the homelab is doing; also something-is-down questions",
+        description: "is a service or host up, online, reachable or down, or how the homelab is doing; also something-is-down questions",
         examples: &[
             "is the nas alive",
             "is everything green",
             "check on the servers",
+            "can you reach the laptop",
+            "is ollama down",
         ],
         target_kinds: &["service", "host", "project", "none"],
     },
@@ -907,16 +920,6 @@ pub const INTENTS: &[Intent] = &[
             "run the backup runbook",
         ],
         target_kinds: &["service", "host"],
-    },
-    Intent {
-        name: "heartbeat",
-        description: "the scheduled proactive check-in prompt; only speak if something needs attention",
-        examples: &[
-            "automated tick: examine blocked work and waiting agents, send a push only if something is wrong",
-            "periodic check, anything urgent? stay quiet otherwise",
-            "heartbeat tick: scan for blocked work and reply nothing if all clear",
-        ],
-        target_kinds: &[],
     },
     Intent {
         name: "cancel",
@@ -1077,6 +1080,21 @@ mod tests {
         ];
         for (answer, options, want) in cases {
             assert_eq!(choose(answer, options), want, "{answer}");
+        }
+    }
+
+    #[test]
+    fn a_new_request_naming_an_option_is_not_an_answer() {
+        let pair = [
+            Target::project("LOOM", "Loom"),
+            Target::project("AYEAYE", "ayeaye"),
+        ];
+        for (answer, want) in [
+            ("tell the loom agent to stop", None),
+            ("loom", Some(0)),
+            ("the loom one", Some(0)),
+        ] {
+            assert_eq!(choose(answer, &pair), want, "{answer}");
         }
     }
 

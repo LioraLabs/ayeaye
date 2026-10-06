@@ -127,12 +127,18 @@ pub enum Write {
     },
     /// Append `idea` as a dated line to the blog ideas file `file`.
     BlogIdea { file: String, idea: String },
-    /// Post `text` to the ntfy topic at `url`.
-    Notify { url: String, text: String },
+    /// Post `text` to the ntfy topic at `url`; `full` when it is read back
+    /// whole (it was Butler's own earlier reply, not clipped user words).
+    Notify {
+        url: String,
+        text: String,
+        full: bool,
+    },
     /// Upload `text` as a note and push its link to the user's devices; the
     /// fields are the token files.
     Push {
         text: String,
+        full: bool,
         paste_token: String,
         ntfy_token: String,
     },

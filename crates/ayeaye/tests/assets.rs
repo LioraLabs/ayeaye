@@ -380,51 +380,13 @@ assert.ok($('#draft').value.endsWith('typing during transcription\nmore speech')
 }
 
 #[test]
-fn butler_requests_cannot_retarget_a_later_agents_selection() {
-    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
-    let source = page
-        .split_once("function setSpace(next){")
-        .unwrap()
-        .1
-        .split_once("// The poll refetches")
-        .unwrap()
-        .0;
-    let source = format!(
-        r#"
-let space='agents', agentPane=null, agentMode='tx', butlerRequest=0, session={{kind:'codex'}};
-function rememberDraft(){{}} function syncTarget(){{}}
-function setMode(m){{mode=m;if(space==='agents')agentMode=m;}}
-async function loadPanes(){{}}
-async function loadSession(){{session={{kind:'codex'}};}}
-let resolveRequest;
-const fetch=()=>new Promise(resolve=>resolveRequest=resolve);
-function setSpace(next){{{source}"#
-    );
-    run_ui_behavior(
-        &source,
-        r#"
-setSpace('butler'); const stale=resolveRequest;
-setSpace('agents'); await new Promise(resolve=>setImmediate(resolve));
-assert.equal(sel,'one'); assert.equal(mode,'tx','return restores agent view');
-stale({ok:true,json:async()=>({pane:'butler'})});
-await new Promise(resolve=>setImmediate(resolve));
-assert.equal(sel,'one','late Butler response must not select Butler in Agents');
-setSpace('butler'); resolveRequest({ok:true,json:async()=>({pane:'butler'})});
-await new Promise(resolve=>setImmediate(resolve));
-assert.equal(sel,'butler');
-setSpace('agents'); assert.equal(sel,'one','return restores the previous agent target');
-"#,
-    );
-}
-
-#[test]
 fn ramble_retry_keeps_the_recorded_audio_until_save_confirmation() {
     let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
     let source = page
         .split_once("// Ramble keeps the captured blob")
         .unwrap()
         .1
-        .split_once("$('#retryButler').onclick")
+        .split_once("// Poll the overview only while")
         .unwrap()
         .0;
     run_ui_behavior(
@@ -586,13 +548,13 @@ fn a_text_answer_opens_and_focuses_the_target_conversation() {
         .split_once("function setMode(m){")
         .unwrap()
         .1
-        .split_once("function setSpace(next){")
+        .split_once("// The poll refetches")
         .unwrap()
         .0;
     run_ui_behavior(
         &format!("async function answer(pane, opt){{{answer}\nfunction setMode(m){{{modes}"),
         r#"
-let lastPick, session=null, space='agents', agentMode='ov', focused=false;
+let lastPick, session=null, focused=false;
 function syncTarget(){} function loadSession(){return new Promise(()=>{})}
 function renderComposer(){$('footer').hidden=mode==='ov'}
 function startStream(){} function stopStream(){} function pollPrompt(){}
@@ -600,7 +562,7 @@ function renderTxAsk(){} function loadOverview(){} function autoFit(){} function
 $('#draft').focus=()=>{assert.equal($('footer').hidden,false);focused=true};
 globalThis.press=async()=>true;
 // Use globals because the shipped functions live outside this async check.
-Object.assign(globalThis,{session,space,agentMode,syncTarget,loadSession,renderComposer,startStream,stopStream,pollPrompt,renderTxAsk,loadOverview,autoFit,releaseFit,loadCrew});
+Object.assign(globalThis,{session,syncTarget,loadSession,renderComposer,startStream,stopStream,pollPrompt,renderTxAsk,loadOverview,autoFit,releaseFit,loadCrew});
 mode='ov'; sel='one'; $('footer').hidden=true;
 await answer({id:'two'},{key:'3',label:'Tell it what to do differently'});
 assert.equal(sel,'two');assert.equal(mode,'term');assert.equal(focused,true,'focus must not wait on session fetch');

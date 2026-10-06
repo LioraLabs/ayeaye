@@ -146,7 +146,7 @@
    ]
   },
   "drop": {
-   "description": "read the clipboard or a paste drop, or turn a phone photo into a note",
+   "description": "read the clipboard or a paste drop, or look at a photo sent from the phone",
    "uc": [
     "UC11"
    ],
@@ -189,7 +189,7 @@
    ]
   },
   "fleet_health": {
-   "description": "is a service or host up, or how the homelab is doing; also something-is-down questions",
+   "description": "is a service or host up, online, reachable or down, or how the homelab is doing; also something-is-down questions",
    "uc": [
     "UC14"
    ],
@@ -202,7 +202,9 @@
    "examples": [
     "is the nas alive",
     "is everything green",
-    "check on the servers"
+    "check on the servers",
+    "can you reach the laptop",
+    "is ollama down"
    ]
   },
   "homelab_action": {
@@ -218,18 +220,6 @@
     "show me the caddy logs",
     "bounce the dns container",
     "run the backup runbook"
-   ]
-  },
-  "heartbeat": {
-   "description": "the scheduled proactive check-in prompt; only speak if something needs attention",
-   "uc": [
-    "UC22"
-   ],
-   "target_kinds": [],
-   "examples": [
-    "automated tick: examine blocked work and waiting agents, send a push only if something is wrong",
-    "periodic check, anything urgent? stay quiet otherwise",
-    "heartbeat tick: scan for blocked work and reply nothing if all clear"
    ]
   },
   "cancel": {
@@ -7663,174 +7653,6 @@
     [
      "milestone:HOME/Phase 5 \u2014 Hardening",
      0.482759
-    ]
-   ]
-  },
-  {
-   "text": "Scheduled check-in. Review the board and the agent panes. Notify the phone only if something needs attention, otherwise reply with nothing.",
-   "context": [],
-   "kinds": null,
-   "k": 5,
-   "expect": [
-    [
-     "host:cachy",
-     0.8475
-    ],
-    [
-     "checkout:cook",
-     0.84
-    ],
-    [
-     "project:COOK",
-     0.84
-    ],
-    [
-     "service:ntfy",
-     0.84
-    ],
-    [
-     "checkout:pi-scheduler",
-     0.793333
-    ]
-   ]
-  },
-  {
-   "text": "heartbeat: look for blocked issues, in review work and agents waiting on input. stay quiet if all clear.",
-   "context": [],
-   "kinds": null,
-   "k": 5,
-   "expect": [
-    [
-     "service:logoforge",
-     0.73125
-    ],
-    [
-     "checkout:cook",
-     0.7
-    ],
-    [
-     "checkout:loom",
-     0.7
-    ],
-    [
-     "project:COOK",
-     0.7
-    ],
-    [
-     "project:LOOM",
-     0.7
-    ]
-   ]
-  },
-  {
-   "text": "Periodic check. Anything urgent across the projects or the homelab? Only push if so.",
-   "context": [],
-   "kinds": null,
-   "k": 5,
-   "expect": [
-    [
-     "project:HOME",
-     0.958333
-    ],
-    [
-     "host:cachy",
-     0.8475
-    ],
-    [
-     "checkout:cook",
-     0.84
-    ],
-    [
-     "project:COOK",
-     0.84
-    ],
-    [
-     "pane:_float_cook:1.1",
-     0.672
-    ]
-   ]
-  },
-  {
-   "text": "This is the thirty minute heartbeat. Check what changed, check the fleet, and only notify if there is something to act on.",
-   "context": [],
-   "kinds": null,
-   "k": 5,
-   "expect": [
-    [
-     "host:cachy",
-     0.8475
-    ],
-    [
-     "checkout:cook",
-     0.84
-    ],
-    [
-     "project:COOK",
-     0.84
-    ],
-    [
-     "service:ntfy",
-     0.84
-    ],
-    [
-     "pane:_float_cook:1.1",
-     0.672
-    ]
-   ]
-  },
-  {
-   "text": "Proactive check-in run. Use the read-only checks. If nothing needs the user, say nothing.",
-   "context": [],
-   "kinds": null,
-   "k": 5,
-   "expect": [
-    [
-     "project:READ",
-     0.933333
-    ],
-    [
-     "checkout:cccooks.sh",
-     0.8775
-    ],
-    [
-     "host:cachy",
-     0.8475
-    ],
-    [
-     "checkout:cook",
-     0.84
-    ],
-    [
-     "project:COOK",
-     0.84
-    ]
-   ]
-  },
-  {
-   "text": "scheduled heartbeat, quick scan of needs me and fleet health, push only on problems",
-   "context": [],
-   "kinds": null,
-   "k": 5,
-   "expect": [
-    [
-     "checkout:pi-scheduler",
-     0.793333
-    ],
-    [
-     "checkout:fleet-manifesto",
-     0.592593
-    ],
-    [
-     "checkout:resume",
-     0.584615
-    ],
-    [
-     "service:paperless",
-     0.573529
-    ],
-    [
-     "checkout:nas-management",
-     0.571429
     ]
    ]
   },

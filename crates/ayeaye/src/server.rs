@@ -403,9 +403,6 @@ async fn handle(
                 Err(_) => refused(StatusCode::BAD_REQUEST, "Speech request exceeds limit"),
             }
         }
-        Route::Api if method == Method::POST && uri.path() == "/api/butler" => {
-            answered(crate::butler::start(&settings).await)
-        }
         Route::Api if method == Method::POST && uri.path().starts_with("/api/butler/chat/") => {
             let action = uri.path().trim_start_matches("/api/butler/chat/");
             if !matches!(action, "start" | "send" | "interrupt" | "reset" | "confirm") {
@@ -422,9 +419,6 @@ async fn handle(
         }
         Route::Api if method == Method::POST && uri.path() == "/api/ramble" => {
             ramble(Arc::clone(&settings), &query, body).await
-        }
-        Route::Api if method == Method::POST && uri.path() == "/api/butler/reset" => {
-            answered(crate::butler::reset(&settings).await)
         }
         Route::Send if method == Method::POST => send(&settings, body).await,
         Route::Api if method == Method::POST => push_write(&app, uri.path(), body).await,

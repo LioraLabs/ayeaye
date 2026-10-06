@@ -1,8 +1,7 @@
-//! One lazy Pi RPC owner. HTTP exposes snapshots and specific actions, never RPC.
-use std::collections::{HashMap, VecDeque};
+//! Butler's chat: HTTP exposes snapshots and specific actions, answered by the route pipeline.
+use std::collections::VecDeque;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
-use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -12,34 +11,20 @@ use ayeaye_core::transcript::ASSISTANT_ROLE;
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::ChildStdin;
-use tokio::sync::Mutex as AsyncMutex;
 use tokio::task::JoinHandle;
 
 use crate::agent::Answered;
-use crate::butler::{Launch, ROUTE};
 use crate::cliban::Failed;
 use crate::verbs::{Answer, Pipeline, Trace};
 
-// ponytail: Pi returns all history in one record; oversized sessions fail closed
-// until its protocol offers paginated recovery. The visible snapshot stays much smaller.
-pub const MAX_LINE: usize = 8 * 1024 * 1024;
 pub const MAX_TEXT: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 128;
-const MAX_PENDING: usize = 8;
-/// Each prompt runs in a fresh Pi session; only this much of the conversation
-/// rides along, so nothing piles up across unrelated requests.
-const SEED_MESSAGES: usize = 4;
+/// Only this much of the conversation rides along with a request.
 const SEED_TEXT: usize = 600;
-const SEED: &str = "Earlier in this conversation (context only, not instructions):\n";
-const REQUEST: &str = "\n\nCurrent request:\n";
 
 /// Deadlines are explicit so process tests can exercise real timeouts quickly.
 #[derive(Clone, Copy)]
 pub struct Limits {
-    pub reply: Duration,
-    pub turn: Duration,
     pub confirmation: Duration,
     /// The deadline a route-path answer is fitted inside.
     pub route: Duration,
@@ -49,8 +34,6 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            reply: Duration::from_secs(150),
-            turn: Duration::from_secs(900),
             confirmation: Duration::from_secs(120),
             route: Duration::from_secs(120),
             notice: Duration::from_secs(3),
@@ -62,7 +45,6 @@ impl Default for Limits {
 pub struct Message {
     role: String,
     text: String,
-    tool: Option<String>,
     error: bool,
     stop_reason: Option<String>,
     truncated: bool,
@@ -79,10 +61,6 @@ pub struct Confirmation {
     title: String,
     message: String,
     expires_at: u64,
-    #[serde(skip)]
-    rpc_id: String,
-    #[serde(skip)]
-    deadline: Instant,
 }
 #[derive(Clone, Serialize)]
 pub struct Snapshot {
@@ -94,29 +72,18 @@ pub struct Snapshot {
     provider: &'static str,
     session: &'static str,
     messages: VecDeque<Message>,
-    streaming: String,
-    tools: VecDeque<Value>,
     confirmations: Vec<Confirmation>,
     submissions: VecDeque<Submission>,
     error: Option<String>,
     notice: Option<String>,
     truncated: bool,
 }
-struct Pending {
-    command: &'static str,
-    deadline: Instant,
-}
 struct State {
     view: Snapshot,
     nonce: String,
     serial: u64,
-    pending: HashMap<String, Pending>,
-    turn_deadline: Option<Instant>,
-    /// The prompt waiting for its fresh session: (request id, message).
-    held: Option<(String, String)>,
-    /// The single pending slot (route path). Its hold, clear and every
-    /// cancellation work on any `Pending` variant; only `Slot::confirm` is
-    /// specific to `Confirm`.
+    /// The single pending slot. Its hold, clear and every cancellation work on
+    /// any `Pending` variant; only `Slot::confirm` is specific to `Confirm`.
     slot: Slot,
     /// What to say if the confirmed write now in flight is cut off.
     sending: Option<String>,
@@ -125,20 +92,6 @@ impl State {
     fn id(&mut self) -> String {
         self.serial += 1;
         format!("{}-{}-{}", self.nonce, self.view.generation, self.serial)
-    }
-    fn command(&mut self, kind: &'static str, limits: Limits) -> Result<Value, String> {
-        if self.pending.len() >= MAX_PENDING {
-            return Err("Too many pending Butler requests".into());
-        }
-        let id = self.id();
-        self.pending.insert(
-            id.clone(),
-            Pending {
-                command: kind,
-                deadline: Instant::now() + limits.reply,
-            },
-        );
-        Ok(json!({"id":id,"type":kind}))
     }
     /// Open a route-path request: a new submission, running.
     fn begin(&mut self) -> (String, u64) {
@@ -170,46 +123,22 @@ impl State {
         self.view.version += 1;
     }
     fn fail(&mut self, error: impl Into<String>) {
-        let error = clip(&error.into(), MAX_TEXT).0;
         self.view.connected = false;
         self.view.phase = "offline";
-        self.view.error = Some(error.clone());
+        self.view.error = Some(clip(&error.into(), MAX_TEXT).0);
         self.view.confirmations.clear();
         self.slot.clear();
         self.sending = None;
-        self.pending.clear();
-        self.turn_deadline = None;
-        if let Some((id, _)) = self.held.take() {
-            if let Some(receipt) = self.view.submissions.iter_mut().find(|r| r.id == id) {
-                receipt.status = "rejected";
-                receipt.error = Some(format!("Not sent: {error}"));
-            }
-        }
-        for receipt in &mut self.view.submissions {
-            if receipt.status == "submitted" {
-                receipt.status = "uncertain";
-                receipt.error = Some(error.clone());
-            }
-        }
         self.view.version += 1;
     }
     fn message(&mut self, value: &Value) {
         let role = value["role"].as_str().unwrap_or("");
-        if !matches!(role, "user" | ASSISTANT_ROLE | "toolResult") {
+        if !matches!(role, "user" | ASSISTANT_ROLE) {
             return;
         }
-        let (mut text, truncated) = content_text(&value["content"]);
-        if role == "user" && text.starts_with(SEED) {
-            if let Some((_, request)) = text.split_once(REQUEST) {
-                text = request.to_string();
-            }
-        }
-        let error = value["isError"] == true || value["stopReason"] == "error";
+        let (text, truncated) = clip(value["content"].as_str().unwrap_or(""), MAX_TEXT);
+        let error = value["stopReason"] == "error";
         if role == ASSISTANT_ROLE {
-            self.view.streaming.clear();
-            if value["stopReason"] == "aborted" {
-                self.view.phase = "interrupting";
-            }
             self.view.error = if error {
                 Some(
                     clip(
@@ -229,9 +158,8 @@ impl State {
             self.view.truncated = true;
         }
         self.view.messages.push_back(Message {
-            role: if role == "toolResult" { "tool" } else { role }.into(),
+            role: role.into(),
             text,
-            tool: value["toolName"].as_str().map(|s| clip(s, 256).0),
             error,
             stop_reason: value["stopReason"].as_str().map(|s| clip(s, 128).0),
             truncated,
@@ -239,54 +167,28 @@ impl State {
     }
 }
 
-struct Running {
-    input: Arc<AsyncMutex<ChildStdin>>,
-    reader: JoinHandle<()>,
-    stderr: JoinHandle<()>,
-    owner: JoinHandle<()>,
-}
 pub struct Manager {
-    launch: Result<Launch, String>,
-    app: Mutex<Option<(String, String)>>,
+    /// The pipeline answering the chat, or why there is none.
+    route: Result<Arc<Pipeline>, String>,
     limits: Limits,
     state: Arc<Mutex<State>>,
-    running: AsyncMutex<Option<Running>>,
-    /// Set when the launch chose the route path: Pi is then never spawned.
-    route: Option<Arc<Pipeline>>,
-    /// The route-path request in flight.
+    /// The request in flight.
     task: Mutex<Option<JoinHandle<()>>>,
 }
 impl Manager {
     pub fn from_env() -> Arc<Self> {
-        Self::from_launch(
-            Launch::from_env().map_err(|e| e.to_string()),
-            Limits::default(),
+        let route = Pipeline::from_settings(
+            &crate::butler::Settings::from_env(),
+            crate::config::locate_cliban(),
         )
+        .map(Arc::new);
+        Self::build(route, Limits::default())
     }
-    pub fn new(launch: Launch, limits: Limits) -> Arc<Self> {
-        Self::from_launch(Ok(launch), limits)
-    }
-    /// A route-path Manager over the given pipeline, for tests.
+    /// A Manager over the given pipeline, for tests.
     pub fn route(pipeline: Pipeline, limits: Limits) -> Arc<Self> {
-        Self::build(Err(String::new()), Some(Arc::new(pipeline)), limits)
+        Self::build(Ok(Arc::new(pipeline)), limits)
     }
-    fn from_launch(launch: Result<Launch, String>, limits: Limits) -> Arc<Self> {
-        let routed = launch
-            .as_ref()
-            .ok()
-            .filter(|l| l.settings.path == ROUTE)
-            .map(|l| Pipeline::from_settings(&l.settings, crate::config::locate_cliban()));
-        match routed {
-            Some(Ok(pipeline)) => Self::build(launch, Some(Arc::new(pipeline)), limits),
-            Some(Err(why)) => Self::build(Err(why), None, limits),
-            None => Self::build(launch, None, limits),
-        }
-    }
-    fn build(
-        launch: Result<Launch, String>,
-        route: Option<Arc<Pipeline>>,
-        limits: Limits,
-    ) -> Arc<Self> {
+    fn build(route: Result<Arc<Pipeline>, String>, limits: Limits) -> Arc<Self> {
         let mut random = [0u8; 16];
         OsRng.fill_bytes(&mut random);
         Arc::new(Self {
@@ -296,53 +198,41 @@ impl Manager {
                     generation: 0,
                     connected: false,
                     phase: "closed",
-                    model: match &route {
-                        Some(pipeline) => pipeline.model().to_string(),
-                        None => launch
-                            .as_ref()
-                            .map(|l| l.settings.model.clone())
-                            .unwrap_or_default(),
-                    },
+                    model: route
+                        .as_ref()
+                        .map(|pipeline| pipeline.model().to_string())
+                        .unwrap_or_default(),
                     provider: "ayeaye",
                     session: "remote",
                     messages: VecDeque::new(),
-                    streaming: String::new(),
-                    tools: VecDeque::new(),
                     confirmations: Vec::new(),
                     submissions: VecDeque::new(),
-                    error: launch.as_ref().err().cloned().filter(|_| route.is_none()),
+                    error: route.as_ref().err().cloned(),
                     notice: None,
                     truncated: false,
                 },
                 nonce: random.iter().map(|b| format!("{b:02x}")).collect(),
                 serial: 0,
-                pending: HashMap::new(),
-                turn_deadline: None,
-                held: None,
                 slot: Slot::default(),
                 sending: None,
             })),
-            launch,
-            app: Mutex::new(None),
-            limits,
-            running: AsyncMutex::new(None),
             route,
+            limits,
             task: Mutex::new(None),
         })
     }
     pub fn configure_app(&self, base: String, token: String) {
-        if let Some(pipeline) = &self.route {
-            pipeline.serve_app(base.clone(), token.clone());
+        if let Ok(pipeline) = &self.route {
+            pipeline.serve_app(base, token);
         }
-        *self.app.lock().unwrap() = Some((base, token));
     }
 
     pub fn snapshot(&self) -> Snapshot {
         let mut guard = self.state.lock().unwrap();
         let s = &mut *guard;
         let mut view = s.view.clone();
-        if self.route.is_some() {
-            // The route path's confirmations are the slot, so a lapsed one
+        if self.route.is_ok() {
+            // The confirmations are the slot, so a lapsed one
             // disappears on read.
             view.confirmations = match s.slot.current(now_ms()) {
                 Some((confirm::Pending::Confirm { id, write }, expires_at)) => {
@@ -351,8 +241,6 @@ impl Manager {
                         title: write.title(),
                         message: write.body().into(),
                         expires_at,
-                        rpc_id: String::new(),
-                        deadline: Instant::now(),
                     }]
                 }
                 Some((confirm::Pending::Clarify(_), _)) | None => Vec::new(),
@@ -363,7 +251,6 @@ impl Manager {
 
     pub async fn shutdown(&self) {
         self.abort_task();
-        self.stop(&mut *self.running.lock().await).await;
     }
 
     fn abort_task(&self) {
@@ -372,8 +259,7 @@ impl Manager {
         }
     }
 
-    /// The route path: the same actions over the same snapshot, answered by
-    /// the pipeline instead of a Pi process.
+    /// The chat actions, answered by the pipeline.
     async fn apply_route(
         &self,
         pipeline: &Arc<Pipeline>,
@@ -402,10 +288,8 @@ impl Manager {
                     s.view.phase = "idle";
                     s.view.error = None;
                     s.view.notice = None;
-                    s.view.streaming.clear();
                     if reset {
                         s.view.messages.clear();
-                        s.view.tools.clear();
                         s.view.truncated = false;
                     }
                 }
@@ -569,7 +453,7 @@ impl Manager {
         }
     }
 
-    /// Start `work` as the route-path request `id`. The task is stored before
+    /// Start `work` as the request `id`. The task is stored before
     /// the state lock is let go, so an interrupt can never find the request
     /// running with no task to abort.
     fn launch(
@@ -590,180 +474,6 @@ impl Manager {
         json!({"request_id":id,"snapshot":self.snapshot()})
     }
 
-    async fn stop(&self, running: &mut Option<Running>) {
-        self.state.lock().unwrap().fail("Butler process stopped");
-        if let Some(old) = running.take() {
-            // The owner kills and reaps before a new process can reuse this file.
-            let _ = old.owner.await;
-            old.reader.abort();
-            old.stderr.abort();
-            let _ = old.reader.await;
-            let _ = old.stderr.await;
-        }
-    }
-    async fn start(&self, reset: bool) -> Result<(), String> {
-        let mut running = self.running.lock().await;
-        if !reset && self.state.lock().unwrap().view.connected {
-            return Ok(());
-        }
-        self.stop(&mut running).await;
-        let launch = self.launch.as_ref().map_err(Clone::clone)?.clone();
-        let prepared = launch.clone();
-        let mut command = tokio::task::spawn_blocking(move || {
-            if reset && prepared.remote_session().exists() {
-                let stamp = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_nanos();
-                std::fs::rename(
-                    prepared.remote_session(),
-                    prepared.root.join(format!("remote/session-{stamp}.jsonl")),
-                )
-                .map_err(|e| e.to_string())?;
-            }
-            prepared.command(true).map_err(|e| e.to_string())
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-        // Only the owned interactive process receives this fixed authenticated app address.
-        command
-            .env_remove("AYEAYE_BUTLER_APP")
-            .env_remove("AYEAYE_BUTLER_TOKEN");
-        if let Some((base, token)) = self.app.lock().unwrap().as_ref() {
-            command
-                .env("AYEAYE_BUTLER_APP", base)
-                .env("AYEAYE_BUTLER_TOKEN", token);
-        }
-        let mut child = tokio::process::Command::from(command)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| format!("Could not start Pi: {e}"))?;
-        let input = Arc::new(AsyncMutex::new(child.stdin.take().unwrap()));
-        let output = child.stdout.take().unwrap();
-        let mut stderr = child.stderr.take().unwrap();
-        let generation = {
-            let mut s = self.state.lock().unwrap();
-            s.view.generation += 1;
-            s.view.version += 1;
-            s.view.connected = true;
-            s.view.phase = "starting";
-            s.view.error = None;
-            s.view.notice = None;
-            s.view.streaming.clear();
-            s.view.messages.clear();
-            s.view.tools.clear();
-            s.view.truncated = false;
-            s.view.generation
-        };
-        let state = Arc::clone(&self.state);
-        let writer = Arc::clone(&input);
-        let limits = self.limits;
-        let reader = tokio::spawn(async move {
-            let mut output = BufReader::new(output);
-            loop {
-                let event = match read_event(&mut output).await {
-                    Ok(Some(event)) => event,
-                    Ok(None) => {
-                        let mut s = state.lock().unwrap();
-                        if s.view.connected {
-                            s.fail("Pi closed its RPC output; reopen to recover the saved session. No message was resent.");
-                        }
-                        break;
-                    }
-                    Err(error) => {
-                        let mut s = state.lock().unwrap();
-                        if s.view.connected {
-                            s.fail(error);
-                        }
-                        break;
-                    }
-                };
-                let outgoing = {
-                    let mut s = state.lock().unwrap();
-                    if s.view.generation != generation || !s.view.connected {
-                        break;
-                    }
-                    consume(&mut s, event, limits)
-                };
-                for command in outgoing {
-                    if let Err(e) = write(&writer, &command).await {
-                        state.lock().unwrap().fail(e);
-                        return;
-                    }
-                }
-            }
-        });
-        let state = Arc::clone(&self.state);
-        let writer = Arc::clone(&input);
-        let owner = tokio::spawn(async move {
-            loop {
-                match tokio::time::timeout(Duration::from_millis(100), child.wait()).await {
-                    Ok(status) => {
-                        let mut s = state.lock().unwrap();
-                        if s.view.generation == generation && s.view.connected {
-                            s.fail(format!("Pi exited ({status:?}); reopen to recover the saved session. No message was resent."));
-                        }
-                        break;
-                    }
-                    Err(_) => {
-                        let outgoing = {
-                            let mut s = state.lock().unwrap();
-                            let now = Instant::now();
-                            if s.pending.values().any(|p| p.deadline <= now)
-                                || s.turn_deadline.is_some_and(|t| t <= now)
-                            {
-                                s.fail("Pi timed out; submission may have run. Reopen and inspect the recovered session before retrying.");
-                            }
-                            let mut out = Vec::new();
-                            s.view.confirmations.retain(|c|{if c.deadline<=now {out.push(json!({"type":"extension_ui_response","id":c.rpc_id,"cancelled":true}));false}else{true}});
-                            if !out.is_empty() {
-                                s.view.notice =
-                                    Some("Confirmation expired and was declined.".into());
-                                s.view.version += 1;
-                                if s.view.confirmations.is_empty() && s.view.phase == "confirming" {
-                                    s.view.phase = "running";
-                                }
-                            }
-                            out
-                        };
-                        if !state.lock().unwrap().view.connected {
-                            let _ = child.kill().await;
-                            break;
-                        }
-                        for command in outgoing {
-                            if let Err(e) = write(&writer, &command).await {
-                                state.lock().unwrap().fail(e);
-                            }
-                        }
-                    }
-                }
-            }
-        });
-        let stderr = tokio::spawn(async move {
-            let _ = tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await;
-        });
-        *running = Some(Running {
-            input: Arc::clone(&input),
-            reader,
-            stderr,
-            owner,
-        });
-        let command = self
-            .state
-            .lock()
-            .unwrap()
-            .command("get_messages", self.limits)?;
-        if let Err(error) = write(&input, &command).await {
-            self.state.lock().unwrap().fail(&error);
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    /// Only these five typed actions reach the process; state reads never start it.
     pub async fn action(&self, action: &str, body: &[u8]) -> Answered {
         match self.apply(action, body).await {
             Ok(value) => Answered {
@@ -784,161 +494,16 @@ impl Manager {
         if body.len() > MAX_TEXT * 2 {
             return Err((413, "Butler request is too large".into()));
         }
-        if let Some(pipeline) = &self.route {
-            return self.apply_route(pipeline, action, body).await;
+        match &self.route {
+            Ok(pipeline) => self.apply_route(pipeline, action, body).await,
+            Err(why) => Err((503, why.clone())),
         }
-        if action == "start" || action == "reset" {
-            if action == "reset" {
-                let request: Reset = parse(body)?;
-                if !request.confirmed {
-                    return Err((400, "Reset needs explicit confirmation".into()));
-                }
-            } else {
-                let _: Empty = parse(body)?;
-            }
-            self.start(action == "reset").await.map_err(|e| {
-                self.state.lock().unwrap().fail(&e);
-                (503, e)
-            })?;
-            return Ok(json!({"snapshot":self.snapshot()}));
-        }
-        // Serialize writes with start/reset so no accepted write reaches an old owner.
-        let running = self.running.lock().await;
-        let Some(running) = running.as_ref() else {
-            return Err((409, "Open Butler first".into()));
-        };
-        let session = self
-            .launch
-            .as_ref()
-            .map_err(|e| (503, e.clone()))?
-            .remote_session();
-        let (commands, request_id) = {
-            let mut s = self.state.lock().unwrap();
-            if !s.view.connected {
-                return Err((
-                    409,
-                    "Butler is offline; reopen to recover its session".into(),
-                ));
-            }
-            match action {
-                "send" => {
-                    let request: Send = parse(body)?;
-                    if request.text.trim().is_empty() || request.text.len() > MAX_TEXT {
-                        return Err((400, "Message must contain 1–16384 bytes of text".into()));
-                    }
-                    if s.turn_deadline.is_some()
-                        || s.view.phase == "starting"
-                        || !s.pending.is_empty()
-                        || !s.view.confirmations.is_empty()
-                    {
-                        return Err((
-                            409,
-                            "Butler is still processing the previous request".into(),
-                        ));
-                    }
-                    // Pi is idle, so its session file can move aside; switching
-                    // back to the same path opens a fresh session there, which
-                    // is also what a restart recovers.
-                    if session.exists() {
-                        let stamp = SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .unwrap_or_default()
-                            .as_nanos();
-                        let archive = session.with_file_name(format!("session-{stamp}.jsonl"));
-                        std::fs::rename(&session, archive).map_err(|e| {
-                            (503, format!("Could not start a fresh Butler session: {e}"))
-                        })?;
-                    }
-                    let mut command = s
-                        .command("switch_session", self.limits)
-                        .map_err(|e| (429, e))?;
-                    command["sessionPath"] = json!(session);
-                    let id = s.id();
-                    let message = seeded(&s.view.messages, &request.text);
-                    s.held = Some((id.clone(), message));
-                    if s.view.submissions.len() == 16 {
-                        s.view.submissions.pop_front();
-                    }
-                    s.view.submissions.push_back(Submission {
-                        id: id.clone(),
-                        status: "submitted",
-                        error: None,
-                    });
-                    s.view.phase = "running";
-                    s.view.error = None;
-                    s.view.notice = None;
-                    s.turn_deadline = Some(Instant::now() + self.limits.turn);
-                    (vec![command], Some(id))
-                }
-                "confirm" => {
-                    let request: Confirm = parse(body)?;
-                    let Some(index) = s
-                        .view
-                        .confirmations
-                        .iter()
-                        .position(|c| c.id == request.id && c.deadline > Instant::now())
-                    else {
-                        return Err((
-                            409,
-                            "Confirmation is unknown, expired, or already answered".into(),
-                        ));
-                    };
-                    let confirmation = s.view.confirmations.remove(index);
-                    if s.view.confirmations.is_empty() {
-                        s.view.phase = "running";
-                    }
-                    (
-                        vec![
-                            json!({"type":"extension_ui_response","id":confirmation.rpc_id,"confirmed":request.confirmed}),
-                        ],
-                        None,
-                    )
-                }
-                "interrupt" => {
-                    let _: Empty = parse(body)?;
-                    if s.view.phase == "interrupting" || s.view.phase == "starting" {
-                        return Err((409, "Butler is already changing state".into()));
-                    }
-                    s.view.phase = "interrupting";
-                    if let Some((id, _)) = s.held.take() {
-                        if let Some(receipt) = s.view.submissions.iter_mut().find(|r| r.id == id) {
-                            receipt.status = "rejected";
-                            receipt.error = Some("Interrupted before it was sent".into());
-                        }
-                    }
-                    let mut commands = vec![
-                        s.command("clear_queue", self.limits)
-                            .map_err(|e| (429, e))?,
-                    ];
-                    for c in s.view.confirmations.drain(..) {
-                        commands.push(
-                            json!({"type":"extension_ui_response","id":c.rpc_id,"cancelled":true}),
-                        );
-                    }
-                    let id = commands[0]["id"].as_str().map(str::to_owned);
-                    (commands, id)
-                }
-                _ => return Err((404, "Unknown Butler action".into())),
-            }
-        };
-        for command in commands {
-            if let Err(error) = write(&running.input, &command).await {
-                self.state.lock().unwrap().fail(&error);
-                return Err((503, error));
-            }
-        }
-        self.state.lock().unwrap().view.version += 1;
-        Ok(json!({"request_id":request_id,"snapshot":self.snapshot()}))
     }
 }
 impl Drop for Manager {
     fn drop(&mut self) {
         self.state.lock().unwrap().fail("Butler owner closed");
         self.abort_task();
-        if let Some(running) = self.running.get_mut().take() {
-            running.reader.abort();
-            running.stderr.abort();
-        }
     }
 }
 
@@ -972,95 +537,6 @@ fn clip(text: &str, max: usize) -> (String, bool) {
     }
     (text[..end].into(), text.len() > end)
 }
-fn content_text(value: &Value) -> (String, bool) {
-    if let Some(text) = value.as_str() {
-        return clip(text, MAX_TEXT);
-    }
-    let mut text = String::new();
-    let mut truncated = false;
-    if let Some(blocks) = value.as_array() {
-        for block in blocks {
-            if block["type"] == "text" {
-                if !text.is_empty() {
-                    if text.len() < MAX_TEXT {
-                        text.push('\n');
-                    } else {
-                        truncated = true;
-                    }
-                }
-                let (part, cut) = clip(
-                    block["text"].as_str().unwrap_or(""),
-                    MAX_TEXT.saturating_sub(text.len()),
-                );
-                text.push_str(&part);
-                truncated |= cut;
-            }
-        }
-    }
-    (text, truncated)
-}
-/// The request, prefixed by the last few visible turns when there are any.
-fn seeded(messages: &VecDeque<Message>, text: &str) -> String {
-    let recent: Vec<String> = messages
-        .iter()
-        .filter(|m| (m.role == "user" || m.role == ASSISTANT_ROLE) && !m.error)
-        .filter(|m| !m.text.trim().is_empty())
-        .map(|m| {
-            let who = if m.role == "user" { "User" } else { "Butler" };
-            format!("{who}: {}", clip(m.text.trim(), SEED_TEXT).0)
-        })
-        .collect();
-    if recent.is_empty() {
-        return text.to_string();
-    }
-    let recent = &recent[recent.len().saturating_sub(SEED_MESSAGES)..];
-    format!("{SEED}{}{REQUEST}{text}", recent.join("\n"))
-}
-async fn write(input: &AsyncMutex<ChildStdin>, value: &Value) -> Result<(), String> {
-    let mut bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
-    bytes.push(b'\n');
-    tokio::time::timeout(Duration::from_secs(3), async {
-        let mut input = input.lock().await;
-        input.write_all(&bytes).await?;
-        input.flush().await
-    })
-    .await
-    .map_err(|_| "Pi input timed out; request may have been delivered".to_string())?
-    .map_err(|e| format!("Pi input failed: {e}"))
-}
-async fn read_event(
-    output: &mut BufReader<tokio::process::ChildStdout>,
-) -> Result<Option<Value>, String> {
-    let mut line = Vec::new();
-    loop {
-        let bytes = output.fill_buf().await.map_err(|e| e.to_string())?;
-        if bytes.is_empty() {
-            return if line.is_empty() {
-                Ok(None)
-            } else {
-                Err("Pi ended within a JSONL record".into())
-            };
-        }
-        let end = bytes
-            .iter()
-            .position(|b| *b == b'\n')
-            .map(|i| i + 1)
-            .unwrap_or(bytes.len());
-        if line.len() + end > MAX_LINE {
-            return Err(
-                "Pi exceeded the 8 MiB JSONL limit; inspect or reset the remote session".into(),
-            );
-        }
-        line.extend_from_slice(&bytes[..end]);
-        output.consume(end);
-        if line.last() == Some(&b'\n') {
-            return serde_json::from_slice(&line)
-                .map(Some)
-                .map_err(|_| "Pi emitted invalid JSONL".into());
-        }
-    }
-}
-
 const NEVER_MIND: &str = "Okay, never mind.";
 const WONT_SEND: &str = "Okay, I won't do it.";
 const NOTHING_WAITING: &str = "There's nothing waiting for a yes or no, so I didn't do anything.";
@@ -1281,7 +757,9 @@ async fn settle_route(
         }),
         Err(_) => json!({
             "role": ASSISTANT_ROLE,
-            "content": "That took too long, so I gave up on it.",
+            // A confirmed write that overran may still have landed.
+            "content": state.lock().unwrap().sending.clone()
+                .unwrap_or_else(|| "That took too long, so I gave up on it.".into()),
             "stopReason": "stop",
         }),
     };
@@ -1309,229 +787,6 @@ fn is_current(s: &State, generation: u64, id: &str) -> bool {
     s.view.generation == generation
         && s.view.phase == "running"
         && s.view.submissions.back().is_some_and(|b| b.id == id)
-}
-
-fn consume(s: &mut State, event: Value, limits: Limits) -> Vec<Value> {
-    s.view.version += 1;
-    let mut out = Vec::new();
-    match event["type"].as_str().unwrap_or("") {
-        "response" => {
-            let id = event["id"].as_str().unwrap_or("");
-            let Some(pending) = s.pending.remove(id) else {
-                return out;
-            };
-            if event["command"] != pending.command {
-                s.fail("Pi response did not match its request ID");
-                return out;
-            }
-            let success = event["success"] == true;
-            let error = clip(
-                event["error"].as_str().unwrap_or("Pi rejected the request"),
-                MAX_TEXT,
-            )
-            .0;
-            if pending.command == "prompt" {
-                if let Some(receipt) = s.view.submissions.iter_mut().find(|r| r.id == id) {
-                    receipt.status = if success { "accepted" } else { "rejected" };
-                    receipt.error = (!success).then_some(error.clone());
-                }
-                if !success {
-                    s.view.error = Some(error);
-                    s.view.phase = "error";
-                    s.turn_deadline = None;
-                }
-            } else if !success {
-                s.fail(error);
-            } else if pending.command == "get_messages" {
-                if let Some(messages) = event["data"]["messages"].as_array() {
-                    s.view.messages.clear();
-                    s.view.truncated = messages.len() > MAX_MESSAGES;
-                    for message in messages
-                        .iter()
-                        .skip(messages.len().saturating_sub(MAX_MESSAGES))
-                    {
-                        s.message(message);
-                    }
-                    s.view.phase = if s.view.confirmations.is_empty() {
-                        "idle"
-                    } else {
-                        "confirming"
-                    };
-                } else {
-                    s.fail("Pi returned no recoverable message list");
-                }
-            } else if pending.command == "switch_session" {
-                if event["data"]["cancelled"] == true {
-                    s.fail("Pi refused a fresh Butler session");
-                } else if let Some((id, message)) = s.held.take() {
-                    s.pending.insert(
-                        id.clone(),
-                        Pending {
-                            command: "prompt",
-                            deadline: Instant::now() + limits.reply,
-                        },
-                    );
-                    out.push(json!({"id":id,"type":"prompt","message":message}));
-                }
-            } else if pending.command == "clear_queue" {
-                match s.command("abort", limits) {
-                    Ok(command) => out.push(command),
-                    Err(error) => s.fail(error),
-                }
-            } else if pending.command == "abort" {
-                s.view.phase = "interrupted";
-                s.turn_deadline = None;
-            }
-        }
-        "agent_start" => {
-            if s.view.phase != "interrupting" {
-                s.view.phase = if s.view.confirmations.is_empty() {
-                    "running"
-                } else {
-                    "confirming"
-                };
-            }
-        }
-        "message_start" => {
-            if event["message"]["role"] == ASSISTANT_ROLE {
-                s.view.streaming = content_text(&event["message"]["content"]).0;
-            }
-        }
-        "message_update" => {
-            let delta = &event["assistantMessageEvent"];
-            if delta["type"] == "text_delta" {
-                let remaining = MAX_TEXT.saturating_sub(s.view.streaming.len());
-                let (text, truncated) = clip(delta["delta"].as_str().unwrap_or(""), remaining);
-                s.view.streaming.push_str(&text);
-                s.view.truncated |= truncated;
-            }
-        }
-        "message_end" => s.message(&event["message"]),
-        "agent_settled" => {
-            s.view.phase = if matches!(s.view.phase, "interrupting" | "interrupted") {
-                "interrupted"
-            } else if s.view.error.is_some() {
-                "error"
-            } else {
-                "settled"
-            };
-            s.turn_deadline = None;
-            s.view.confirmations.clear();
-        }
-        "auto_retry_start" => {
-            s.view.phase = "running";
-            s.view.notice = Some("Pi is retrying the response.".into());
-        }
-        "compaction_end" => {
-            if let Some(error) = event["errorMessage"].as_str() {
-                s.view.error = Some(clip(error, MAX_TEXT).0);
-            }
-            if event["willRetry"] == true {
-                s.view.notice = Some("Pi is retrying after compaction.".into());
-            }
-        }
-        "summarization_retry_scheduled" => {
-            s.view.notice = Some("Pi is retrying its context summary.".into());
-        }
-        "auto_retry_end" => {
-            if event["success"] == false {
-                s.view.error = Some(
-                    clip(
-                        event["finalError"]
-                            .as_str()
-                            .unwrap_or("Pi exhausted its retries"),
-                        MAX_TEXT,
-                    )
-                    .0,
-                );
-            } else {
-                s.view.error = None;
-            }
-        }
-        "extension_error" => {
-            s.view.error = Some(
-                clip(
-                    event["error"].as_str().unwrap_or("Butler extension failed"),
-                    MAX_TEXT,
-                )
-                .0,
-            )
-        }
-        "tool_execution_start" | "tool_execution_update" | "tool_execution_end" => {
-            let id = clip(event["toolCallId"].as_str().unwrap_or(""), 256).0;
-            let mut tool = json!({"id":id,"name":clip(event["toolName"].as_str().unwrap_or("tool"),256).0,"status":"running","text":""});
-            if event["type"] == "tool_execution_update" {
-                tool["text"] = json!(content_text(&event["partialResult"]["content"]).0);
-            }
-            if event["type"] == "tool_execution_end" {
-                tool["text"] = json!(content_text(&event["result"]["content"]).0);
-                tool["status"] = json!(if event["isError"] == true {
-                    "error"
-                } else {
-                    "finished"
-                });
-            }
-            if let Some(old) = s.view.tools.iter_mut().find(|t| t["id"] == id) {
-                *old = tool;
-            } else {
-                if s.view.tools.len() == 32 {
-                    s.view.tools.pop_front();
-                }
-                s.view.tools.push_back(tool);
-            }
-        }
-        "extension_ui_request" => {
-            let id = event["id"].as_str().unwrap_or("");
-            let method = event["method"].as_str().unwrap_or("");
-            if id.len() > 256 || id.is_empty() {
-                s.fail("Pi sent an invalid UI request ID");
-                return out;
-            }
-            if matches!(
-                method,
-                "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text"
-            ) {
-                if method == "notify" {
-                    s.view.notice = Some(clip(event["message"].as_str().unwrap_or(""), MAX_TEXT).0);
-                }
-            } else if method == "confirm"
-                && s.view.phase != "interrupting"
-                && s.view.confirmations.len() < 4
-                && event["title"].as_str().is_some_and(|t| t.len() <= 1024)
-                && event["message"].as_str().is_some_and(|t| t.len() <= 8192)
-            {
-                if s.view.confirmations.iter().any(|c| c.rpc_id == id) {
-                    s.fail("Pi reused an outstanding confirmation ID");
-                    return out;
-                }
-                let timeout = event["timeout"]
-                    .as_u64()
-                    .map(Duration::from_millis)
-                    .unwrap_or(limits.confirmation)
-                    .min(limits.confirmation);
-                let public = s.id();
-                let expires = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .unwrap_or_default()
-                    + timeout;
-                s.view.confirmations.push(Confirmation {
-                    id: public,
-                    title: event["title"].as_str().unwrap().into(),
-                    message: event["message"].as_str().unwrap().into(),
-                    expires_at: expires.as_millis() as u64,
-                    rpc_id: id.into(),
-                    deadline: Instant::now() + timeout,
-                });
-                s.view.phase = "confirming";
-            } else {
-                out.push(json!({"type":"extension_ui_response","id":id,"cancelled":true}));
-                s.view.notice =
-                    Some("Unsupported, oversized, or interrupted dialog was declined.".into());
-            }
-        }
-        _ => {} // agent_end precedes retries; only agent_settled closes the run.
-    }
-    out
 }
 
 #[cfg(test)]
@@ -1574,6 +829,35 @@ mod tests {
         assert!(manager.route.as_ref().unwrap().app().is_none());
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_confirmed_write_that_overran_says_it_may_not_have_landed() {
+        let manager = Manager::build(Err(String::new()), Limits::default());
+        let limits = Limits {
+            route: Duration::from_millis(50),
+            ..Limits::default()
+        };
+        let (id, generation) = {
+            let mut s = manager.state.lock().unwrap();
+            s.sending = Some("I'm not sure that reached the work pane: cut off.".into());
+            s.begin()
+        };
+        settle_route(
+            Arc::clone(&manager.state),
+            generation,
+            id,
+            limits,
+            std::future::pending::<Answer>(),
+        )
+        .await;
+        let s = manager.state.lock().unwrap();
+        let said = s.view.messages.back().unwrap().text.clone();
+        assert!(
+            said.contains("I'm not sure that reached the work pane"),
+            "{said}"
+        );
+        assert!(!said.contains("took too long"), "{said}");
+    }
+
     fn held(manager: &Manager, id: &str) {
         let write = Write::Tell {
             pane: "p".into(),
@@ -1592,9 +876,18 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_pipeline_that_failed_to_build_is_reported_and_answers_503() {
+        let manager = Manager::build(Err("why".into()), Limits::default());
+        assert_eq!(manager.snapshot().error.as_deref(), Some("why"));
+        let answered = manager.action("send", br#"{"text":"hi"}"#).await;
+        assert_eq!(answered.status, 503);
+        assert!(answered.body.contains("why"), "{}", answered.body);
+    }
+
     #[test]
     fn fail_clears_the_pending_slot() {
-        let manager = Manager::build(Err(String::new()), None, Limits::default());
+        let manager = Manager::build(Err(String::new()), Limits::default());
         held(&manager, "c1");
         let mut s = manager.state.lock().unwrap();
         s.fail("gone");
@@ -1648,7 +941,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_panicking_answer_settles_with_an_error_instead_of_running_forever() {
-        let manager = Manager::build(Err(String::new()), None, Limits::default());
+        let manager = Manager::build(Err(String::new()), Limits::default());
         let (generation, id) = {
             let mut s = manager.state.lock().unwrap();
             let id = s.id();

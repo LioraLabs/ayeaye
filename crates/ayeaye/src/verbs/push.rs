@@ -32,13 +32,14 @@ fn propose<'a>(
     _: Option<&'a Target>,
 ) -> Pin<Box<dyn Future<Output = Result<Write, String>> + Send + 'a>> {
     Box::pin(async move {
-        let text = text(&ctx.text, &ctx.turns).ok_or("I didn't catch what to send")?;
+        let (text, full) = text(&ctx.text, &ctx.turns).ok_or("I didn't catch what to send")?;
         if let Some(url) = &ctx.devices.ntfy
             && text.chars().count() <= NOTIFY_MAX
         {
             return Ok(Write::Notify {
                 url: url.clone(),
                 text,
+                full,
             });
         }
         let paste = ctx
@@ -49,6 +50,7 @@ fn propose<'a>(
         let home = std::env::var_os("HOME").ok_or("pushing to your devices isn't set up")?;
         Ok(Write::Push {
             text,
+            full,
             paste_token: paste.display().to_string(),
             ntfy_token: Path::new(&home).join(NTFY_TOKEN).display().to_string(),
         })
@@ -57,7 +59,7 @@ fn propose<'a>(
 
 /// What to send, in the user's own words: after a colon, after "saying", or
 /// Butler's last reply when the user points back at it.
-fn text(said: &str, turns: &[String]) -> Option<String> {
+fn text(said: &str, turns: &[String]) -> Option<(String, bool)> {
     let said = said.trim();
     let lower = said.to_ascii_lowercase(); // same offsets as `said`
     let b = said.as_bytes();
@@ -66,22 +68,34 @@ fn text(said: &str, turns: &[String]) -> Option<String> {
         c == ':'
             && !(i > 0 && b[i - 1].is_ascii_digit() && b.get(i + 1).is_some_and(u8::is_ascii_digit))
     });
-    let after = colon.map(|(i, _)| &said[i + 1..]).or_else(|| {
-        [" saying ", " that says "]
-            .iter()
-            .filter_map(|k| lower.find(k).map(|at| &said[at + k.len()..]))
-            .min_by_key(|rest| said.len() - rest.len())
-    });
-    let found = match after {
-        Some(rest) => rest.trim(),
-        None if refers_back(&lower) => turns
-            .iter()
-            .rev()
-            .find_map(|t| t.strip_prefix("butler: "))?
-            .trim(),
+    let after = colon
+        .map(|(i, _)| &said[i + 1..])
+        .or_else(|| {
+            [" saying ", " that says "]
+                .iter()
+                .filter_map(|k| lower.find(k).map(|at| &said[at + k.len()..]))
+                .min_by_key(|rest| said.len() - rest.len())
+        })
+        // "notify me that the laundry is done"; "send that over" points back instead.
+        .or_else(|| {
+            let at = lower.find(" that ")?;
+            let verb = lower[..at].split_whitespace().next_back()?;
+            (!matches!(verb, "send" | "push" | "forward" | "text" | "share"))
+                .then(|| &said[at + " that ".len()..])
+        });
+    let (found, back) = match after {
+        Some(rest) => (rest.trim(), false),
+        None if refers_back(&lower) => (
+            turns
+                .iter()
+                .rev()
+                .find_map(|t| t.strip_prefix("butler: "))?
+                .trim(),
+            true,
+        ),
         None => return None,
     };
-    (!found.is_empty()).then(|| found.to_string())
+    (!found.is_empty()).then(|| (found.to_string(), back))
 }
 
 fn refers_back(lower: &str) -> bool {
@@ -91,9 +105,12 @@ fn refers_back(lower: &str) -> bool {
             .any(|w| matches!(w, "this" | "that" | "it"))
 }
 
-pub fn readback(text: &str) -> String {
-    let clip: String = text.chars().take(CLIP).collect();
-    let dots = if text.chars().count() > CLIP {
+pub fn readback(text: &str, full: bool) -> String {
+    let clip: String = text
+        .chars()
+        .take(if full { usize::MAX } else { CLIP })
+        .collect();
+    let dots = if !full && text.chars().count() > CLIP {
         "…"
     } else {
         ""
@@ -108,7 +125,10 @@ fn reason(why: &str) -> &str {
 pub async fn notify(curl: &str, url: &str, text: &str) -> String {
     let argv = [
         curl,
+        "-q",
         "-fsS",
+        "--proto",
+        "=https",
         "-m",
         "10",
         "-H",
@@ -220,6 +240,11 @@ mod tests {
                 "notify me at 5:30 saying the oven is done",
                 "the oven is done",
             ),
+            ("notify me that the laundry is done", "the laundry is done"),
+            (
+                "can you send that over to my phone",
+                "Loom has two issues in review.",
+            ),
             (
                 "send that over to my phone",
                 "Loom has two issues in review.",
@@ -230,7 +255,11 @@ mod tests {
             ),
         ];
         for (said, want) in cases {
-            assert_eq!(text(said, &turns()).as_deref(), Some(want), "{said}");
+            assert_eq!(
+                text(said, &turns()).map(|t| t.0).as_deref(),
+                Some(want),
+                "{said}"
+            );
         }
         for said in [
             "notify me when the build finishes",
@@ -264,7 +293,8 @@ mod tests {
             write,
             Write::Notify {
                 url: "https://n/x".into(),
-                text: "hi".into()
+                text: "hi".into(),
+                full: false
             }
         );
         let long = format!("buzz me: {}", "a".repeat(513));
@@ -297,11 +327,35 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_back_referenced_text_is_read_back_whole() {
+        let long = format!("{} end", "word ".repeat(40));
+        let mut ctx = fakes::ctx(
+            crate::cliban::Cliban::new("/nonexistent".into()),
+            None,
+            "send that to my phone",
+        );
+        ctx.turns = vec![format!("butler: {long}")];
+        ctx.devices = Devices {
+            ntfy: Some("u".into()),
+            ..Devices::default()
+        };
+        let write = propose(&ctx, None).await.unwrap();
+        assert_eq!(
+            readback_of(&write),
+            format!("Push \"{long}\" to your phone?")
+        );
+        ctx.text = format!("buzz me: {long}");
+        let write = propose(&ctx, None).await.unwrap();
+        assert!(readback_of(&write).contains('…'));
+    }
+
     #[test]
     fn the_readback_is_one_line_clipped_at_sixty() {
         let notify = |text: &str| Write::Notify {
             url: "u".into(),
             text: text.into(),
+            full: false,
         };
         assert_eq!(
             readback_of(&notify("call mom")),
@@ -346,6 +400,7 @@ mod tests {
         let write = Write::Notify {
             url: "https://n.example/t".into(),
             text: "call mom".into(),
+            full: false,
         };
         assert_eq!(
             perform_write(write.clone(), &bin).await,
@@ -353,12 +408,13 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(&log).unwrap().trim(),
-            "-fsS -m 10 -H Title: butler --data-raw call mom -- https://n.example/t"
+            "-q -fsS --proto =https -m 10 -H Title: butler --data-raw call mom -- https://n.example/t"
         );
         // Text starting with "@" is data, never a file for curl to read.
         let at = Write::Notify {
             url: "https://n.example/t".into(),
             text: "@/etc/passwd".into(),
+            full: false,
         };
         perform_write(at, &bin).await;
         assert!(
@@ -407,6 +463,7 @@ esac"#
         let said = perform_write(
             Write::Push {
                 text: "a long note".into(),
+                full: false,
                 paste_token,
                 ntfy_token,
             },
@@ -448,6 +505,7 @@ esac"#
         let said = perform_write(
             Write::Push {
                 text: "note".into(),
+                full: false,
                 paste_token: paste_token.clone(),
                 ntfy_token,
             },
@@ -463,6 +521,7 @@ esac"#
         let said = perform_write(
             Write::Push {
                 text: "note".into(),
+                full: false,
                 paste_token,
                 ntfy_token: "/nonexistent".into(),
             },

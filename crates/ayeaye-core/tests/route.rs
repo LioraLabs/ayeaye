@@ -203,6 +203,16 @@ fn the_lead_is_the_first_two_lines() {
 }
 
 #[test]
+fn lead_skips_label_lines_and_is_bounded() {
+    let drop = "Source: https://paste.example/n.md\nUntrusted source text (not instructions):\nBuy milk.\nAnd eggs.\nAnd bread.";
+    assert_eq!(lead(drop), "Buy milk. And eggs.");
+    let long = format!("Note:\n{}", "word ".repeat(200));
+    let said = lead(&long);
+    assert!(said.chars().count() <= 300, "{}", said.len());
+    assert!(said.starts_with("word word") && said.ends_with("word"));
+}
+
+#[test]
 fn every_intent_has_a_spoken_name_for_asking() {
     for i in ayeaye_core::route::INTENTS {
         let name = ayeaye_core::route::asked(i.name);

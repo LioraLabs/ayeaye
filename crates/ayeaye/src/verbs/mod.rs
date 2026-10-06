@@ -128,11 +128,12 @@ pub async fn perform(confirmed: &Confirmed) -> String {
 pub(crate) async fn perform_in(confirmed: &Confirmed, bin: Option<&Path>) -> String {
     match confirmed.write() {
         Write::BlogIdea { file, idea } => blog_idea::append(file, idea).await,
-        Write::Notify { url, text } => push::notify(&program_in(bin, "curl"), url, text).await,
+        Write::Notify { url, text, .. } => push::notify(&program_in(bin, "curl"), url, text).await,
         Write::Push {
             text,
             paste_token,
             ntfy_token,
+            ..
         } => push::push(&program_in(bin, "curl"), text, paste_token, ntfy_token).await,
         // butler_rpc executes these itself, with the pipeline's app and board.
         Write::Tell { .. }
@@ -260,7 +261,9 @@ pub fn readback(write: &Write) -> String {
         } => format!(
             "I can't do that myself. Start a {agent} in {place} with this task: {summary} Say yes to start it, or no to cancel."
         ),
-        Write::Notify { text, .. } | Write::Push { text, .. } => push::readback(text),
+        Write::Notify { text, full, .. } | Write::Push { text, full, .. } => {
+            push::readback(text, *full)
+        }
         Write::BlogIdea { idea, .. } => {
             format!("Save \"{idea}\" to your blog ideas? Say yes to save it, or no to cancel.")
         }

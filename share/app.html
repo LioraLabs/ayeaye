@@ -98,14 +98,6 @@
                  padding:4px 9px;background:var(--panel2);color:var(--blue)}
   #notificationStatus a{color:var(--blue)}
 
-  #butlerbar{display:none;align-items:center;gap:10px;padding:2px 14px 10px;
-             color:var(--muted);font-size:12px}
-  #butlerbar.show{display:flex}
-  #butlerbar b{color:var(--fg)}
-  #retryButler{min-height:44px;border:1px solid var(--line2);border-radius:9px;background:var(--panel2);padding:0 12px}
-  #clearButler{margin-left:auto;min-height:44px;border:1px solid rgba(196,116,110,.35);
-               border-radius:9px;padding:0 12px;background:transparent;color:var(--danger-text)}
-
   /* ---- view tabs --------------------------------------------------------- */
   #modes{display:flex;align-items:center;gap:8px;padding:2px 14px 10px;flex:none}
   .tabs{display:flex;flex:none;background:var(--panel2);
@@ -574,8 +566,6 @@
   #chatHistory .m{margin:8px 0;border-radius:6px;padding:8px 10px}
   #chatHistory pre,#chatConfirmations pre{font:14px/1.5 var(--sans);white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
   #chatHistory summary{border:0;padding:0;color:var(--muted)}
-  #chatTools summary{border:0;padding:0;color:var(--muted)}
-  #chatTools pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 var(--mono)}
   #chatConfirmations article{border-left:2px solid var(--yellow);padding:10px 12px;background:var(--panel2);margin:8px 0}
   #chatConfirmations h3{font-size:14px;margin:0}
   #chatError{margin:8px 0;overflow-wrap:anywhere}
@@ -586,9 +576,6 @@
   #workHeading{display:flex;align-items:center;justify-content:space-between;padding:4px 16px;gap:10px}
   #workHeading h1{font-size:20px;font-weight:600;margin:0}
   #workHeading a{color:var(--blue);font-size:13px;min-height:44px;display:flex;align-items:center}
-  #butlerHomeBack{border:0;background:none;color:var(--blue);min-height:44px;padding:0;font-size:13px}
-  #butlerbar{padding:4px 16px;flex-wrap:wrap}
-  #butlerbar span{width:100%}
   #modes{padding-top:4px;gap:4px}
   .mode{min-height:44px;padding:6px 9px}
   #target{display:none}
@@ -653,10 +640,8 @@
   <div id="chatOptions" hidden>
     <label>Pace <select id="speechPace" aria-label="Speech pace"><option value="1">1×</option><option value="1.18" selected>1.18×</option><option value="1.35">1.35×</option></select></label>
     <p id="chatModel"></p>
-    <p>Model: <code>AYEAYE_BUTLER_MODEL</code> in daemon configuration.</p>
     <details><summary>Selected work</summary><p id="chatSource"></p><button id="chatAddSource" type="button">Add source to draft</button></details>
-    <div class="chat-controls"><button id="chatStart" type="button">Open chat</button><button id="chatReset" type="button">Reset chat</button><button id="openButler" type="button">Terminal Butler</button></div>
-    <p>Terminal Butler has separate history.</p>
+    <div class="chat-controls"><button id="chatStart" type="button">Open chat</button><button id="chatReset" type="button">Reset chat</button></div>
   </div>
   <div id="workSources" class="source-meta" hidden></div>
   <div id="chatDelivery" role="status" hidden></div>
@@ -665,7 +650,6 @@
   <p id="chatNotice" hidden></p>
   <div id="chatConfirmations"></div>
   <div id="chatHistory" role="log" aria-label="Butler conversation" aria-live="polite" hidden></div>
-  <div id="chatTools" hidden></div>
   <button id="chatInterrupt" type="button" hidden>Interrupt</button>
   <div class="section-heading"><h2>Waiting <span id="waitingCount" class="count"></span></h2><span id="homeSummary"></span><select data-work-scope aria-label="Dashboard host"><option value="">All hosts</option></select></div>
   <div id="needsMe">Loading…</div>
@@ -684,13 +668,6 @@
 </main>
 <section id="remoteArea" aria-label="Conversation remote" hidden>
 <div id="workHeading"><h1 tabindex="-1">Work</h1><select data-work-scope aria-label="Work host"><option value="">All hosts</option></select><a id="boardlink" href="/board">Open board ↗</a><a id="carlink" href="/?car=1">Car</a></div>
-<div id="butlerbar">
-  <span><b>Butler</b> · Conversation in the terminal</span>
-  <button id="butlerHomeBack" type="button">← Butler home</button>
-  <button id="retryButler" type="button" hidden>Retry Butler</button>
-  <button id="clearButler" type="button">clear context</button>
-</div>
-
 <div id="modes">
   <div class="tabs">
     <button class="mode sel" id="mOv">sessions</button>
@@ -862,19 +839,16 @@ function connUI(ok, label){
 }
 
 // Sections change what is visible; the remote retains its pane, drafts and captures.
-let appSection='butler', butlerConversation=false, dictationTarget=null;
+let appSection='butler', dictationTarget=null;
 let dashboardScope='';
 function paneHost(p){return typeof p?.id==='string' && p.id.includes('/')?p.id.split('/',1)[0]:'Unknown host';}
 let overviewRequest=0, overviewApplied=0, homeContentKey='', dropsContentKey='';
 function renderShell(){
-  const remote = appSection==='work' || (appSection==='butler' && butlerConversation);
+  const remote = appSection==='work';
   document.body.classList.toggle('remote-open',remote);
-  $('#butlerHome').hidden = appSection!=='butler' || butlerConversation;
+  $('#butlerHome').hidden = appSection!=='butler';
   $('#dropsPage').hidden = appSection!=='drops';
   $('#remoteArea').hidden = !remote;
-  $('#workHeading').hidden = space==='butler';
-  // A hidden heading uses flex in its normal state.
-  $('#workHeading').style.display = space==='butler' ? 'none' : '';
   document.querySelectorAll('#spaces [data-section]').forEach(a=>{
     if(a.dataset.section===appSection) a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
@@ -886,8 +860,7 @@ function showSection(next, push=true){
   endVoice();
   if(!['butler','work','drops'].includes(next)) return;
   rememberDraft();
-  appSection=next; butlerConversation=false;
-  if(next==='work') setSpace('agents');
+  appSection=next;
   if(push && location.hash!=='#'+next) history.pushState(null,'','#'+next);
   renderShell(); renderDropsPage();
   if(next==='butler' || (next==='work' && mode==='ov')) loadOverview();
@@ -900,18 +873,16 @@ function showSection(next, push=true){
 }
 function openSource(pane, push=true){
   endVoice();
-  appSection='work'; butlerConversation=false;
-  setSpace('agents');
+  appSection='work';
   sel=pane; syncTarget(); renderShell(); setMode('term'); loadOut();
   if(push) history.pushState(null,'','#pane='+encodeURIComponent(pane));
   loadSession().then(()=>{
-    if(sel===pane && space==='agents' && appSection==='work' && session) setMode('tx');
+    if(sel===pane && appSection==='work' && session) setMode('tx');
   });
   $('#workHeading h1').focus({preventScroll:true});
 }
 function followLocation(){
   const hash=location.hash.slice(1), query=new URLSearchParams(location.search);
-  if(hash==='butler-terminal'){openButlerConversation(false);return;}
   const pane=hash.startsWith('pane=') ? new URLSearchParams(hash).get('pane') : (!hash || hash==='work') ? query.get('pane') : null;
   if(pane){openSource(pane,false);return;}
   showSection(['butler','work','drops'].includes(hash)?hash:'butler',false);
@@ -922,15 +893,6 @@ document.querySelectorAll('[data-section]').forEach(a=>a.onclick=event=>{
   if(a.hasAttribute('data-sessions')) setMode('ov');
 });
 window.addEventListener('popstate',followLocation);
-$('#butlerHomeBack').onclick=()=>showSection('butler');
-function openButlerConversation(push=true){
-  endVoice();
-  appSection='butler'; butlerConversation=true;
-  if(push && location.hash!=='#butler-terminal') history.pushState(null,'','#butler-terminal');
-  if(space==='butler') { renderShell(); if(mode==='term'){autoFit();loadOut();} }
-  else {setSpace('butler');renderShell();}
-}
-$('#openButler').onclick=()=>openButlerConversation();
 $('#homeRefresh').onclick=()=>loadOverview();
 function renderHome(d, error=''){
   const box=$('#needsMe'), sessions=$('#homeSessions');
@@ -1030,8 +992,8 @@ $('#dropsShare').onclick=()=>$('#shareDrop').click();
 // ---- structured Butler conversation --------------------------------------
 const CHAT_TARGET = 'butler-chat';
 let chatSnapshot=null, chatFetching=false, chatWriting=false, chatEpoch=0;
-let chatRevision=0, chatPending=null, chatError='', chatOffline=false, chatHistoryKey='', chatConfirmKey='', chatToolsKey='';
-// Speech owns only phone audio. Pi cancellation remains the separate Interrupt action.
+let chatRevision=0, chatPending=null, chatError='', chatOffline=false, chatHistoryKey='', chatConfirmKey='';
+// Speech owns only phone audio. Cancelling the model's work remains the separate Interrupt action.
 let voiceActive=false, speechEpoch=0, speechAbort=null, speechUrl=null, speechAudio=null;
 let speechSeen='', speechLast=null, speechSource='Butler', speechPhase='Ready';
 function speechKey(snapshot){
@@ -1070,20 +1032,35 @@ async function speakReply(reply){
   $('#speechError').hidden=true;$('#speechContext').textContent=reply.source==='Butler'?'':reply.source;
   if(new TextEncoder().encode(reply.text).length>4000){speechPhase='Too long';$('#speechError').textContent='Reply exceeds voice limit. Ask Butler for a shorter version.';$('#speechError').hidden=false;renderSpeech();return;}
   const controller=new AbortController();speechAbort=controller;
-  const timer=setTimeout(()=>controller.abort(),47000);
-  try{
-    const response=await fetch('/api/butler/speech',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:reply.text,speed:Number($('#speechPace').value)}),signal:controller.signal});
-    if(!response.ok){const result=await response.json();throw new Error(result.error||'Speech unavailable');}
-    if(response.headers.get('Content-Type')!=='audio/wav')throw new Error('Invalid speech audio');
-    const blob=await response.blob();
-    if(epoch!==speechEpoch || !voiceActive)return;
-    if(!blob.size || blob.size>8*1024*1024)throw new Error('Invalid speech audio size');
+  const split=reply.text.match(/^(.+?[.?!])\s+(\S[\s\S]*)$/), parts=split?[split[1],split[2]]:[reply.text];
+  const fetchBlob=async text=>{
+    const timer=setTimeout(()=>controller.abort(),47000);
+    try{
+      const response=await fetch('/api/butler/speech',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,speed:Number($('#speechPace').value)}),signal:controller.signal});
+      if(!response.ok){const result=await response.json();throw new Error(result.error||'Speech unavailable');}
+      if(response.headers.get('Content-Type')!=='audio/wav')throw new Error('Invalid speech audio');
+      return await response.blob();
+    }finally{clearTimeout(timer);}
+  };
+  const playPart=blob=>new Promise((resolve,reject)=>{
     speechUrl=URL.createObjectURL(blob);const audio=new Audio();speechAudio=audio;audio.src=speechUrl;
-    audio.onended=()=>{if(epoch===speechEpoch)stopSpeech('Finished');};
-    audio.onerror=()=>{if(epoch===speechEpoch){stopSpeech('Unavailable');$('#speechError').textContent='Audio could not be decoded. Replay to retry; transcript kept.';$('#speechError').hidden=false;}};
-    await playSpeech(audio,epoch);
+    audio.onended=resolve;audio.onerror=()=>reject(new Error('Audio could not be decoded.'));
+    playSpeech(audio,epoch);
+  });
+  try{
+    let next=fetchBlob(parts[0]);next.catch(()=>{});
+    for(let i=0;i<parts.length;i++){
+      const blob=await next;
+      if(epoch!==speechEpoch || !voiceActive)return;
+      if(!blob.size || blob.size>8*1024*1024)throw new Error('Invalid speech audio size');
+      next=i+1<parts.length?fetchBlob(parts[i+1]):null;next?.catch(()=>{}); // sequential: only after this response arrived
+      await playPart(blob);
+      if(epoch!==speechEpoch)return;
+      if(next){URL.revokeObjectURL(speechUrl);speechUrl=null;speechAudio=null;speechPhase='Generating…';renderSpeech();}
+    }
+    stopSpeech('Finished');
   }catch(error){if(epoch===speechEpoch){stopSpeech('Unavailable');$('#speechError').textContent=(error.name==='AbortError'?'Speech timed out.':error.message)+' Replay to retry; transcript kept.';$('#speechError').hidden=false;}}
-  finally{clearTimeout(timer);if(epoch===speechEpoch)speechAbort=null;}
+  finally{if(epoch===speechEpoch)speechAbort=null;}
 }
 function observeSpeech(snapshot, previous){
   if(previous && snapshot.generation!==previous.generation){endVoice();speechLast=null;}
@@ -1102,7 +1079,7 @@ $('#speechPace').onchange=()=>stopSpeech('Pace changed · Replay');
 window.addEventListener('pagehide',endVoice);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)endVoice();});
 
-function chatBusy(){return ['starting','running','confirming','interrupting'].includes(chatSnapshot?.phase);}
+function chatBusy(){return chatSnapshot?.phase==='running';}
 function renderChatControls(){
   $('#briefWork').disabled=workLoading || chatWriting || !!chatPending || chatBusy() || !!$('#chatDraft').value.trim();
   $('#chatSend').disabled=chatWriting || !!chatPending || chatBusy() || !$('#chatDraft').value.trim();
@@ -1114,7 +1091,7 @@ function renderChatControls(){
   $('#chatStart').textContent=chatSnapshot?.phase==='closed'?'Open chat':'Reconnect';
   $('#chatReset').disabled=chatWriting;
   $('#chatInterrupt').hidden=!chatBusy();
-  $('#chatInterrupt').disabled=chatWriting || chatSnapshot?.phase==='interrupting';
+  $('#chatInterrupt').disabled=chatWriting;
   $('#chatReview').hidden=!chatPending?.uncertain;
   $('#chatReview').disabled=chatWriting || chatOffline;
   $('#chatPhase').textContent=chatOffline?'Unavailable':chatSnapshot?.phase || 'Loading…';
@@ -1133,7 +1110,7 @@ function renderChatControls(){
   $('#chatDelivery').hidden=!chatPending;
 }
 function chatSourceText(){
-  const pane=panes.find(p=>p.id===(space==='agents'?sel:agentPane));
+  const pane=panes.find(p=>p.id===sel);
   return pane ? 'Source: '+paneLabel(pane)+' · '+paneHost(pane)+' · '+pane.id : '';
 }
 function renderChatSource(){
@@ -1159,16 +1136,14 @@ function applyChat(snapshot){
     if(receipt?.status==='accepted'){
       if(chatRevision===chatPending.revision && $('#chatDraft').value===chatPending.text) $('#chatDraft').value='';
       chatPending=null;resizeChatDraft();
-    }else if(receipt?.status==='rejected'){
-      chatError=receipt.error || 'Message rejected. Draft kept.';chatPending=null;
-    }else if(receipt?.status==='uncertain' || !receipt){
+    }else if(!receipt){
       chatPending.uncertain=true;
     }
   }
-  $('#chatModel').textContent=snapshot.model+' · '+snapshot.provider;
+  $('#chatModel').textContent=(snapshot.model?snapshot.model+' · ':'')+snapshot.provider;
   $('#chatNotice').textContent=[snapshot.notice,snapshot.truncated?'Older content omitted from this view.':null].filter(Boolean).join(' ');
   $('#chatNotice').hidden=!$('#chatNotice').textContent;
-  const history=$('#chatHistory'), key=JSON.stringify([snapshot.messages,snapshot.streaming]);
+  const history=$('#chatHistory'), key=JSON.stringify(snapshot.messages);
   if(key!==chatHistoryKey){
     chatHistoryKey=key;
     const follow=history.scrollTop+history.clientHeight>=history.scrollHeight-60;
@@ -1176,39 +1151,20 @@ function applyChat(snapshot){
     history.replaceChildren();
     for(const message of snapshot.messages){
       const article=document.createElement('article');article.className='m '+message.role;
-      const label=document.createElement('div');label.className='h';label.textContent=message.role==='user'?'You':message.role==='assistant'?'Butler':message.tool || 'Tool';
+      const label=document.createElement('div');label.className='h';label.textContent=message.role==='user'?'You':'Butler';
       const text=document.createElement('pre');text.textContent=message.text;
       if(message.role==='user' && message.text.startsWith('Brief me · ') && message.text.includes('\n\n')){
         const title=document.createElement('p');title.textContent=message.text.split('\n',1)[0];
         const details=document.createElement('details'), summary=document.createElement('summary');summary.textContent='Evidence';details.append(summary,text);article.append(label,title,details);
-      }else if(message.role==='tool'){
-        const details=document.createElement('details'), summary=document.createElement('summary');summary.textContent=message.tool || 'Tool result';details.append(summary,text);article.append(details);
       }else article.append(label,text);
       if(message.error || message.truncated || message.stop_reason==='aborted'){
         const note=document.createElement('p');note.textContent=[message.error?'Response failed':null,message.truncated?'Content truncated':null,message.stop_reason==='aborted'?'Interrupted':null].filter(Boolean).join(' · ');article.append(note);
       }
       history.append(article);
     }
-    if(snapshot.streaming){
-      const article=document.createElement('article');article.className='m assistant';
-      const label=document.createElement('div');label.className='h';label.textContent='Butler · responding';
-      const text=document.createElement('pre');text.textContent=snapshot.streaming;article.append(label,text);history.append(article);
-    }
     history.hidden=!history.children.length;
     history.querySelectorAll('details').forEach((d,i)=>d.open=!!opened[i]);
     if(follow) history.scrollTop=history.scrollHeight;
-  }
-  const toolsKey=JSON.stringify(snapshot.tools), tools=$('#chatTools');
-  if(toolsKey!==chatToolsKey){
-    chatToolsKey=toolsKey;const open=tools.querySelector('details')?.open;tools.replaceChildren();
-    if(snapshot.tools.length){
-      const details=document.createElement('details'), summary=document.createElement('summary');summary.textContent='Tools · '+snapshot.tools.length;details.append(summary);details.open=!!open;
-      for(const tool of snapshot.tools){
-        const title=document.createElement('p'), text=document.createElement('pre');title.textContent=tool.name+' · '+tool.status;text.textContent=tool.text || '';details.append(title,text);
-      }
-      tools.append(details);
-    }
-    tools.hidden=!snapshot.tools.length;
   }
   const confirmations=$('#chatConfirmations'), confirmKey=JSON.stringify(snapshot.confirmations);
   if(confirmKey!==chatConfirmKey){
@@ -1269,11 +1225,6 @@ async function sendChat(){
   try{
     if(!chatSnapshot?.connected){
       const opened=await chatRequest('start',{});applyChat(opened.snapshot);
-      // Launch is explicit through Send. Wait only for readiness; never retry a prompt.
-      const deadline=Date.now()+15000;
-      while(chatSnapshot.phase==='starting' && Date.now()<deadline){
-        await new Promise(resolve=>setTimeout(resolve,300));applyChat(await chatRequest());
-      }
       if(!chatSnapshot.connected || chatBusy()) throw new Error('Chat is not ready. Draft kept; send when ready.');
     }
     sending=true;
@@ -1296,14 +1247,15 @@ $('#chatAddSource').onclick=()=>appendChatDraft(chatSourceText());
 $('#chatStart').onclick=()=>chatAction('start');
 $('#chatInterrupt').onclick=()=>chatAction('interrupt');
 $('#chatReset').onclick=()=>{
-  if(confirm('Reset Butler chat? Its remote history will be archived. Terminal Butler is separate.')) chatAction('reset',{confirmed:true});
+  if(confirm('Reset Butler chat? Its remote history will be archived.')) chatAction('reset',{confirmed:true});
 };
 $('#chatReview').onclick=()=>{chatPending=null;chatError='';renderChatControls();$('#chatDraft').focus();};
 $('#chatMic').onclick=()=>{if(rec) stopRec();else startRec(CHAT_TARGET);};
+let chatPolled=0;
 setInterval(()=>{
-  if(!document.hidden && appSection==='butler' && !butlerConversation && !carMode) loadChat();
+  if(!document.hidden && appSection==='butler' && !carMode && (chatBusy() || Date.now()-chatPolled>=1000)){chatPolled=Date.now();loadChat();}
   document.querySelectorAll('#chatConfirmations button').forEach(b=>{if(Number(b.dataset.expires)<=Date.now()) b.disabled=true;});
-},1000);
+},250);
 
 // Real sources are rendered independently of model prose.
 let briefDraft=null, workLoading=false, crewRequest=0, crewTarget=null;
@@ -1359,7 +1311,7 @@ $('#workBoard').ontoggle=async()=>{
 async function loadCrew(){
   const request=++crewRequest,target=sel;crewTarget=target;
   const panel=$('#crewPanel'),box=$('#crewRows');
-  panel.hidden=!target || mode==='ov' || space==='butler';
+  panel.hidden=!target || mode==='ov';
   if(panel.hidden || !panel.open) return;
   box.textContent='Loading…';
   try{
@@ -1593,7 +1545,7 @@ async function loadPanes(){
     // a target tmux no longer has; fall through to the active pane instead.
     if(sel && !panes.some(p=>p.id===sel)){ sel = null; msg('selected pane closed'); }
     if(!sel && panes.length){
-      const candidates = panes.filter(p=>space==='agents' ? p.session!==BUTLER_SESSION : p.session===BUTLER_SESSION);
+      const candidates = panes.filter(p=>p.session!==BUTLER_SESSION);
       if(candidates.length) sel = (candidates.find(p=>p.active)||candidates[0]).id;
     }
     syncTarget();
@@ -2534,10 +2486,9 @@ async function pollPrompt(){
 }
 
 const BUTLER_SESSION = 'ayeaye-butler';
-let space = 'agents', agentMode = 'ov', mode = 'ov', agentPane = null, butlerRequest = 0;
+let mode = 'ov';
 function setMode(m){
   if(m==='tx' && !session) return;
-  if(space==='agents') agentMode = m;
   mode = m;
   renderKeyboard();
   renderComposer();
@@ -2553,55 +2504,6 @@ function setMode(m){
   if(m==='ov') loadOverview();
   if(m==='term') autoFit(); else releaseFit();
   loadCrew();
-}
-
-function setSpace(next){
-  if(next===space) return;
-  if(space==='agents'){ agentPane = sel; rememberDraft(); }
-  butlerRequest++;
-  space = next;
-  const butler = next==='butler';
-  $('#modes').style.display = butler ? 'none' : '';
-  $('#butlerbar').classList.toggle('show', butler);
-  if(!butler){
-    sel = panes.some(p=>p.id===agentPane) ? agentPane : null;
-    const pane = sel, restoreMode = agentMode;
-    session = null; syncTarget(); setMode(restoreMode==='tx' ? 'term' : restoreMode);
-    loadSession().then(()=>{ if(space==='agents' && sel===pane && restoreMode==='tx' && session) setMode('tx'); });
-    loadOut(); return;
-  }
-  sel = null; session = null; syncTarget(); setMode('term');
-  $('#out').textContent = 'Opening Butler…';
-  openButler();
-}
-
-async function openButler(reset=false){
-  const request = ++butlerRequest;
-  $('#retryButler').hidden = true;
-  $('#clearButler').disabled = true;
-  msg(reset ? 'clearing Butler context…' : 'calling Butler…');
-  try{
-    const r = await fetch(reset ? '/api/butler/reset' : '/api/butler', {method:'POST'});
-    const d = await r.json();
-    if(request!==butlerRequest || space!=='butler') return;
-    if(!r.ok || d.error) throw new Error(d.error || 'Butler failed to start');
-    await loadPanes();
-    if(request!==butlerRequest || space!=='butler') return;
-    sel = d.pane;
-    syncTarget();
-    await loadSession();
-    if(request!==butlerRequest || space!=='butler') return;
-    setMode('term');
-    loadOut();
-    msg(reset ? 'Butler context cleared' : '');
-  }catch(e){
-    if(request===butlerRequest && space==='butler'){
-      $('#out').textContent = 'Butler could not open: '+e.message;
-      $('#retryButler').hidden = false;
-      msg('Butler failed: '+e.message, true);
-    }
-  }
-  finally{ if(request===butlerRequest) $('#clearButler').disabled = false; }
 }
 
 // The poll refetches every 2s, and /api/pane speaks a diff protocol: this
@@ -3833,14 +3735,10 @@ $('#rambleRetry').onclick = saveRamble;
 window.addEventListener('beforeunload', event=>{
   if(rambling || rambleBlob){ event.preventDefault(); event.returnValue=''; }
 });
-$('#retryButler').onclick = ()=> openButler();
-$('#clearButler').onclick = ()=> {
-  if(confirm('Clear Butler context and start a fresh conversation?')) openButler(true);
-};
 // Poll the overview only while it is on screen; it costs a transcript tail
 // per agent pane, which is wasted work behind another view. Never mid-swipe:
 // a redraw would yank the card out from under the finger.
-setInterval(()=>{ if((appSection==='butler' && !butlerConversation || remoteVisible() && mode==='ov' || carMode) && !document.hidden && !swipeDrag) loadOverview(); }, 5000);
+setInterval(()=>{ if((appSection==='butler' || remoteVisible() && mode==='ov' || carMode) && !document.hidden && !swipeDrag) loadOverview(); }, 5000);
 // Between full redraws, the cheap liveness check keeps the list honest:
 // a session killed anywhere disappears within a couple of seconds.
 setInterval(()=>{ if(remoteVisible() && mode==='ov' && !swipeDrag) reconcileOv(); }, 2000);
@@ -3890,7 +3788,7 @@ document.addEventListener('visibilitychange', ()=>{
   if(!document.hidden){
     loadPanes();
     if(appSection==='butler' || remoteVisible() && mode==='ov' || carMode) loadOverview();
-    if(appSection==='butler' && !butlerConversation) loadChat();
+    if(appSection==='butler') loadChat();
     if(mode==='term' && !$('#remoteArea').hidden){ autoFit(); loadOut(); }
   }
 });

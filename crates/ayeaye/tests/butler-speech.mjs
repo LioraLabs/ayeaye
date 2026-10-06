@@ -8,10 +8,10 @@ const root=fileURLToPath(new URL('../../../',import.meta.url));
 const browser=await chromium.launch({executablePath:process.env.AYEAYE_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
 const page=await browser.newPage({viewport:{width:375,height:812}});page.setDefaultTimeout(6000);
 const wav=Buffer.alloc(44+24000*2*3);wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(24000,24);wav.writeUInt32LE(48000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
-let snapshot={version:1,generation:0,connected:true,phase:'idle',model:'local',provider:'llama-swap',messages:[],streaming:'',tools:[],confirmations:[],submissions:[],error:null};
+let snapshot={version:1,generation:0,connected:true,phase:'idle',model:'local',provider:'llama-swap',messages:[],confirmations:[],submissions:[],error:null};
 let mode='ok',held=[],calls=[],requests=[],offline=false;const errors=[];
 const change=patch=>Object.assign(snapshot,patch,{version:snapshot.version+1});
-const reply=text=>change({phase:'settled',streaming:'',messages:[{role:'assistant',text,stop_reason:'stop',error:false,truncated:false}]});
+const reply=text=>change({phase:'settled',messages:[{role:'assistant',text,stop_reason:'stop',error:false,truncated:false}]});
 await page.addInitScript(()=>{
   window.media={created:[],revoked:[],audios:[],deny:false};
   Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:()=>new Promise((resolve,reject)=>media.rejectMic=reject)}});
@@ -41,7 +41,7 @@ const state=label=>page.locator('#speechState').getByText(label,{exact:true}).wa
 try{
   await page.goto('http://ayeaye.test/');await page.locator('#chatPhase').getByText('idle',{exact:true}).waitFor();
   await page.locator('#voiceStart').click();
-  change({phase:'running',streaming:'partial',messages:[{role:'tool',text:'tool output'}]});
+  change({phase:'running',messages:[{role:'user',text:'partial'}]});
   await page.locator('#chatHistory').getByText('partial',{exact:true}).waitFor();assert.equal(calls.length,0);
   reply('```sh\nrm -rf example\n```');await page.locator('#chatPhase').getByText('settled',{exact:true}).waitFor();assert.equal(calls.length,0);
   for(const text of ['{"scope":"All hosts","panes":[{"id":"desk:1.0","status":"waiting"}]}','[{"role":"tool","text":"raw output"}]']){
@@ -54,20 +54,37 @@ try{
     assert.equal(await page.locator('#chatHistory').getByText(text,{exact:true}).isVisible(),true,'JSON transcript remains visible');
   }
   reply('Ready for review. [Work](/#work)\n```sh\nrm -rf example\n```');await state('Speaking');
-  assert.deepEqual(calls[0],{text:'Ready for review. Work',speed:1.18});
+  assert.deepEqual(calls[0],{text:'Ready for review.',speed:1.18});assert.deepEqual(calls[1],{text:'Work',speed:1.18});
   await page.waitForFunction(()=>media.audios.at(-1).currentTime>0); // Actual browser decoding, not a fake play acknowledgement.
   await page.locator('#speechPause').click();await state('Paused');
-  change({});await page.waitForTimeout(1200);assert.equal(calls.length,1,'snapshot replay cannot duplicate speech');
+  change({});await page.waitForTimeout(1200);assert.equal(calls.length,2,'snapshot replay cannot duplicate speech');
   if(process.env.AYEAYE_SCREENSHOTS){fs.mkdirSync(process.env.AYEAYE_SCREENSHOTS,{recursive:true});await page.screenshot({path:process.env.AYEAYE_SCREENSHOTS+'/voice-375.png'});}
   await page.locator('#speechStop').click();await state('Stopped');
   assert.equal(await page.evaluate(()=>media.created.length===media.revoked.length),true);
-  assert.equal(requests.some(p=>p.endsWith('/interrupt')),false,'audio stop never cancels Pi');
+  assert.equal(requests.some(p=>p.endsWith('/interrupt')),false,'audio stop never cancels the request');
   await page.evaluate(()=>media.deny=true);await page.locator('#speechReplay').click();await state('Tap Play');
   assert.match(await page.locator('#chatHistory').innerText(),/Ready for review/);
   await page.evaluate(()=>media.deny=false);await page.locator('#speechPause').click();await state('Speaking');
   await page.locator('#spaceDrops').click();assert.equal(await page.evaluate(()=>media.created.length===media.revoked.length),true);
   await page.locator('#spaceButler').click();await page.locator('#voiceStart').click();
-  mode='hold';reply('Old reply');await state('Generating…');await page.waitForFunction(()=>document.querySelector('#chatHistory').textContent.includes('Old reply'));
+  // Two sentences: first requested alone, rest only after the first response returned; Stop cancels the rest.
+  await page.locator('#speechStop').click();mode='hold';held=[];const base=calls.length;
+  reply('First part. Second part here.');await state('Generating…');while(!held.length)await page.waitForTimeout(20);
+  await page.waitForTimeout(300);assert.equal(calls.length,base+1,'second part not sent before first response');
+  assert.deepEqual(calls[base],{text:'First part.',speed:1.18});
+  await held[0].fulfill({contentType:'audio/wav',body:wav});await state('Speaking');
+  while(held.length<2)await page.waitForTimeout(20);assert.deepEqual(calls[base+1],{text:'Second part here.',speed:1.18});
+  await held[1].fulfill({contentType:'audio/wav',body:wav});
+  await page.locator('#speechStop').click();await state('Stopped');mode='ok';const n0=calls.length;
+  reply('Stop one. Stop two.');while(calls.length<n0+2)await page.waitForTimeout(20);await state('Speaking');await page.locator('#speechStop').click();await state('Stopped');
+  const afterStop=calls.length;await page.waitForTimeout(500);assert.equal(calls.length,afterStop,'no request after Stop');
+  assert.equal(await page.evaluate(()=>media.created.length===media.revoked.length),true);
+  mode='hold';held=[];reply('Cut one. Cut two.');await state('Generating…');while(!held.length)await page.waitForTimeout(20);
+  await held[0].fulfill({contentType:'audio/wav',body:wav});await state('Speaking');while(held.length<2)await page.waitForTimeout(20);
+  await page.locator('#speechStop').click();await state('Stopped');await held[1].fulfill({contentType:'audio/wav',body:wav}).catch(()=>{});await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(()=>media.audios.at(-1).paused),true,'Stop during part one leaves nothing playing');
+  assert.equal(await page.evaluate(()=>media.created.length===media.revoked.length),true);mode='ok';
+  mode='hold';held=[];reply('Old reply');await state('Generating…');await page.waitForFunction(()=>document.querySelector('#chatHistory').textContent.includes('Old reply'));
   while(!held.length)await page.waitForTimeout(20);
   reply('New reply');await page.waitForTimeout(1200);assert.equal(held.length,2);
   const before=await page.evaluate(()=>media.created.length);

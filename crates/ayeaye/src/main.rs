@@ -26,9 +26,7 @@ fn main() -> ExitCode {
         Some("service") => service_verb(args.get(1).map(String::as_str)),
         Some("model") => model_verb(&args[1..]),
         Some("dictate") => dictate_verb(&args[1..]),
-        Some("butler") => butler_verb(&args[1..]),
         Some("ask") => ask_verb(&args[1..]),
-        Some("admin") => admin_verb(&args[1..]),
         Some("setup") => setup_verb(&args[1..]),
         Some("check") => check_verb(),
         None => report(),
@@ -52,7 +50,6 @@ usage: ayeaye [serve [--bind ADDR] [--port N]]
        ayeaye service <install|repair|enable|disable|start|stop|status|remove>
        ayeaye model <ls|choose [speech|cleanup]|use [speech|cleanup] NAME>
        ayeaye dictate <pane> [client-pid]
-       ayeaye butler [opening prompt]
        ayeaye ask <what to ask> | --eval
 
   serve      run the HTTP server
@@ -61,8 +58,7 @@ usage: ayeaye [serve [--bind ADDR] [--port N]]
   service    manage the service this binary installs for itself
   model      choose which of the backend's models plays which part
   dictate    toggle dictation for one pane; bind it to a key in tmux
-  butler     talk to a constrained local-model agent that manages this machine
-  ask        answer one question the way the route path does, trace on stderr;
+  ask        talk to Butler from the terminal: one question, trace on stderr;
              --eval routes {text, context[, asked]} lines on stdin, one JSON reply per line
   --version  print the version
   --help     this
@@ -90,13 +86,10 @@ environment (AYEAYE_*, or the legacy VOICE_REMOTE_*):
   AYEAYE_LLAMA_SWAP     the backend serving both models (default http://127.0.0.1:8080)
   AYEAYE_LLAMA_SWAP_KEY bearer key that backend asks for, if it asks for one
   AYEAYE_BUTLER_BACKEND llama-swap for the butler (otherwise AYEAYE_LLAMA_SWAP)
-  AYEAYE_BUTLER_MODEL   Pi model id (default qwen3.6-35b-a3b)
-  AYEAYE_BUTLER_PI      Pi executable (default pi)
-  AYEAYE_BUTLER_PATH    which path answers the phone chat: pi (default) or route
   AYEAYE_BUTLER_ROUTER  the router's address (default <butler backend>/upstream/kev-4b)
-  AYEAYE_BUTLER_PHRASER model that phrases route answers (default qwen3.5-4b)
+  AYEAYE_BUTLER_PHRASER model that phrases route answers (default qwen3.6-35b-a3b-iq4xs)
   AYEAYE_BUTLER_HOMELAB cook-managed homelab checkout (default ~/dev/nas-management)
-  AYEAYE_BUTLER_NTFY    ntfy topic URL for the butler's notify tool (unset disables it)
+  AYEAYE_BUTLER_NTFY    ntfy topic URL for Butler's confirmed notify action (unset disables it)
   AYEAYE_PROJECT_ROOTS  colon-separated roots the picker walks (default ~)
   AYEAYE_PROJECT_DEPTH  how far below a root a project may sit (default 6)
   AYEAYE_PROJECT_BUDGET seconds one walk may spend (default 4)
@@ -106,13 +99,6 @@ environment (AYEAYE_*, or the legacy VOICE_REMOTE_*):
   AYEAYE_NOTIFY_EVERY   seconds between notification checks (default 10)
   AYEAYE_NOTIFY_STATES  states that notify (default blocked,waiting)
   VOICE_PORT            the port the recording agent listens on (default 8787)";
-
-fn butler_verb(args: &[String]) -> ExitCode {
-    match butler::run(args) {
-        Ok(code) => code,
-        Err(why) => complain(&format!("ayeaye: {why}")),
-    }
-}
 
 /// The router eval protocol: targets from `BUTLER_EVAL_CANDIDATES`, one
 /// `{text, context}` line in, one reply line out.
@@ -124,11 +110,7 @@ fn ask_verb(args: &[String]) -> ExitCode {
     if args != ["--eval"] {
         return ask_once(&args.join(" "));
     }
-    let launch = match butler::Launch::from_env() {
-        Ok(launch) => launch,
-        Err(why) => return complain(&format!("ayeaye: {why}")),
-    };
-    let kev = match ayeaye::swap::Swap::at(&launch.settings.router) {
+    let kev = match ayeaye::swap::Swap::at(&butler::Settings::from_env().router) {
         Ok(kev) => kev,
         Err(why) => return complain(&format!("ayeaye: BUTLER_ROUTER: {why}")),
     };
@@ -172,7 +154,7 @@ fn ask_verb(args: &[String]) -> ExitCode {
         if let Some(i) = picked {
             let reply = serde_json::json!({
                 "intent": "choose", "target": asked[i].id, "agent": null,
-                "intent_p": 1.0, "target_p": 1.0, "shortlist": [],
+                "intent_p": 1.0, "target_p": 1.0, "shortlist": null,
             });
             if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() {
                 return ExitCode::FAILURE;
@@ -202,15 +184,13 @@ fn ask_verb(args: &[String]) -> ExitCode {
 /// One question through route, act and phrase: the reply on stdout, the trace
 /// as a JSON line on stderr.
 fn ask_once(text: &str) -> ExitCode {
-    let launch = match butler::Launch::from_env() {
-        Ok(launch) => launch,
+    let pipeline = match ayeaye::verbs::Pipeline::from_settings(
+        &butler::Settings::from_env(),
+        config::locate_cliban(),
+    ) {
+        Ok(pipeline) => pipeline,
         Err(why) => return complain(&format!("ayeaye: {why}")),
     };
-    let pipeline =
-        match ayeaye::verbs::Pipeline::from_settings(&launch.settings, config::locate_cliban()) {
-            Ok(pipeline) => pipeline,
-            Err(why) => return complain(&format!("ayeaye: {why}")),
-        };
     // No server here to configure it: read the daemon its settings name.
     let env_file = PathBuf::from(layout(from_environment).env_file);
     let settings = config::env_then_file(&env_file);
@@ -250,16 +230,6 @@ fn eval_targets() -> Result<Vec<ayeaye_core::route::Target>, String> {
             label: t["label"].as_str().unwrap_or_default().to_string(),
         })
         .collect())
-}
-
-fn admin_verb(args: &[String]) -> ExitCode {
-    match args {
-        [verb, name] if verb == "service-restart" => match butler::restart_service(name) {
-            Ok(code) => code,
-            Err(why) => complain(&format!("ayeaye: {why}")),
-        },
-        _ => complain("usage: sudo ayeaye admin service-restart UNIT"),
-    }
 }
 
 /// The one line a `--version`-style probe reads.

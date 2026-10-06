@@ -147,7 +147,7 @@
    ]
   },
   "drop": {
-   "description": "read the clipboard or a paste drop, or turn a phone photo into a note",
+   "description": "read the clipboard or a paste drop, or look at a photo sent from the phone",
    "uc": [
     "UC11"
    ],
@@ -190,7 +190,7 @@
    ]
   },
   "fleet_health": {
-   "description": "is a service or host up, or how the homelab is doing; also something-is-down questions",
+   "description": "is a service or host up, online, reachable or down, or how the homelab is doing; also something-is-down questions",
    "uc": [
     "UC14"
    ],
@@ -203,7 +203,9 @@
    "examples": [
     "is the nas alive",
     "is everything green",
-    "check on the servers"
+    "check on the servers",
+    "can you reach the laptop",
+    "is ollama down"
    ]
   },
   "homelab_action": {
@@ -219,18 +221,6 @@
     "show me the caddy logs",
     "bounce the dns container",
     "run the backup runbook"
-   ]
-  },
-  "heartbeat": {
-   "description": "the scheduled proactive check-in prompt; only speak if something needs attention",
-   "uc": [
-    "UC22"
-   ],
-   "target_kinds": [],
-   "examples": [
-    "automated tick: examine blocked work and waiting agents, send a push only if something is wrong",
-    "periodic check, anything urgent? stay quiet otherwise",
-    "heartbeat tick: scan for blocked work and reply nothing if all clear"
    ]
   },
   "cancel": {

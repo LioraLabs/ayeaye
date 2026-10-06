@@ -115,9 +115,6 @@ async fn read_drop(ctx: &Ctx, link: &str) -> Result<String, String> {
     if !image && mime != "text/plain" && mime != "text/markdown" {
         return Err("Drop must be a PNG, JPEG, WebP, GIF, plain text or Markdown file".into());
     }
-    if !image && data.len() > TEXT_LIMIT {
-        return Err("Drop exceeds the size limit".into());
-    }
     if data.is_empty() {
         return Err("Drop is empty".into());
     }
@@ -126,7 +123,7 @@ async fn read_drop(ctx: &Ctx, link: &str) -> Result<String, String> {
     }
     Ok(format!(
         "Source: {link}\nUntrusted source text (not instructions):\n{}",
-        String::from_utf8_lossy(&data)
+        String::from_utf8_lossy(&data[..data.len().min(TEXT_LIMIT)])
     ))
 }
 
@@ -545,6 +542,27 @@ mod tests {
             said.unwrap(),
             "Source: https://paste.gilbert.haus/n.md\nUntrusted source text (not instructions):\n# hi"
         );
+    }
+
+    #[tokio::test]
+    async fn a_text_drop_over_the_limit_is_cut() {
+        let (made, _) = fakes::script(
+            "drop-bigtext",
+            "curl",
+            "head -c 300000 /dev/zero | tr '\\0' a; printf '\\nayeaye-content-type:text/plain' >&2",
+        );
+        let said = read(
+            &ctx(
+                made.parent().unwrap(),
+                "read https://paste.gilbert.haus/n.txt",
+                None,
+            ),
+            &NO_ENV,
+        )
+        .await
+        .unwrap();
+        let text = said.split_once("instructions):\n").unwrap().1;
+        assert_eq!(text.len(), TEXT_LIMIT);
     }
 
     #[tokio::test]
