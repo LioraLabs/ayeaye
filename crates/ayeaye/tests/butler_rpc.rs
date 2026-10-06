@@ -126,11 +126,23 @@ impl Fixture {
         Self::serve(root, manager).await
     }
     async fn serve(root: PathBuf, manager: Arc<Manager>) -> Self {
-        Self::serve_with(root, manager, common::nowhere("butler-rpc-nobody")).await
+        Self::serve_with(
+            root,
+            manager,
+            common::nowhere("butler-rpc-nobody"),
+            ayeaye::session::Agents::under("/nonexistent/home"),
+        )
+        .await
     }
-    async fn serve_with(root: PathBuf, manager: Arc<Manager>, tmux: ayeaye::tmux::Tmux) -> Self {
+    async fn serve_with(
+        root: PathBuf,
+        manager: Arc<Manager>,
+        tmux: ayeaye::tmux::Tmux,
+        agents: ayeaye::session::Agents,
+    ) -> Self {
         let mut settings = settings();
         settings.tmux = tmux;
+        settings.agents = agents;
         Self::serve_settings(root, manager, settings).await
     }
     async fn serve_settings(root: PathBuf, manager: Arc<Manager>, mut settings: Settings) -> Self {
@@ -679,6 +691,23 @@ elif a[:3]==['project','show','SDFKIT']:
 else:fail('unexpected '+' '.join(a))
 "#;
 
+/// Writes an executable from a child process: a write handle held in this one
+/// would be inherited by any test forking at that moment, and exec of the file
+/// would then fail with "Text file busy".
+fn write_executable(path: &std::path::Path, body: &str) {
+    let written = std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            "printf '%s' \"$2\" > \"$1\" && chmod 700 \"$1\"",
+            "sh",
+        ])
+        .arg(path)
+        .arg(body)
+        .status()
+        .unwrap();
+    assert!(written.success());
+}
+
 struct Fakes {
     root: PathBuf,
     swap: std::process::Child,
@@ -687,10 +716,7 @@ struct Fakes {
 impl Fakes {
     fn new(root: &std::path::Path) -> Self {
         use std::io::BufRead;
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::write(root.join("cliban"), CLIBAN).unwrap();
-        std::fs::set_permissions(root.join("cliban"), std::fs::Permissions::from_mode(0o700))
-            .unwrap();
+        write_executable(&root.join("cliban"), CLIBAN);
         let mut swap = std::process::Command::new("python3")
             .arg("-c")
             .arg(SWAP)
@@ -1106,11 +1132,45 @@ async fn an_interrupted_request_never_speaks_after_the_next_one() {
 
 // Telling an agent something, over a private tmux server.
 
-const PROPOSE: &str = "tell the work shell to echo hello-there";
+const PROPOSE: &str = "tell the work agent to echo hello-there";
 const NOTHING_WAITING: &str = "There's nothing waiting for a yes or no, so I didn't do anything.";
 
+/// The agents a fake `claude` in the work pane resolves through: the statusline
+/// marker it prints, and the transcript that marker names.
+fn agent_home(root: &std::path::Path) -> ayeaye::session::Agents {
+    let home = root.join("home");
+    let projects = home.join(".claude").join("projects").join("p");
+    std::fs::create_dir_all(&projects).unwrap();
+    std::fs::write(
+        projects.join("abcdef01-2345-6789-abcd-ef0123456789.jsonl"),
+        "{}\n",
+    )
+    .unwrap();
+    ayeaye::session::Agents::under(home)
+}
+
+/// Turns the work pane into one the overview classifies as a claude agent: a
+/// program named `claude` that prints the statusline marker and then reads.
+fn make_agent(private: &common::Private, root: &std::path::Path) {
+    // tmux names a pane's program by argv[0], and a script's is its
+    // interpreter, so the program is a shell under another name.
+    let program = root.join("claude");
+    std::os::unix::fs::symlink("/bin/sh", &program).unwrap();
+    let marker =
+        "printf '\\342\\237\\252cc:abcdef01\\342\\237\\253\\n'; while read line; do :; done";
+    private
+        .tmux(&[
+            "respawn-pane",
+            "-k",
+            "-t",
+            "work",
+            &format!("{} -c \"{marker}\"", program.display()),
+        ])
+        .unwrap();
+}
+
 /// The work pane's router id and label, as Butler derives them from the
-/// daemon's overview: the shell is whatever tmux says is running there.
+/// daemon's overview: the agent is whatever tmux says is running there.
 fn private_pane(private: &common::Private) -> (String, String) {
     // Right after the session starts, the reported command is tmux and then a
     // shell that execs into another; wait until it holds still.
@@ -1131,11 +1191,11 @@ fn private_pane(private: &common::Private) -> (String, String) {
         let (window, pane, cmd) = (it.next().unwrap(), it.next().unwrap(), it.next().unwrap());
         if cmd != "tmux" && same >= 10 {
             let id = format!("pane:work:{window}.{}", pane.trim_start_matches('%'));
-            return (id, format!("{cmd} shell in work session, window {window}"));
+            return (id, format!("{cmd} agent in work session, window {window}"));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    panic!("the work pane never settled on a shell");
+    panic!("the work pane never settled on an agent");
 }
 
 fn readback(label: &str) -> String {
@@ -1159,12 +1219,13 @@ impl Shell {
             static T: AtomicU64 = AtomicU64::new(0);
             T.fetch_add(1, Ordering::Relaxed)
         }))?;
-        let (id, label) = private_pane(&private);
         let root = std::env::temp_dir().join(format!("ayeaye-tell-{}-{}", std::process::id(), {
             static N: AtomicU64 = AtomicU64::new(0);
             N.fetch_add(1, Ordering::Relaxed)
         }));
         std::fs::create_dir_all(&root).unwrap();
+        make_agent(&private, &root);
+        let (id, label) = private_pane(&private);
         let fakes = Fakes::new(&root);
         let manager = Manager::route(
             fakes.pipeline(fakes.port),
@@ -1176,7 +1237,8 @@ impl Shell {
                 notice: Duration::from_secs(60),
             },
         );
-        let f = Fixture::serve_with(root, manager, private.layer()).await;
+        let f =
+            Fixture::serve_with(root.clone(), manager, private.layer(), agent_home(&root)).await;
         let shell = Shell {
             f,
             fakes,
@@ -1380,7 +1442,7 @@ async fn a_helper_is_relayed_to_its_parent_in_the_readback() {
         return;
     };
     let v = t
-        .say("tell the helpers under the work shell to echo relayed")
+        .say("tell the helpers under the work agent to echo relayed")
         .await;
     let said = last(&v)["text"].as_str().unwrap().to_string();
     assert!(
@@ -1423,7 +1485,11 @@ async fn a_satellite_pane_is_typed_into_through_the_hub() {
     };
     let name = |n: &str| HostName::new(n).unwrap();
     // The satellite: a plain daemon over the private tmux server.
+    let root = std::env::temp_dir().join(format!("ayeaye-sat-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    make_agent(&private, &root);
     let mut sat = settings();
+    sat.agents = agent_home(&root);
     sat.peers = Registry::new(vec![Peer::here(name("sat"))]).unwrap();
     sat.tmux = private.layer();
     let listener = ayeaye::server::listen(&sat).await.unwrap();
@@ -1433,8 +1499,6 @@ async fn a_satellite_pane_is_typed_into_through_the_hub() {
     let router = ayeaye::server::router(Arc::new(sat));
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     // The hub: sees no tmux of its own, only the satellite.
-    let root = std::env::temp_dir().join(format!("ayeaye-sat-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
     let fakes = Fakes::new(&root);
     let manager = Manager::route(
         fakes.pipeline(fakes.port),
