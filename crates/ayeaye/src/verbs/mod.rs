@@ -30,7 +30,7 @@ use ayeaye_core::confirm::{Clarification, Confirmed, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
     ASK_BELOW, CANCEL, CHECKOUT, HOST, MILESTONE, PANE, SCHEDULE, SERVICE, Target, asked, choose,
-    heard, intent, should_ask,
+    heard, intent, normalise, should_ask,
 };
 use ayeaye_core::turns::follow_up;
 use serde_json::Value;
@@ -449,8 +449,10 @@ pub(super) async fn card_for(ctx: &Ctx, target: Option<&Target>) -> Result<Value
 }
 
 /// The live targets of the asked-for kinds, as the eval harness describes
-/// them, and the sources that could not be read.
+/// them, and the sources that could not be read. `said` is the request and
+/// its turns: a ticket number in it is a target whatever the ticket's status.
 pub async fn candidates(
+    said: &str,
     cliban: &Cliban,
     checkouts: Option<&Path>,
     app: Option<&App>,
@@ -525,42 +527,30 @@ pub async fn candidates(
     }
 
     if wants("issue") {
-        let mut set = tokio::task::JoinSet::new();
-        for status in ["in-progress", "in-review", "blocked"] {
-            let cliban = cliban.clone();
-            set.spawn(async move {
-                (
-                    status,
-                    cliban
-                        .run(&["issue", "ls", "-p", "*", "-s", status, "--json"])
-                        .await,
-                )
-            });
-        }
-        let mut found = Vec::new();
-        let mut broken = false;
-        while let Some(done) = set.join_next().await {
-            match done {
-                Ok((status, Ok(text))) => found.push((status, text)),
-                _ => broken = true,
-            }
-        }
-        found.sort();
-        for (status, text) in found {
-            match rows(&text) {
-                Some(listed) => {
-                    for row in listed {
-                        let (key, title) = (field(&row, "key"), field(&row, "title"));
-                        if !key.is_empty() {
-                            targets.push(Target::issue(&key, status, &title));
-                        }
+        // The open tickets, plus any ticket whose number was said: "bump 42"
+        // may mean a done or backlog one.
+        let numbers: Vec<String> = normalise(said)
+            .into_iter()
+            .filter(|t| t.bytes().all(|b| b.is_ascii_digit()))
+            .collect();
+        let listed = cliban
+            .run(&["issue", "ls", "-p", "*", "--all", "--json"])
+            .await
+            .ok()
+            .and_then(|text| rows(&text));
+        match listed {
+            Some(listed) => {
+                for row in listed {
+                    let (key, status) = (field(&row, "key"), field(&row, "status"));
+                    let number = key.rsplit_once('-').map_or("", |(_, n)| n);
+                    let open = ["in-progress", "in-review", "blocked"].contains(&status.as_str())
+                        && row["archived"].as_bool() != Some(true);
+                    if !key.is_empty() && (open || numbers.iter().any(|n| n == number)) {
+                        targets.push(Target::issue(&key, &status, &field(&row, "title")));
                     }
                 }
-                None => broken = true,
             }
-        }
-        if broken {
-            failed.push("issues".to_string());
+            None => failed.push("issues".to_string()),
         }
     }
 
@@ -801,7 +791,9 @@ impl Pipeline {
         out: &mut Answer,
     ) -> String {
         let begun = Instant::now();
+        let said = format!("{text} {}", turns.join(" "));
         let (targets, failed) = candidates(
+            &said,
             &self.cliban,
             self.checkouts.as_deref(),
             self.app.get().and_then(Option::as_ref),
@@ -839,10 +831,9 @@ impl Pipeline {
         out.trace.shortlist = routed.shortlist.clone();
 
         let kinds = intent(&routed.intent).map_or(&[][..], |i| i.target_kinds);
-        let targetless = kinds.is_empty()
-            || kinds.contains(&"none")
-            || (!VERBS.iter().any(|v| v.intent == routed.intent)
-                && !WRITERS.iter().any(|w| w.intent == routed.intent));
+        let reads = VERBS.iter().any(|v| v.intent == routed.intent);
+        let targetless =
+            kinds.is_empty() || (!reads && !WRITERS.iter().any(|w| w.intent == routed.intent));
         let unsure = routed.target_p < ASK_BELOW;
         let followed = if targetless {
             None
@@ -864,6 +855,15 @@ impl Pipeline {
         if let Some(id) = &followed {
             out.trace.target = Some(id.clone());
         }
+        // An optional target the router is unsure of is not acted on: a reader
+        // runs untargeted, a writer asks which one it is.
+        let untargeted = kinds.contains(&"none")
+            && target_p < ASK_BELOW
+            && (reads || (followed.is_none() && routed.target.is_none()));
+        if untargeted {
+            out.trace.target = None;
+        }
+        let targetless = targetless || untargeted;
         if should_ask(routed.intent_p, target_p, targetless) {
             return match ask(&routed, &targets, targetless, text) {
                 Some((said, clarify)) => {
@@ -879,6 +879,7 @@ impl Pipeline {
         }
         let target = followed
             .or(routed.target)
+            .filter(|_| !untargeted)
             .and_then(|id| targets.iter().find(|t| t.id == id).cloned());
         let ctx = self.ctx(text, turns, targets, deadline);
         self.act(&routed.intent, target, &ctx, &failed, deadline, out)
@@ -1224,7 +1225,8 @@ mod tests {
     async fn panes_and_hosts_come_from_every_host_and_a_down_one_is_named() {
         let app = fake_daemon(vec![("/api/overview", OVERVIEW.to_string())]).await;
         let cliban = Cliban::new("/nonexistent/cliban".into());
-        let (targets, failed) = candidates(&cliban, None, Some(&app), None, &[PANE, HOST]).await;
+        let (targets, failed) =
+            candidates("", &cliban, None, Some(&app), None, &[PANE, HOST]).await;
         assert_eq!(
             ids(&targets),
             [
@@ -1252,7 +1254,7 @@ mod tests {
     async fn an_unreadable_overview_fails_both_panes_and_hosts_when_both_are_wanted() {
         let app = App::new("http://127.0.0.1:1".into(), Some("token".into()));
         let cliban = Cliban::new("/nonexistent/cliban".into());
-        let (_, failed) = candidates(&cliban, None, Some(&app), None, &[PANE, HOST]).await;
+        let (_, failed) = candidates("", &cliban, None, Some(&app), None, &[PANE, HOST]).await;
         assert_eq!(failed, ["panes and hosts"]);
     }
 
@@ -1260,7 +1262,7 @@ mod tests {
     async fn an_unreachable_daemon_is_a_failed_source_not_an_empty_list() {
         let app = App::new("http://127.0.0.1:1".into(), Some("token".into()));
         let cliban = Cliban::new("/nonexistent/cliban".into());
-        let (targets, failed) = candidates(&cliban, None, Some(&app), None, &[PANE]).await;
+        let (targets, failed) = candidates("", &cliban, None, Some(&app), None, &[PANE]).await;
         assert!(targets.is_empty());
         assert_eq!(failed, ["panes"]);
     }
@@ -1338,7 +1340,7 @@ mod tests {
             }
         }
         let cliban = Cliban::new("/nonexistent/cliban".into());
-        let (targets, failed) = candidates(&cliban, None, None, Some(&root), &[SERVICE]).await;
+        let (targets, failed) = candidates("", &cliban, None, None, Some(&root), &[SERVICE]).await;
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(ids(&targets), ["service:caddy", "service:immich"]);
         assert_eq!(targets[1].label, "immich service");

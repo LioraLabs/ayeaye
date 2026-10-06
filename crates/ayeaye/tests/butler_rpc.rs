@@ -218,8 +218,11 @@ elif a[:2]==['milestone','ls']:pass
 elif a[:2]==['issue','ls']:
  if (root/'issues-fail').exists():fail('issues are broken')
  if (root/'issues-garbled').exists():print('{"key":"PROJ-7"');sys.exit(0)
- if 'in-progress' in a and a[a.index('-p')+1]=='*':print('{"key":"PROJ-7","status":"in-progress","title":"Pan the canvas"}')
- if 'in-review' in a and a[a.index('-p')+1]=='*' and (root/'review-issue').exists():print('{"key":"PROJ-9","status":"in-review","title":"Launch post"}')
+ if '--all' in a and a[a.index('-p')+1]=='*':
+  print('{"key":"PROJ-7","status":"in-progress","title":"Pan the canvas"}')
+  if (root/'review-issue').exists():print('{"key":"PROJ-9","status":"in-review","title":"Launch post"}')
+  print('{"key":"PROJ-8","status":"in-progress","archived":true,"title":"Shelved idea"}');print('{"key":"PROJ-40","status":"done","title":"Old crash"}');print('{"key":"PROJ-42","status":"done","title":"Old crash"}')
+elif a[:1]==['activity']:print('Activity '+' '.join(a[1:]))
 elif a[:3]==['issue','show','PROJ-9']:print('{"key":"PROJ-9","title":"Launch post","status":"in-review"}')
 elif a[:3]==['issue','mv','PROJ-9']:
  with open(root/'mv.log','a') as f:f.write(json.dumps(a)+'\n')
@@ -604,6 +607,63 @@ async fn the_pipeline_traces_what_it_did() {
     assert_eq!(answer.trace.target.as_deref(), Some("project:SDFKIT"));
     assert_eq!(answer.trace.prompt_tokens, Some(321));
     assert!(answer.trace.total_ms >= answer.trace.route_ms);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_ticket_number_said_aloud_is_offered_whatever_its_status() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(json!({"target": {"issue:PROJ-42": 0.9}}));
+    let answer = fakes
+        .pipeline(fakes.port)
+        .answer(
+            "where does forty two stand",
+            &[],
+            std::time::Instant::now() + std::time::Duration::from_secs(60),
+        )
+        .await;
+    assert_eq!(answer.trace.target.as_deref(), Some("issue:PROJ-42"));
+    let offered = fakes.kev().last().unwrap()["questions"]["target"]["criteria"].clone();
+    assert!(offered.get("issue:PROJ-42").is_some(), "{offered}");
+    assert!(offered.get("issue:PROJ-40").is_none(), "{offered}");
+    assert!(offered.get("issue:PROJ-7").is_some(), "{offered}");
+    assert!(offered.get("issue:PROJ-8").is_none(), "{offered}");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn an_unsure_optional_target_is_read_untargeted_and_asked_before_a_write() {
+    let (f, fakes) = routed(None).await;
+    let soon = || std::time::Instant::now() + std::time::Duration::from_secs(60);
+    fakes.script(json!({
+        "intent": {"what_changed": 0.99, "status": 0.01},
+        "target": {"project:SDFKIT": 0.34, "none": 0.3, "project:LOOM": 0.2}
+    }));
+    let answer = fakes
+        .pipeline(fakes.port)
+        .answer("what changed on sdf kit", &[], soon())
+        .await;
+    assert_eq!(answer.trace.target, None);
+    let brief = fakes.phrased().last().unwrap()["messages"][1]["content"].to_string();
+    assert!(brief.contains("Activity -p *"), "{brief}");
+
+    let homelab = fakes.root.join("homelab");
+    for service in ["backup", "caddy"] {
+        let dir = homelab.join("services").join(service);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ctl.sh"), "").unwrap();
+    }
+    fakes.script(json!({
+        "intent": {"homelab_action": 0.99, "out_of_scope": 0.01},
+        "target": {"service:backup": 0.58, "none": 0.41, "service:caddy": 0.01}
+    }));
+    let answer = fakes
+        .pipeline(fakes.port)
+        .with_homelab(Some(homelab))
+        .answer("run the backup runbook", &[], soon())
+        .await;
+    assert_eq!(answer.reply, "Did you mean backup, or caddy?");
+    assert!(answer.clarify.is_some() && answer.proposal.is_none());
     f.close().await;
 }
 
