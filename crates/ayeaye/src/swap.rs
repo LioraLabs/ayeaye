@@ -256,6 +256,9 @@ impl Swap {
     /// with. ayeaye used to carry a `Template` and pick between ChatML and
     /// Llama-3 from an environment variable, which is a thing to get wrong on
     /// behalf of a model it cannot see.
+    ///
+    /// The prompt tokens the server reports having read come back with the
+    /// text, when it reports them.
     pub async fn complete(
         &self,
         model: &str,
@@ -263,7 +266,7 @@ impl Swap {
         user: &str,
         max_tokens: usize,
         limit: Duration,
-    ) -> Result<String, Unreachable> {
+    ) -> Result<(String, Option<u64>), Unreachable> {
         // Neutralised at the wire, both turns. This used to happen inside
         // `chat::Template::render`, and losing it with the template would have
         // been the quiet half of this change: llama-server renders these
@@ -296,10 +299,11 @@ impl Swap {
             .await?;
         let body: serde_json::Value =
             serde_json::from_str(&said).map_err(|why| Unreachable::Garbled(why.to_string()))?;
-        body["choices"][0]["message"]["content"]
+        let text = body["choices"][0]["message"]["content"]
             .as_str()
             .map(str::to_string)
-            .ok_or_else(|| Unreachable::Garbled("an answer with no message in it".to_string()))
+            .ok_or_else(|| Unreachable::Garbled("an answer with no message in it".to_string()))?;
+        Ok((text, body["usage"]["prompt_tokens"].as_u64()))
     }
 
     /// A JSON body in, a JSON answer out.

@@ -98,7 +98,8 @@ impl Cleanup for Swap {
         )
         .await
         .inspect_err(|why| eprintln!("ayeaye: the cleanup model said nothing usable: {why}"))
-        .ok();
+        .ok()
+        .map(|(text, _)| text);
         settle(policy, raw, candidate.as_deref())
     }
 }

@@ -74,6 +74,7 @@ impl Summaries for Swap {
             crate::swap::COMPLETE_LIMIT,
         )
         .await
+        .map(|(text, _)| text)
         .map_err(|why| why.to_string())
     }
 }

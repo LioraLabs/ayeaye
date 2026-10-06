@@ -9,9 +9,6 @@ use std::time::Duration;
 
 use crate::swap::within;
 
-use serde_json::{Value, json};
-
-use ayeaye_core::chat::neutralise;
 use ayeaye_core::route::{grounded, lead};
 
 use crate::swap::{Swap, Unreachable};
@@ -190,24 +187,9 @@ impl Phraser {
         left: Duration,
     ) -> Result<(String, Option<u64>), Unreachable> {
         let (system, user) = prompt(question, turns, brief);
-        let body = json!({
-            "model": self.model,
-            "messages": [
-                {"role": "system", "content": neutralise(&system)},
-                {"role": "user", "content": neutralise(&user)},
-            ],
-            "max_tokens": MAX_TOKENS,
-            "temperature": 0.0,
-            "stream": false,
-        });
-        let reply: Value = self
-            .swap
-            .post("/v1/chat/completions", &body, within(LIMIT, left))
-            .await?;
-        let said = reply["choices"][0]["message"]["content"]
-            .as_str()
-            .ok_or_else(|| Unreachable::Garbled("an answer with no message in it".into()))?;
-        Ok((said.to_string(), reply["usage"]["prompt_tokens"].as_u64()))
+        self.swap
+            .complete(&self.model, &system, &user, MAX_TOKENS, within(LIMIT, left))
+            .await
     }
 
     /// The model's draft of an agent's opening prompt, within `left` at most.
@@ -229,6 +211,7 @@ impl Phraser {
                 within(LIMIT, left),
             )
             .await
+            .map(|(text, _)| text)
     }
 }
 

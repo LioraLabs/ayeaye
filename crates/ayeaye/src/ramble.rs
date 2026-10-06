@@ -71,7 +71,7 @@ pub async fn keep(settings: Arc<AppSettings>, dir: &Path, raw: &str) -> Result<S
             .complete(&model, DRAFT_PROMPT, &raw, DRAFT_TOKENS, DRAFT_LIMIT)
             .await;
         let body = match drafted {
-            Ok(text) => {
+            Ok((text, _)) => {
                 let text = without_thinking(&text);
                 match tokio::fs::write(&into, format!("{text}\n\n---\nFrom [[{name}]]\n")).await {
                     Ok(()) => format!("{} is ready", into.display()),
