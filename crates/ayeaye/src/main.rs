@@ -188,6 +188,13 @@ fn ask_once(text: &str) -> ExitCode {
             Ok(pipeline) => pipeline,
             Err(why) => return complain(&format!("ayeaye: {why}")),
         };
+    // No server here to configure it: read the daemon its settings name.
+    let env_file = PathBuf::from(layout(from_environment).env_file);
+    let settings = config::env_then_file(&env_file);
+    let pipeline = pipeline.with_app(Some(ayeaye::verbs::App::new(
+        config::app_base(settings),
+        config::load_token().ok(),
+    )));
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(why) => return complain(&format!("ayeaye: could not start the async runtime: {why}")),

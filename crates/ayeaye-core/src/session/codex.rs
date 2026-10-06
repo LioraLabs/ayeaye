@@ -47,7 +47,7 @@ const STAMPED: usize = 19;
 const YEARS: std::ops::RangeInclusive<i32> = 1..=9999;
 
 /// What `thread_source` says when a thread was spawned rather than started.
-const SUBAGENT: &str = "subagent";
+pub const SUBAGENT: &str = "subagent";
 
 /// How early a rollout may appear relative to the process that owns it.
 ///

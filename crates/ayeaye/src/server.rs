@@ -117,15 +117,8 @@ impl App {
 
     fn with_butler(settings: Arc<Settings>, butler: Arc<crate::butler_rpc::Manager>) -> App {
         let push = settings.push.clone();
-        let host = if settings.bind == "0.0.0.0" {
-            "127.0.0.1"
-        } else if settings.bind == "::" {
-            "[::1]"
-        } else {
-            &settings.bind
-        };
         butler.configure_app(
-            format!("http://{host}:{}", settings.port),
+            crate::config::reachable(&settings.bind, settings.port),
             settings.token.clone(),
         );
         App {

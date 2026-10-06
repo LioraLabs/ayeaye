@@ -718,6 +718,7 @@ impl Fakes {
         )
         .unwrap()
         .with_checkouts(None)
+        .with_app(None)
     }
     fn kev(&self) -> Vec<Value> {
         std::fs::read_to_string(self.root.join("kev.jsonl"))
@@ -878,8 +879,8 @@ async fn out_of_scope_and_unbuilt_intents_get_a_polite_line() {
     fakes.script(json!({"intent": {"out_of_scope": 0.9, "status": 0.1}}));
     let v = say(&f, "What's the capital of France?").await;
     assert_eq!(last(&v)["text"], "That's not something I can do directly.");
-    fakes.script(json!({"intent": {"needs_me": 0.9, "status": 0.1}}));
-    let v = say(&f, "What needs me?").await;
+    fakes.script(json!({"intent": {"blog_idea": 0.9, "status": 0.1}}));
+    let v = say(&f, "Idea for a post about kanban.").await;
     assert_eq!(last(&v)["text"], "I can't do that from here yet.");
     assert!(fakes.phrased().is_empty());
     f.close().await;
@@ -892,7 +893,7 @@ async fn a_board_that_fails_is_reported_not_invented() {
     let v = say(&f, "How's SDF kit going?").await;
     assert_eq!(
         last(&v)["text"],
-        "I couldn't read the board: database is locked."
+        "I couldn't answer that: database is locked."
     );
     std::fs::remove_file(fakes.root.join("show-fails")).unwrap();
     std::fs::write(fakes.root.join("down"), "").unwrap();

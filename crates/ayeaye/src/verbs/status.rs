@@ -57,14 +57,23 @@ async fn status(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
 
 /// `cliban <args> --brief`, falling back to `--json` for a cliban too old to
 /// know the flag.
-async fn show(cliban: &Cliban, args: &[&str]) -> Result<String, String> {
+pub(super) async fn show(cliban: &Cliban, args: &[&str]) -> Result<String, String> {
+    show_with(cliban, args, flatten).await
+}
+
+/// [`show`], with `flat` turning the `--json` fallback into lines.
+pub(super) async fn show_with(
+    cliban: &Cliban,
+    args: &[&str],
+    flat: fn(&str) -> String,
+) -> Result<String, String> {
     let mut brief: Vec<&str> = args.to_vec();
     brief.push("--brief");
     match cliban.run(&brief).await {
         Err(why) if why.contains("--brief") => {
             let mut json: Vec<&str> = args.to_vec();
             json.push("--json");
-            Ok(flatten(&cliban.run(&json).await?))
+            Ok(flat(&cliban.run(&json).await?))
         }
         other => other,
     }

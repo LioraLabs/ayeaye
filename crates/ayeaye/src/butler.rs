@@ -356,17 +356,25 @@ fn prepare(root: &Path, settings: &Settings) -> Result<(), Error> {
     write_private(&root.join("butler.ts"), EXTENSION)
 }
 
-/// The part of the system prompt only this machine knows: which services cook
-/// manages and which runbooks exist. None when the homelab checkout is absent,
-/// so the butler still works on machines without one.
-fn homelab_context(root: &Path) -> Option<String> {
+/// The services cook manages in the homelab checkout at `root`, sorted; none
+/// when it is absent.
+pub fn services(root: &Path) -> Vec<String> {
     let mut services: Vec<String> = std::fs::read_dir(root.join("services"))
-        .ok()?
+        .into_iter()
+        .flatten()
         .flatten()
         .filter(|entry| entry.path().join("ctl.sh").is_file())
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
     services.sort();
+    services
+}
+
+/// The part of the system prompt only this machine knows: which services cook
+/// manages and which runbooks exist. None when the homelab checkout is absent,
+/// so the butler still works on machines without one.
+fn homelab_context(root: &Path) -> Option<String> {
+    let services = services(root);
     if services.is_empty() {
         return None;
     }

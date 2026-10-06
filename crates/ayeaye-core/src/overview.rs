@@ -57,6 +57,9 @@ pub struct Host {
     pub error: Option<String>,
 }
 
+/// The key a card's prompt holds its question under.
+pub const QUESTION: &str = "question";
+
 impl Card {
     /// Read the exact card object [`body`] writes for a hub consumer.
     pub fn from_object(text: &str) -> Option<Card> {
@@ -71,7 +74,7 @@ impl Card {
                 }
                 (
                     Some(Prompt {
-                        question: prompt.get("question")?.text()?.to_owned(),
+                        question: prompt.get(QUESTION)?.text()?.to_owned(),
                         options: match prompt.get("options")? {
                             json::Value::List(options) => options
                                 .iter()

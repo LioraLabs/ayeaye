@@ -400,6 +400,27 @@ fn runnable(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|found| found.is_file())
 }
 
+/// Where this machine's own daemon answers: a wildcard bind is reached on
+/// loopback.
+pub fn reachable(bind: &str, port: u16) -> String {
+    let host = match bind {
+        "0.0.0.0" => "127.0.0.1",
+        "::" => "[::1]",
+        bind => bind,
+    };
+    format!("http://{host}:{port}")
+}
+
+/// The daemon's address as its settings name it, for a client with no
+/// `--bind`/`--port` of its own.
+pub fn app_base(env: impl Fn(&str) -> Option<String>) -> String {
+    let bind = env("BIND").unwrap_or_else(|| DEFAULT_BIND.to_string());
+    let port = env("PORT")
+        .and_then(|port| parse_port(&port).ok())
+        .unwrap_or(DEFAULT_PORT);
+    reachable(bind.trim(), port)
+}
+
 fn parse_port(value: &str) -> Result<u16, ConfigError> {
     value
         .trim()
@@ -1056,5 +1077,16 @@ mod tests {
             resolve(&["--port", "http"], no_env).unwrap_err(),
             ConfigError::NotAPort("http".to_string())
         );
+    }
+
+    #[test]
+    fn a_client_reaches_the_daemon_its_settings_name() {
+        let env = |name: &str| match name {
+            "BIND" => Some("0.0.0.0".to_string()),
+            "PORT" => Some("9123".to_string()),
+            _ => None,
+        };
+        assert_eq!(super::app_base(env), "http://127.0.0.1:9123");
+        assert_eq!(super::app_base(|_| None), "http://127.0.0.1:8911");
     }
 }

@@ -16,8 +16,10 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
+use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
-    ASK_BELOW, CHECKOUT, MILESTONE, OUT_OF_SCOPE, Target, asked, intent, should_ask, spoken,
+    ASK_BELOW, CHECKOUT, HOST, MILESTONE, OUT_OF_SCOPE, PANE, SERVICE, Target, asked, intent,
+    should_ask, spoken,
 };
 use serde_json::Value;
 
@@ -27,11 +29,51 @@ use crate::phrase::{Phraser, finish};
 use crate::router::{Routed, Router};
 use crate::swap::Swap;
 
+pub mod changes;
+pub mod crew;
+pub mod fleet;
+pub mod needs_me;
+pub mod recap;
 pub mod status;
+
+/// This machine's own daemon, read over its HTTP API: it already merges the
+/// satellites' panes and forwards a pane-qualified read to the host that owns
+/// the pane, so one client covers every host.
+#[derive(Clone)]
+pub struct App {
+    pub(crate) base: String,
+    token: Option<String>,
+}
+
+impl App {
+    /// `base` is `http://host:port`; with no token every read fails, saying so.
+    pub fn new(base: String, token: Option<String>) -> App {
+        App { base, token }
+    }
+
+    /// GET `path` (with its query) as JSON.
+    pub async fn get(&self, path: &str) -> Result<Value, String> {
+        let token = self
+            .token
+            .as_deref()
+            .ok_or("ayeaye has no token to ask itself with")?;
+        let reply = crate::peers::forward(&self.base, token, "GET", path, &[])
+            .await
+            .map_err(|why| format!("ayeaye did not answer: {why}"))?;
+        if reply.status != 200 {
+            return Err(format!("ayeaye answered HTTP {}", reply.status));
+        }
+        serde_json::from_slice(&reply.body).map_err(|_| "ayeaye's answer was not JSON".to_string())
+    }
+}
 
 /// What a verb runs against.
 pub struct Ctx {
     pub cliban: Cliban,
+    /// The daemon panes and hosts are read from; `None` reads none.
+    pub app: Option<App>,
+    /// The cook-managed homelab checkout; `None` when there is none.
+    pub homelab: Option<PathBuf>,
     /// The live candidates this request was routed over.
     pub targets: Vec<Target>,
     /// What the user just said; free-text arguments come from here.
@@ -52,7 +94,14 @@ pub struct Verb {
 }
 
 /// Every verb the route path can act on. One line per verb.
-pub const VERBS: &[Verb] = &[status::VERB];
+pub const VERBS: &[Verb] = &[
+    status::VERB,
+    needs_me::VERB,
+    changes::VERB,
+    recap::VERB,
+    crew::VERB,
+    fleet::VERB,
+];
 
 /// The kinds of target the registered verbs can use.
 pub fn kinds() -> Vec<&'static str> {
@@ -83,11 +132,97 @@ fn field(row: &Value, name: &str) -> String {
     row[name].as_str().unwrap_or_default().to_string()
 }
 
+const SHELLS: &[&str] = &["bash", "zsh", "fish", "sh", "nu", "dash"];
+
+/// The target an `/api/overview` card names, given the host the overview was
+/// read on; `None` for a card without a usable id.
+pub fn pane_target(card: &Value, here: &str) -> Option<Target> {
+    let (host, pane) = card["id"].as_str()?.split_once('/')?;
+    let (session, window) = (field(card, "session"), field(card, "window"));
+    if pane.is_empty() || session.is_empty() {
+        return None;
+    }
+    let cmd = field(card, "cmd");
+    let what = match card["kind"].as_str() {
+        Some(kind) => format!("{kind} agent"),
+        None if SHELLS.contains(&cmd.as_str()) => format!("{cmd} shell"),
+        None => cmd,
+    };
+    let host = (host != here).then_some(host);
+    Some(Target::pane(host, &session, &window, pane, &what))
+}
+
+/// The hosts an overview names that could not be read, as failed sources.
+pub fn unread_hosts(overview: &Value) -> Vec<String> {
+    let here = overview["host"].as_str().unwrap_or("this machine");
+    let mut failed = Vec::new();
+    if overview["error"].is_string() {
+        failed.push(format!("panes on {here}"));
+    }
+    for host in overview["hosts"].as_array().into_iter().flatten() {
+        let name = host["host"].as_str().unwrap_or_default();
+        if name != here && host["error"].is_string() {
+            failed.push(format!("panes on {name}"));
+        }
+    }
+    failed
+}
+
+/// Every host an overview names: this one first, then the satellites.
+fn hosts(overview: &Value) -> Vec<String> {
+    let mut names: Vec<String> = overview["host"]
+        .as_str()
+        .map(String::from)
+        .into_iter()
+        .collect();
+    for host in overview["hosts"].as_array().into_iter().flatten() {
+        if let Some(name) = host["host"].as_str()
+            && !names.iter().any(|n| n == name)
+        {
+            names.push(name.to_string());
+        }
+    }
+    names
+}
+
+/// The overview's cards, each with the target it is offered to the router as.
+pub fn panes(overview: &Value) -> Vec<(Target, &Value)> {
+    let here = overview["host"].as_str().unwrap_or_default();
+    overview["panes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|card| Some((pane_target(card, here)?, card)))
+        .collect()
+}
+
+/// The overview card of the routed pane; why not, when it is gone.
+pub(super) async fn card_for(ctx: &Ctx, target: Option<&Target>) -> Result<Value, String> {
+    let target = target.ok_or("no pane was named")?;
+    let app = ctx.app.as_ref().ok_or("no ayeaye to read panes from")?;
+    let overview = app.get(OVERVIEW_PATH).await?;
+    if let Some((_, card)) = panes(&overview)
+        .into_iter()
+        .find(|(t, _)| t.id == target.id)
+    {
+        return Ok(card.clone());
+    }
+    let host = target.id.rsplit_once('@').map(|(_, h)| h);
+    Err(match host {
+        Some(h) if unread_hosts(&overview).contains(&format!("panes on {h}")) => {
+            format!("{h} could not be read, so that pane is out of reach")
+        }
+        _ => "that pane is gone: it closed, or its host could not be read".into(),
+    })
+}
+
 /// The live targets of the asked-for kinds, as the eval harness describes
 /// them, and the sources that could not be read.
 pub async fn candidates(
     cliban: &Cliban,
     checkouts: Option<&Path>,
+    app: Option<&App>,
+    homelab: Option<&Path>,
     kinds: &[&str],
 ) -> (Vec<Target>, Vec<String>) {
     let wants = |k: &str| kinds.contains(&k);
@@ -211,6 +346,40 @@ pub async fn candidates(
             targets.extend(names.iter().map(|n| Target::checkout(n)));
         }
     }
+
+    if (wants(PANE) || wants(HOST))
+        && let Some(app) = app
+    {
+        match app.get(OVERVIEW_PATH).await {
+            Ok(overview) => {
+                if wants(PANE) {
+                    targets.extend(panes(&overview).into_iter().map(|(t, _)| t));
+                    failed.extend(unread_hosts(&overview));
+                }
+                if wants(HOST) {
+                    targets.extend(hosts(&overview).iter().map(|h| Target::host(h)));
+                }
+            }
+            Err(_) => failed.push(
+                match (wants(PANE), wants(HOST)) {
+                    (true, true) => "panes and hosts",
+                    (true, false) => "panes",
+                    _ => "hosts",
+                }
+                .to_string(),
+            ),
+        }
+    }
+
+    if wants(SERVICE)
+        && let Some(root) = homelab
+    {
+        targets.extend(
+            crate::butler::services(root)
+                .iter()
+                .map(|s| Target::service(s)),
+        );
+    }
     (targets, failed)
 }
 
@@ -242,6 +411,8 @@ pub struct Pipeline {
     phraser: Phraser,
     cliban: Cliban,
     checkouts: Option<PathBuf>,
+    app: std::sync::OnceLock<Option<App>>,
+    homelab: Option<PathBuf>,
 }
 
 /// Exchanges of history that ride along: three, as user and butler lines.
@@ -268,7 +439,31 @@ impl Pipeline {
             checkouts: std::env::var_os("HOME")
                 .filter(|h| !h.is_empty())
                 .map(|h| PathBuf::from(h).join("dev")),
+            app: std::sync::OnceLock::new(),
+            homelab: Some(PathBuf::from(&settings.homelab)).filter(|p| !p.as_os_str().is_empty()),
         })
+    }
+
+    /// The daemon panes and hosts are read from; `None` reads none.
+    pub fn with_app(self, app: Option<App>) -> Pipeline {
+        let _ = self.app.set(app);
+        self
+    }
+
+    /// Reads the daemon at `base`, unless `with_app` already pinned one.
+    pub(crate) fn serve_app(&self, base: String, token: String) {
+        let _ = self.app.set(Some(App::new(base, Some(token))));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn app(&self) -> Option<App> {
+        self.app.get().cloned().flatten()
+    }
+
+    /// The homelab checkout services are listed from; `None` lists none.
+    pub fn with_homelab(mut self, root: Option<PathBuf>) -> Pipeline {
+        self.homelab = root;
+        self
     }
 
     /// Where checkouts are listed from; `None` lists none.
@@ -300,7 +495,14 @@ impl Pipeline {
         trace: &mut Trace,
     ) -> String {
         let begun = Instant::now();
-        let (targets, failed) = candidates(&self.cliban, self.checkouts.as_deref(), &kinds()).await;
+        let (targets, failed) = candidates(
+            &self.cliban,
+            self.checkouts.as_deref(),
+            self.app.get().and_then(Option::as_ref),
+            self.homelab.as_deref(),
+            &kinds(),
+        )
+        .await;
         let routed = self.router.route(text, turns, &targets, deadline).await;
         trace.route_ms = ms(begun);
         let Ok(routed) = routed else {
@@ -339,6 +541,8 @@ impl Pipeline {
         let begun = Instant::now();
         let ctx = Ctx {
             cliban: self.cliban.clone(),
+            app: self.app.get().cloned().flatten(),
+            homelab: self.homelab.clone(),
             targets,
             text: text.to_string(),
             turns: turns.to_vec(),
@@ -354,7 +558,7 @@ impl Pipeline {
             Err(why) => {
                 let why = why.lines().next().unwrap_or_default();
                 let mut said = format!(
-                    "I couldn't read the board: {}.",
+                    "I couldn't answer that: {}.",
                     why.chars()
                         .take(REASON)
                         .collect::<String>()
@@ -423,5 +627,169 @@ fn ask(routed: &Routed, targets: &[Target], targetless: bool) -> Option<String> 
     match options.as_slice() {
         [a, b] => Some(format!("Did you mean {a}, or {b}?")),
         _ => None,
+    }
+}
+
+/// A daemon stand-in for verb tests: answers each GET whose path starts with
+/// a route's prefix with that route's JSON, anything else with 404.
+#[cfg(test)]
+pub(crate) async fn fake_daemon(routes: Vec<(&'static str, String)>) -> App {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = vec![0u8; 8192];
+            let read = stream.read(&mut buf).await.unwrap_or(0);
+            let head = String::from_utf8_lossy(&buf[..read]).to_string();
+            let path = head.split(' ').nth(1).unwrap_or_default().to_string();
+            let found = routes.iter().find(|(prefix, _)| path.starts_with(prefix));
+            let (status, body) = match found {
+                Some((_, body)) => ("200 OK", body.clone()),
+                None => ("404 Not Found", r#"{"error":"not found"}"#.to_string()),
+            };
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(reply.as_bytes()).await;
+        }
+    });
+    App::new(format!("http://127.0.0.1:{port}"), Some("token".into()))
+}
+
+/// "3m ago", "2h ago".
+pub(super) fn ago(secs: u64) -> String {
+    match secs {
+        0..60 => "just now".into(),
+        60..3600 => format!("{}m ago", secs / 60),
+        3600..86400 => format!("{}h ago", secs / 3600),
+        _ => format!("{}d ago", secs / 86400),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
+        {"id":"archbtw/%12","session":"deadwood","window":"4","name":"x","cmd":"node","active":true,"kind":"codex","state":"waiting"},
+        {"id":"archbtw/%3","session":"ayeaye","window":"1","name":"x","cmd":"fish","active":true,"kind":null,"state":null},
+        {"id":"workmac/%7","session":"loom","window":"2","name":"x","cmd":"node","active":true,"kind":"claude","state":"blocked"}],
+        "hosts":[{"host":"archbtw"},{"host":"workmac"},{"host":"mini","error":"connecting"}]}"#;
+
+    fn ids(targets: &[Target]) -> Vec<&str> {
+        targets.iter().map(|t| t.id.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn panes_and_hosts_come_from_every_host_and_a_down_one_is_named() {
+        let app = fake_daemon(vec![("/api/overview", OVERVIEW.to_string())]).await;
+        let cliban = Cliban::new("/nonexistent/cliban".into());
+        let (targets, failed) = candidates(&cliban, None, Some(&app), None, &[PANE, HOST]).await;
+        assert_eq!(
+            ids(&targets),
+            [
+                "pane:deadwood:4.12",
+                "pane:ayeaye:1.3",
+                "pane:loom:2.7@workmac",
+                "host:archbtw",
+                "host:workmac",
+                "host:mini",
+            ]
+        );
+        assert_eq!(
+            targets[0].label,
+            "codex agent in deadwood session, window 4"
+        );
+        assert_eq!(targets[1].label, "fish shell in ayeaye session, window 1");
+        assert_eq!(
+            targets[2].label,
+            "claude agent in loom session, window 2, on workmac"
+        );
+        assert_eq!(failed, ["panes on mini"]);
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_overview_fails_both_panes_and_hosts_when_both_are_wanted() {
+        let app = App::new("http://127.0.0.1:1".into(), Some("token".into()));
+        let cliban = Cliban::new("/nonexistent/cliban".into());
+        let (_, failed) = candidates(&cliban, None, Some(&app), None, &[PANE, HOST]).await;
+        assert_eq!(failed, ["panes and hosts"]);
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_daemon_is_a_failed_source_not_an_empty_list() {
+        let app = App::new("http://127.0.0.1:1".into(), Some("token".into()));
+        let cliban = Cliban::new("/nonexistent/cliban".into());
+        let (targets, failed) = candidates(&cliban, None, Some(&app), None, &[PANE]).await;
+        assert!(targets.is_empty());
+        assert_eq!(failed, ["panes"]);
+    }
+
+    #[tokio::test]
+    async fn services_are_the_homelab_directories_cook_drives() {
+        let root = std::env::temp_dir().join(format!("ayeaye-services-{}", std::process::id()));
+        for (name, ctl) in [("immich", true), ("caddy", true), ("notes", false)] {
+            let dir = root.join("services").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            if ctl {
+                std::fs::write(dir.join("ctl.sh"), "").unwrap();
+            }
+        }
+        let cliban = Cliban::new("/nonexistent/cliban".into());
+        let (targets, failed) = candidates(&cliban, None, None, Some(&root), &[SERVICE]).await;
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(ids(&targets), ["service:caddy", "service:immich"]);
+        assert_eq!(targets[1].label, "immich service");
+        assert!(failed.is_empty());
+    }
+}
+
+/// Test support for verbs: a cliban that logs its argv and prints `body`
+/// (a shell snippet that may branch on `$*`), and a context around it.
+#[cfg(test)]
+pub(crate) mod fakes {
+    use super::*;
+
+    /// An executable `dir/program` that logs its argv to `dir/argv` and then
+    /// runs `body`; returns the program and the log.
+    pub fn script(name: &str, program: &str, body: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("ayeaye-fake-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("argv");
+        let program = dir.join(program);
+        // Written by a child process: a write handle held in this one would be
+        // inherited by any test forking at that moment, and exec of the script
+        // would then fail with "Text file busy".
+        let script = format!("#!/bin/sh\necho \"$*\" >> '{}'\n{body}\n", log.display());
+        let written = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf '%s' \"$2\" > \"$1\" && chmod 755 \"$1\"",
+                "sh",
+            ])
+            .arg(&program)
+            .arg(&script)
+            .status()
+            .unwrap();
+        assert!(written.success());
+        (program, log)
+    }
+
+    pub fn cliban(name: &str, body: &str) -> (Cliban, PathBuf) {
+        let (program, log) = script(name, "cliban", body);
+        (Cliban::new(program.display().to_string()), log)
+    }
+
+    pub fn ctx(cliban: Cliban, app: Option<App>, text: &str) -> Ctx {
+        Ctx {
+            cliban,
+            app,
+            homelab: None,
+            targets: vec![],
+            text: text.into(),
+            turns: vec![],
+        }
     }
 }

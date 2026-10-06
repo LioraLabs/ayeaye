@@ -290,6 +290,9 @@ impl Manager {
         })
     }
     pub fn configure_app(&self, base: String, token: String) {
+        if let Some(pipeline) = &self.route {
+            pipeline.serve_app(base.clone(), token.clone());
+        }
         *self.app.lock().unwrap() = Some((base, token));
     }
 
@@ -1194,6 +1197,28 @@ fn consume(s: &mut State, event: Value, limits: Limits) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_route_pipeline_reads_the_daemon_it_was_configured_with() {
+        let daemon = crate::verbs::fake_daemon(vec![("/api/overview", "{}".into())]).await;
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline = Pipeline::from_settings(&settings, "cliban".into()).unwrap();
+        let manager = Manager::route(pipeline, Limits::default());
+        manager.configure_app(daemon.base.clone(), "t".into());
+        let app = manager.route.as_ref().unwrap().app().unwrap();
+        assert_eq!(app.base, daemon.base);
+    }
+
+    #[tokio::test]
+    async fn a_pinned_app_is_not_overwritten_by_configure_app() {
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline = Pipeline::from_settings(&settings, "cliban".into())
+            .unwrap()
+            .with_app(None);
+        let manager = Manager::route(pipeline, Limits::default());
+        manager.configure_app("http://127.0.0.1:9".into(), "t".into());
+        assert!(manager.route.as_ref().unwrap().app().is_none());
+    }
 
     fn panics() -> Answer {
         panic!("a fake pipeline that panics")

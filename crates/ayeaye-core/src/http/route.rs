@@ -120,7 +120,7 @@ const VOICE: &str = "/api/voice";
 
 /// The main panel view. A GET, and the poll the panel lives on: every pane,
 /// its state, and whether voice is worth offering, in one answer.
-const OVERVIEW: &str = "/api/overview";
+pub const OVERVIEW: &str = "/api/overview";
 
 /// Resolving a file reference. A POST, and gated as every POST is.
 const FILES_RESOLVE: &str = "/api/files/resolve";

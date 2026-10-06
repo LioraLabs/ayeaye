@@ -55,6 +55,40 @@ impl Target {
         }
     }
 
+    /// `pane:session:window.N`, with `@host` on a satellite's pane, where `N`
+    /// is tmux's `%id` pane number (not `pane_index`); labelled `what in session session, window W`,
+    /// plus `, on host` for a satellite. `what` is e.g. `claude agent`.
+    pub fn pane(host: Option<&str>, session: &str, window: &str, pane: &str, what: &str) -> Target {
+        let number = pane.trim_start_matches('%');
+        let (at, on) = match host {
+            Some(host) => (format!("@{host}"), format!(", on {host}")),
+            None => (String::new(), String::new()),
+        };
+        Target {
+            id: format!("{PANE}:{session}:{window}.{number}{at}"),
+            kind: PANE.into(),
+            label: format!("{what} in {session} session, window {window}{on}"),
+        }
+    }
+
+    /// `name service`, a service the homelab runs.
+    pub fn service(name: &str) -> Target {
+        Target {
+            id: format!("{SERVICE}:{name}"),
+            kind: SERVICE.into(),
+            label: format!("{name} service"),
+        }
+    }
+
+    /// `host name`, a machine ayeaye knows.
+    pub fn host(name: &str) -> Target {
+        Target {
+            id: format!("{HOST}:{name}"),
+            kind: HOST.into(),
+            label: format!("host {name}"),
+        }
+    }
+
     /// The part of the id after its first colon.
     pub fn tail(&self) -> &str {
         self.id.split_once(':').map_or("", |(_, t)| t)
@@ -85,11 +119,11 @@ pub fn intent(name: &str) -> Option<&'static Intent> {
 pub fn asked(name: &str) -> Option<&'static str> {
     Some(match name {
         "status" => "a status update",
-        "needs_me" => "what's waiting on you",
-        "agent_recap" => "a recap of an agent",
+        NEEDS_ME => "what's waiting on you",
+        AGENT_RECAP => "a recap of an agent",
         "crew" => "an agent's helpers",
         "tell_agent" => "a message to an agent",
-        "what_changed" => "what changed lately",
+        WHAT_CHANGED => "what changed lately",
         "move_issue" => "moving a ticket",
         "capture_issue" => "a new ticket",
         "spawn_agent" => "starting an agent",
@@ -97,7 +131,7 @@ pub fn asked(name: &str) -> Option<&'static str> {
         "drop" => "your clipboard or a drop",
         "push_phone" => "sending to your phone",
         "schedule" => "a reminder",
-        "fleet_health" => "whether the homelab is up",
+        FLEET_HEALTH => "whether the homelab is up",
         "homelab_action" => "a homelab action",
         "heartbeat" => "a check-in",
         "cancel" => "stopping",
@@ -111,6 +145,20 @@ pub fn asked(name: &str) -> Option<&'static str> {
 pub const MILESTONE: &str = "milestone";
 /// The target kind for a directory under the checkouts root.
 pub const CHECKOUT: &str = "checkout";
+/// The target kind for an agent or shell pane, on any host.
+pub const PANE: &str = "pane";
+/// The target kind for a homelab service.
+pub const SERVICE: &str = "service";
+/// The target kind for a machine.
+pub const HOST: &str = "host";
+/// The intent for what is waiting on the user.
+pub const NEEDS_ME: &str = "needs_me";
+/// The intent for a recap of one agent.
+pub const AGENT_RECAP: &str = "agent_recap";
+/// The intent for what changed lately.
+pub const WHAT_CHANGED: &str = "what_changed";
+/// The intent for whether the homelab is up.
+pub const FLEET_HEALTH: &str = "fleet_health";
 /// The intent for what Butler has no verb for.
 pub const OUT_OF_SCOPE: &str = "out_of_scope";
 
@@ -553,7 +601,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["project", MILESTONE, "issue", "checkout"],
     },
     Intent {
-        name: "needs_me",
+        name: NEEDS_ME,
         description: "what is waiting on the user: in-review issues and agents waiting for input",
         examples: &[
             "what do I need to look at today",
@@ -563,7 +611,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &[],
     },
     Intent {
-        name: "agent_recap",
+        name: AGENT_RECAP,
         description: "summarise what a specific agent pane is doing or finished",
         examples: &[
             "fill me in on the codex pane in the loom session",
@@ -593,7 +641,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["pane"],
     },
     Intent {
-        name: "what_changed",
+        name: WHAT_CHANGED,
         description: "digest of board activity since some time",
         examples: &[
             "what's been happening around here",
@@ -673,7 +721,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["project", MILESTONE, "issue", "service", "host", "none"],
     },
     Intent {
-        name: "fleet_health",
+        name: FLEET_HEALTH,
         description: "is a service or host up, or how the homelab is doing; also something-is-down questions",
         examples: &[
             "is the nas alive",
@@ -757,6 +805,36 @@ mod tests {
         assert_eq!(issue.label, "PROJ-4 (blocked): Fix: the pan");
         assert_eq!(candidate_names(&issue), ["PROJ-4", "Fix: the pan"]);
         assert_eq!(spoken(&issue), "PROJ-4: Fix: the pan");
+
+        let pane = Target::pane(None, "deadwood", "4", "%12", "codex agent");
+        assert_eq!(pane.id, "pane:deadwood:4.12");
+        assert_eq!(pane.label, "codex agent in deadwood session, window 4");
+        assert_eq!(candidate_names(&pane)[0], "deadwood");
+        let utt = normalise("tell the deadwood codex to rebase");
+        assert!(
+            score(&utt, &[], &pane) > 0.85,
+            "session, command and window all count"
+        );
+        let remote = Target::pane(Some("workmac"), "loom", "2", "%3", "claude agent");
+        assert_eq!(remote.id, "pane:loom:2.3@workmac");
+        assert_eq!(
+            remote.label,
+            "claude agent in loom session, window 2, on workmac"
+        );
+        assert_eq!(candidate_names(&remote)[0], "loom");
+
+        let service = Target::service("immich");
+        assert_eq!(
+            (service.id.as_str(), service.label.as_str()),
+            ("service:immich", "immich service")
+        );
+        assert_eq!(spoken(&service), "immich");
+        let host = Target::host("workmac");
+        assert_eq!(
+            (host.id.as_str(), host.label.as_str()),
+            ("host:workmac", "host workmac")
+        );
+        assert_eq!(candidate_names(&host), ["workmac"]);
 
         let checkout = Target::checkout("loom");
         assert_eq!(checkout.label, "checkout ~/dev/loom");
