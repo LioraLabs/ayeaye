@@ -108,9 +108,6 @@ Follow-ups: "and the other pane?", "what did it change?", "tell it to carry on"
 | 69 | Hand off anything else | "get an agent to rename these files" | out_of_scope | – | → ✓ |
 | 70 | Give an agent my clipboard | "share my clipboard with the loom agent" | tell_agent | pane | ~ text only |
 | 71 | Give an agent a photo | "send the last photo to the claude in dev" | tell_agent | pane | ~ no drop attach |
-| 108 | Clear out idle agents | "kill every agent that hasn't said anything in a day" | stop_agent | none | + bulk: read back the list, one yes closes them all |
-| 109 | Clear out finished agents | "close all the agents that are done" | stop_agent | none | + bulk, as above |
-| 110 | Clear out idle agents on one project or host | "clean up the old panes on the gpu box" | stop_agent | project/host | + bulk, as above |
 
 Follow-ups: "yes", "new one", "no, the other agent", "and tell it to push too".
 
@@ -167,9 +164,22 @@ Follow-ups: "and the nas?", "restart it then", "what did the logs say?".
 | 106 | Conversation memory | "what did I ask you earlier" | out_of_scope | – | ✗ |
 | 107 | General chat or code | "write me a python script" | out_of_scope | – | → |
 
+## Cleaning up
+
+| # | Goal | Said like | Intent | Target | Can do |
+|---|---|---|---|---|---|
+| 108 | Clear out idle agents | "kill every agent that hasn't said anything in a day" | clean_up | none | + |
+| 109 | Clear out finished agents | "close all the agents that are done" | clean_up | none | + |
+| 110 | Clear out one host's agents | "clean up the old panes on the gpu box" | clean_up | host | + |
+| 111 | Tidy a project | "clean up sdfkit" | clean_up | project/checkout | + idle agents, merged worktrees and branches in one readback |
+| 112 | Delete merged branches | "delete the merged branches in deadwood" | clean_up | project/checkout | + |
+| 113 | Remove stale worktrees everywhere | "get rid of the old worktrees" | clean_up | none | + |
+
+Follow-ups: "those too", "keep the car mode one", "what's left?".
+
 ## Proposed intents
 
-Intents go from 18 to 23. Everything else stays where it is.
+Intents go from 18 to 24. Everything else stays where it is.
 
 - **find_issues**: list issues by status, priority, label, due date or words
   (`cliban issue ls` filters). Rows 12–19 and 21. Read-only.
@@ -180,10 +190,20 @@ Intents go from 18 to 23. Everything else stays where it is.
   cards). Rows 48–50. Read-only.
 - **answer_prompt**: answer an agent's prompt or press a key in its pane
   (`/api/prompt`, `/api/answer`, with the risk verdict). Rows 57–61. A writer.
-- **stop_agent**: close one pane, or every pane matching a filter: idle
-  longer than a given time (the overview card's age), done, or on one
-  project or host (`/api/kill`). Rows 62 and 108–110. A writer: the readback
-  names every pane it will close, and one yes closes them all.
+- **stop_agent**: close one named pane (`/api/kill`). Row 62. A writer.
+- **clean_up**: everything stale in a scope (one project, one host, or
+  everywhere), in one readback and one yes. Rows 108–113. A writer. What is
+  stale:
+  - Agent panes idle longer than the time said (default a day, from the
+    overview card's age), or done.
+  - Branches already in main, and the worktrees holding them. "In main" has
+    to be proven by git: an ancestor of main, or every commit's patch already
+    there (`git cherry`). Plain `git branch --merged` is not enough here: in
+    ayeaye it finds 2 of 70 branches, `git cherry` finds 26.
+  - Never touched: a worktree with uncommitted or unpushed work, one an agent
+    pane is sitting in, or `main`. A branch whose ticket or milestone is done
+    on cliban but that git can't prove merged is read out as "probably merged"
+    and kept unless the user says "those too".
 
 Also fix: drop `pi` from the router's agent list (row 66); Butler starts claude or codex only.
 
@@ -210,5 +230,6 @@ both sides where possible.
 - **blog_idea vs capture_issue vs push_phone**: "note this down", "ticket
   this", "send this to me".
 - **cancel vs move_issue/stop_agent**: "stop" vs "stop the deadwood agent".
-- **stop_agent vs tell_agent**: "kill the idle agents" vs "tell the agent to
-  stop what it's doing".
+- **stop_agent vs tell_agent vs clean_up**: "kill the deadwood agent" vs
+  "tell the agent to stop what it's doing" vs "kill the idle agents".
+- **clean_up vs status**: "clean up sdfkit" vs "what's the state of sdfkit".
