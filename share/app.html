@@ -1097,6 +1097,16 @@ function stopSpeech(label='Stopped'){
   if(speechUrl){URL.revokeObjectURL(speechUrl);speechUrl=null;}
   speechPhase=label;renderSpeech();
 }
+// One audio element for every reply. iOS lets a page play sound later only on
+// an element it has already played from inside a tap, so the avatar tap plays
+// a moment of silence on it and every reply reuses it.
+const SILENCE='data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+let speechPlayer=null;
+function player(){return speechPlayer||(speechPlayer=new Audio());}
+function unlockSpeech(){
+  const audio=player();if(speechAudio===audio)return;
+  audio.src=SILENCE;audio.play().catch(()=>{});
+}
 function endVoice(){
   if(voiceActive && rec && dictationTarget===CHAT_TARGET){rec.discard=true;stopRec();}
   voiceActive=false;stopSpeech('Ready');
@@ -1150,7 +1160,7 @@ async function speakReply(reply){
     }finally{clearTimeout(timer);}
   };
   const playPart=blob=>new Promise((resolve,reject)=>{
-    speechUrl=URL.createObjectURL(blob);const audio=new Audio();speechAudio=audio;audio.src=speechUrl;
+    speechUrl=URL.createObjectURL(blob);const audio=player();speechAudio=audio;audio.src=speechUrl;
     audio.onended=resolve;audio.onerror=()=>reject(new Error('Audio could not be decoded.'));
     playSpeech(audio,epoch);
   });
@@ -1183,6 +1193,7 @@ function observeSpeech(snapshot, previous){
 }
 // The avatar is the voice control: a tap does the obvious next thing.
 $('#voiceStart').onclick=()=>{
+  unlockSpeech();
   if(!voiceActive){voiceActive=true;speechSeen=speechKey(chatSnapshot);speechLast=speechReply(chatSnapshot);speechPhase='Ready';$('#speechError').hidden=true;renderSpeech();voiceListen();return;}
   if(rec && dictationTarget===CHAT_TARGET){if(!busy) stopRec();return;}      // done talking: send now
   if(speechPhase==='Tap Play' && speechAudio){playSpeech(speechAudio,speechEpoch);return;}

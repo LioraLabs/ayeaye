@@ -104,6 +104,7 @@ try{
   await page.locator('#voiceStart').click();
   for(const viewport of [{width:320,height:640},{width:812,height:375}]){await page.setViewportSize(viewport);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.equal(await page.locator('#voiceEnd').isVisible(),true);if(process.env.AYEAYE_SCREENSHOTS)await page.screenshot({path:process.env.AYEAYE_SCREENSHOTS+`/voice-${viewport.width}.png`});}
   await page.locator('#voiceEnd').click();assert.equal(await page.evaluate(()=>media.created.length===media.revoked.length),true);
+  assert.equal(await page.evaluate(()=>media.audios.length),1,'every reply plays on the one element the first tap unlocked (iOS)');
   assert.deepEqual(errors,[]);
   console.log('PASS: real WAV playback, final prose selection, pace, pause/replay/stop/end, stale response cancellation, dedup, URL cleanup, gesture retry, retained transcript, navigation/reconnect/reset and compact viewports.');
 }finally{await browser.close();}
