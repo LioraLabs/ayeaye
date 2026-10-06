@@ -222,7 +222,7 @@ elif a[:2]==['issue','ls']:
   print('{"key":"PROJ-7","status":"in-progress","title":"Pan the canvas"}')
   if (root/'review-issue').exists():print('{"key":"PROJ-9","status":"in-review","title":"Launch post"}')
   print('{"key":"PROJ-8","status":"in-progress","archived":true,"title":"Shelved idea"}');print('{"key":"PROJ-40","status":"done","title":"Old crash"}');print('{"key":"PROJ-42","status":"done","title":"Old crash"}')
-elif a[:1]==['activity']:print('Activity '+' '.join(a[1:]))
+elif a[:1]==['activity']:print(json.dumps({'kind':'completed','key':'PROJ-1','project':'PROJ','title':'Activity '+' '.join(a[1:])}))
 elif a[:3]==['issue','show','PROJ-9']:print('{"key":"PROJ-9","title":"Launch post","status":"in-review"}')
 elif a[:3]==['issue','mv','PROJ-9']:
  with open(root/'mv.log','a') as f:f.write(json.dumps(a)+'\n')

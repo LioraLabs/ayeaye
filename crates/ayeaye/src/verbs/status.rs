@@ -11,6 +11,7 @@ use ayeaye_core::session::status::State;
 use serde_json::Value;
 
 use super::agents::agents;
+use super::changes::spoken_note;
 use super::needs_me::{attention, in_review_lines};
 use super::recap::known_ticket;
 use super::{Ctx, Verb, ago, unread_hosts};
@@ -47,7 +48,7 @@ async fn status(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
     match target.kind.as_str() {
         "project" => project(ctx, target).await,
         MILESTONE => milestone(ctx, tail).await,
-        "issue" => show(&ctx.cliban, &["issue", "show", tail]).await,
+        "issue" => issue(ctx, tail).await,
         CHECKOUT => {
             let best = shortlist(tail, &[], &ctx.targets, Some(&["project"]), 1);
             match best.first() {
@@ -371,6 +372,41 @@ async fn project(ctx: &Ctx, target: &Target) -> Result<String, String> {
     .said())
 }
 
+/// One ticket's brief with its agents named and its notes said aloud, then
+/// the agents working on it.
+async fn issue(ctx: &Ctx, key: &str) -> Result<String, String> {
+    let project_key = key.rsplit_once('-').map_or(key, |(p, _)| p);
+    let args = ["issue", "show", key];
+    let (brief, overview) = tokio::join!(show(&ctx.cliban, &args), overview(ctx));
+    let target = project_target(ctx, project_key);
+    let scope = Scope {
+        target: &target,
+        key: Some(project_key),
+        narrow: Some((vec![key.to_string()], norm(key))),
+        label: key,
+    };
+    let agents = agent_lines(ctx, &overview, &scope);
+    let mut out: Vec<String> = brief?
+        .lines()
+        .map(|l| match l.strip_prefix("Claimed by ") {
+            Some(who) if who.starts_with("session:") || who.starts_with("agent:") => {
+                "Claimed by an agent.".to_string()
+            }
+            _ => match l
+                .strip_prefix("Latest log ")
+                .and_then(|r| r.split_once(": "))
+            {
+                Some((when, msg)) => format!("Latest note {when}: {}", spoken_note(msg)),
+                None => l.to_string(),
+            },
+        })
+        .collect();
+    out.extend(agents.lines);
+    out.extend(agents.notes);
+    out.extend(agents.waiting);
+    Ok(neutralise(&out.join("\n")))
+}
+
 /// A milestone's brief, then the agents on its tickets and what waits on you.
 async fn milestone(ctx: &Ctx, tail: &str) -> Result<String, String> {
     let (key, name) = tail.split_once('/').unwrap_or(("", tail));
@@ -458,7 +494,8 @@ mod tests {
 "issue ls -p KITE -m Public --json") echo '{"key":"KITE-82","title":"Docs"}'; echo '{"key":"KITE-90","title":"Not in the brief"}';;
 "activity -p KITE -m Public --since 1d --limit 0 --brief") printf '%s\n' '1 change since 1d.' '9m ago, KITE-82 was completed: Docs only';;
 "activity -p KITE --since 1d --limit 0 --brief") printf '%s\n' '3 changes since 1d.' '6m ago, KITE-86: in-review → done: squashed.' '## Plan written.' '6m ago, KITE-86 was completed: Core depth';;
-"issue show KITE-82 --brief") echo 'KITE-82 Docs, in progress.';;
+"issue show KITE-82 --brief") printf '%s\n' 'KITE-82 Docs, in progress.' 'Latest log just now: [cliban-flow] integrated as 3d3210a3b2947318f0cdd9981ce8e5d9a487aab8 on main.' 'Claimed by session:6dbab6eb.';;
+"issue show KITE-83 --brief") printf '%s\n' 'KITE-83 Docs two, in progress.' 'Claimed by alex.';;
 *) exit 0;; esac"#;
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
@@ -543,13 +580,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unread_host_is_named_for_a_pane_answer_and_never_for_an_issue() {
+    async fn an_issue_names_its_agent_and_unread_hosts_and_says_its_note_aloud() {
         let ctx = ctx("st-host", Some(OVERVIEW)).await;
         let out = (VERB.run)(&ctx, Some(&ctx.targets[0])).await.unwrap();
         assert!(out.contains("Couldn't read panes on mini."), "{out}");
         let issue = Target::issue("KITE-82", "in-progress", "Docs");
         let out = (VERB.run)(&ctx, Some(&issue)).await.unwrap();
-        assert_eq!(out.trim(), "KITE-82 Docs, in progress.");
+        assert!(out.starts_with("KITE-82 Docs, in progress.\n"), "{out}");
+        assert!(out.contains("Couldn't read panes on mini."), "{out}");
+        assert!(out.contains("the claude in kite, window 1"), "{out}");
+        assert!(
+            !out.contains("session:") && !out.contains("kite-extras"),
+            "{out}"
+        );
+        assert!(out.contains("Claimed by an agent."), "{out}");
+        assert!(out.contains("Latest note just now: integrated"), "{out}");
+        assert!(
+            !out.contains("[cliban-flow]") && !out.contains("3d3210a3"),
+            "{out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_person_claiming_an_issue_is_kept() {
+        let ctx = ctx("st-person", Some(OVERVIEW)).await;
+        let issue = Target::issue("KITE-83", "in-progress", "Docs two");
+        let out = (VERB.run)(&ctx, Some(&issue)).await.unwrap();
+        assert!(out.contains("Claimed by alex."), "{out}");
     }
 
     #[tokio::test]
