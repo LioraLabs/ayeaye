@@ -96,8 +96,9 @@ const RESIZE: &str = "/api/resize";
 /// here rather than left to the catch-all for the same reason `/api/panes` is:
 /// which paths exist is a table a test can read, and the two that write are the
 /// two most worth being able to point at.
-const PROMPT: &str = "/api/prompt";
-const ANSWER: &str = "/api/answer";
+pub const PROMPT: &str = "/api/prompt";
+/// Pressing a key or option in a pane.
+pub const ANSWER: &str = "/api/answer";
 /// Typing into a pane; also where a confirmed Butler write goes.
 pub const SEND: &str = "/api/send";
 /// Starting an agent; also where a confirmed Butler spawn goes. A write, so

@@ -4,22 +4,18 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use ayeaye_core::chat::neutralise;
 use ayeaye_core::confirm::Write;
 use ayeaye_core::http::route::KILL;
 use ayeaye_core::route::{STOP_AGENT, Target, spoken};
 use serde_json::json;
 
 use super::tell::agent_id;
-use super::{App, Ctx, Writer, card_for};
+use super::{App, Ctx, Writer, card_for, gist};
 
 pub const WRITER: Writer = Writer {
     intent: STOP_AGENT,
     propose,
 };
-
-/// The most of the pane's last line read back.
-const GIST: usize = 80;
 
 fn propose<'a>(
     ctx: &'a Ctx,
@@ -45,19 +41,6 @@ async fn stop(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
         state: s("state"),
         last: gist(&s("last")),
     })
-}
-
-/// The first line of what the pane last said, fit to be read aloud: no
-/// markdown emphasis, and cut on a word with "..." when it runs long.
-fn gist(last: &str) -> String {
-    let plain = neutralise(last).replace(['*', '`', '"'], "");
-    let line = plain.lines().next().unwrap_or_default().trim();
-    if line.chars().count() <= GIST {
-        return line.to_string();
-    }
-    let cut: String = line.chars().take(GIST).collect();
-    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(w, _)| w);
-    format!("{}...", cut.trim_end_matches([',', ';', ':', ' ']))
 }
 
 /// What to say when it is not known whether the pane closed.

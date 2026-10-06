@@ -267,6 +267,28 @@ impl Swap {
         max_tokens: usize,
         limit: Duration,
     ) -> Result<(String, Option<u64>), Unreachable> {
+        self.complete_with(
+            model,
+            system,
+            user,
+            max_tokens,
+            limit,
+            serde_json::Map::new(),
+        )
+        .await
+    }
+
+    /// [`Swap::complete`] with `extra` fields merged into the request, such as
+    /// llama-server's `grammar`.
+    pub async fn complete_with(
+        &self,
+        model: &str,
+        system: &str,
+        user: &str,
+        max_tokens: usize,
+        limit: Duration,
+        extra: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<(String, Option<u64>), Unreachable> {
         // Neutralised at the wire, both turns. This used to happen inside
         // `chat::Template::render`, and losing it with the template would have
         // been the quiet half of this change: llama-server renders these
@@ -274,7 +296,7 @@ impl Swap {
         // `<|im_end|>` — whatever was said in the room, or read off a screen —
         // would end the user's turn early and leave the rest of it addressed to
         // the model as instructions.
-        let request = serde_json::json!({
+        let fixed = serde_json::json!({
             "model": model,
             "messages": [
                 {"role": "system", "content": ayeaye_core::chat::neutralise(system)},
@@ -287,6 +309,10 @@ impl Swap {
             "temperature": 0.0,
             "stream": false,
         });
+        // The fixed fields win over `extra`.
+        let mut request = extra;
+        request.extend(fixed.as_object().cloned().unwrap_or_default());
+        let request = serde_json::Value::Object(request);
         let body = serde_json::to_vec(&request).map_err(|why| {
             Unreachable::Garbled(format!("a request that will not serialise: {why}"))
         })?;

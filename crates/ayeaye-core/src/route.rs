@@ -136,7 +136,7 @@ pub fn asked(name: &str) -> Option<&'static str> {
         FIND_ISSUES => "a list of tickets",
         "edit_issue" => "changing a ticket",
         "agents" => "a list of your agents",
-        "answer_prompt" => "answering an agent's prompt",
+        ANSWER_PROMPT => "answering an agent's prompt",
         STOP_AGENT => "closing an agent",
         "clean_up" => "a clean-up",
         CANCEL => "stopping",
@@ -191,6 +191,8 @@ pub const CAPTURE_ISSUE: &str = "capture_issue";
 pub const STOP_AGENT: &str = "stop_agent";
 /// The intent for stopping or dropping what is pending.
 pub const CANCEL: &str = "cancel";
+/// The intent for answering an agent's prompt or pressing a key in its pane.
+pub const ANSWER_PROMPT: &str = "answer_prompt";
 /// The intent for a question about Butler's own previous answer.
 pub const LAST_ANSWER: &str = "last_answer";
 
@@ -1052,7 +1054,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["pane", "host", "project", "none"],
     },
     Intent {
-        name: "answer_prompt",
+        name: ANSWER_PROMPT,
         description: "answer an agent's on-screen question or permission prompt, or press a key in its pane: yes, no, an option number, allow, enter, escape, control c",
         examples: &[
             "say yes to the codex prompt",

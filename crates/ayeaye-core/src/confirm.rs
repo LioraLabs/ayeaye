@@ -171,6 +171,16 @@ pub enum Write {
         state: String,
         last: String,
     },
+    /// Press `key` (an `/api/answer` key name) in the pane `pane` (a qualified
+    /// pane id); `to` is how the pane reads aloud and `said` how the answer
+    /// does. `question` is the prompt it answers, `None` for a bare key press.
+    Answer {
+        pane: String,
+        to: String,
+        key: String,
+        said: String,
+        question: Option<String>,
+    },
 }
 
 impl Write {
@@ -189,6 +199,7 @@ impl Write {
             Write::Move { key, to, .. } => format!("Move {key} to {to}"),
             Write::Capture { project_name, .. } => format!("New ticket in {project_name}"),
             Write::StopAgent { to, .. } => format!("Close the {to}"),
+            Write::Answer { to, .. } => format!("Answer the {to}"),
         }
     }
 
@@ -201,6 +212,7 @@ impl Write {
             Write::Notify { text, .. } | Write::Push { text, .. } => text,
             Write::Move { title, .. } | Write::Capture { title, .. } => title,
             Write::StopAgent { last, .. } => last,
+            Write::Answer { said, .. } => said,
         }
     }
 }

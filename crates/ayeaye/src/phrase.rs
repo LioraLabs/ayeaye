@@ -234,6 +234,48 @@ impl Phraser {
             .await
     }
 
+    /// One of `allowed`, or "" when the model said anything else: a greedy
+    /// decode constrained by a grammar to exactly those tokens, within `left`
+    /// at most. Tokens that are not [`pickable`] are dropped, since each is
+    /// written into the grammar between quotes; with none left the model is
+    /// not asked.
+    pub async fn pick(
+        &self,
+        system: &str,
+        user: &str,
+        allowed: &[String],
+        left: Duration,
+    ) -> Result<String, Unreachable> {
+        let allowed: Vec<&String> = allowed.iter().filter(|t| pickable(t)).collect();
+        if allowed.is_empty() {
+            return Ok(String::new());
+        }
+        let grammar = format!(
+            "root ::= {}",
+            allowed
+                .iter()
+                .map(|t| format!("\"{t}\""))
+                .collect::<Vec<_>>()
+                .join(" | ")
+        );
+        let mut extra = serde_json::Map::new();
+        extra.insert("grammar".into(), grammar.into());
+        extra.insert(
+            "chat_template_kwargs".into(),
+            serde_json::json!({"enable_thinking": false}),
+        );
+        let (text, _) = self
+            .swap
+            .complete_with(&self.model, system, user, 4, within(LIMIT, left), extra)
+            .await?;
+        let text = text.trim();
+        Ok(allowed
+            .into_iter()
+            .find(|t| *t == text)
+            .cloned()
+            .unwrap_or_default())
+    }
+
     /// The model's draft of an agent's opening prompt, within `left` at most.
     /// It is a draft: [`vetted`] decides whether it may be used.
     pub async fn compose(
@@ -255,6 +297,14 @@ impl Phraser {
             .await
             .map(|(text, _)| text)
     }
+}
+
+/// Whether `token` may be written into a pick's grammar: `[A-Za-z0-9-]+`.
+pub fn pickable(token: &str) -> bool {
+    !token.is_empty()
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 #[cfg(test)]

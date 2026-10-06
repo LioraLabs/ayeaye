@@ -5,6 +5,7 @@ __pycache__/
 *.jsonl
 # The router eval set is a fixture, not a session log.
 !tests/butler-eval/*.jsonl
+!tests/answer-prompt/*.jsonl
 token
 .DS_Store
 assets/*.png

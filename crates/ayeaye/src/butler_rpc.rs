@@ -17,7 +17,7 @@ use tokio::task::JoinHandle;
 
 use crate::agent::Answered;
 use crate::cliban::Failed;
-use crate::verbs::{Answer, OKAY, Pipeline, Trace};
+use crate::verbs::{Answer, OKAY, Pipeline, Trace, unsure};
 
 pub const MAX_TEXT: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 128;
@@ -726,6 +726,29 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
         (Write::StopAgent { pane, to, .. }, Yes) => {
             crate::verbs::stop_agent::close(pane, to, app.as_ref()).await
         }
+        (Write::Answer { to, .. }, NewAgent) => {
+            format!("That was an answer for the {to}, not a new agent, so I didn't press anything.")
+        }
+        (
+            Write::Answer {
+                pane,
+                to,
+                key,
+                said,
+                question,
+            },
+            Yes,
+        ) => {
+            crate::verbs::answer_prompt::execute(
+                pane,
+                to,
+                key,
+                said,
+                question.as_deref(),
+                app.as_ref(),
+            )
+            .await
+        }
     };
     Answer {
         reply,
@@ -765,6 +788,7 @@ fn sending(confirmed: &Confirmed) -> String {
         Write::StopAgent { to, .. } => {
             crate::verbs::stop_agent::unsure_closed(to, "it was interrupted")
         }
+        Write::Answer { to, .. } => unsure(to, "the key press was interrupted"),
     }
 }
 
@@ -802,12 +826,6 @@ fn board_failed(happened: &str, verb: &str, why: Failed) -> String {
             why.lines().next().unwrap_or("").trim_end_matches('.')
         ),
     }
-}
-
-fn unsure(to: &str, why: &str) -> String {
-    format!(
-        "I'm not sure that reached the {to}: {why}. I won't retry it; check the pane before sending again."
-    )
 }
 
 /// How long past its deadline a route request may run before it is cut off:

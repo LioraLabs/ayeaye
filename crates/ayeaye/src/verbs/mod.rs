@@ -45,6 +45,7 @@ use crate::swap::Swap;
 const PANES_ON: &str = "panes on ";
 
 pub mod agents;
+pub mod answer_prompt;
 pub mod blog_idea;
 pub mod capture_issue;
 pub mod changes;
@@ -148,7 +149,8 @@ pub(crate) async fn perform_in(confirmed: &Confirmed, bin: Option<&Path>) -> Str
         | Write::Capture { .. }
         | Write::Spawn { .. }
         | Write::Handoff { .. }
-        | Write::StopAgent { .. } => "I can't do that from here.".into(),
+        | Write::StopAgent { .. }
+        | Write::Answer { .. } => "I can't do that from here.".into(),
     }
 }
 
@@ -227,6 +229,7 @@ pub const WRITERS: &[Writer] = &[
     blog_idea::WRITER,
     push::WRITER,
     stop_agent::WRITER,
+    answer_prompt::WRITER,
 ];
 
 /// The writer that serves `intent` for these words, if any: a homelab
@@ -246,6 +249,31 @@ pub(super) fn words(text: &str) -> String {
 /// Whether `phrase` is said as whole words in the output of [`words`].
 pub(super) fn has(words: &str, phrase: &str) -> bool {
     words.contains(&format!(" {phrase} "))
+}
+
+/// The first line of `text`, fit to be read aloud: no markdown emphasis or
+/// quotes, and cut on a word with "..." when it runs long.
+pub(crate) fn gist(text: &str) -> String {
+    const GIST: usize = 80;
+    let plain = ayeaye_core::chat::neutralise(text).replace(['*', '`', '"'], "");
+    let line = plain
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or_default();
+    if line.chars().count() <= GIST {
+        return line.to_string();
+    }
+    let cut: String = line.chars().take(GIST).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(w, _)| w);
+    format!("{}...", cut.trim_end_matches([',', ';', ':', ' ']))
+}
+
+/// What to say when it is not known whether a key press or send reached the pane.
+pub(crate) fn unsure(to: &str, why: &str) -> String {
+    format!(
+        "I'm not sure that reached the {to}: {why}. I won't retry it; check the pane before sending again."
+    )
 }
 
 /// What Butler says back before a write, so the user hears exactly what will happen.
@@ -345,6 +373,28 @@ pub fn readback(write: &Write) -> String {
                 (false, false) => format!(" It's {state}, last said \"{last}\"{stop}"),
             };
             format!("Close the {to}?{doing} Say yes to close it, or no to cancel.")
+        }
+        Write::Answer {
+            to,
+            key,
+            said,
+            question: Some(q),
+            ..
+        } if *said == answer_prompt::said_key(key) => format!(
+            "Press {said} in the {to}, while it asks \"{}\"? Say yes to press it, or no to cancel.",
+            gist(q)
+        ),
+        Write::Answer {
+            to,
+            said,
+            question: Some(q),
+            ..
+        } => format!(
+            "In the {to}, answer \"{}\" with \"{said}\"? Say yes to answer it, or no to cancel.",
+            gist(q)
+        ),
+        Write::Answer { to, said, .. } => {
+            format!("Press {said} in the {to}? Say yes to press it, or no to cancel.")
         }
     }
 }
@@ -1239,32 +1289,75 @@ fn which_of(why: &str, targets: &[Target]) -> Option<Vec<Target>> {
     Some(vec![find(a)?, find(b)?])
 }
 
-/// A daemon stand-in for verb tests: answers each GET whose path starts with
-/// a route's prefix with that route's JSON, anything else with 404.
+/// A daemon stand-in for verb tests: answers each request whose path starts
+/// with a route's prefix with that route's JSON, anything else with 404.
 #[cfg(test)]
 pub(crate) async fn fake_daemon(routes: Vec<(&'static str, String)>) -> App {
+    let routes = routes.into_iter().map(|(p, b)| (p, 200, b)).collect();
+    fake_daemon_logged(routes).await.0
+}
+
+/// A request a [`fake_daemon_logged`] saw: method, path, body.
+#[cfg(test)]
+pub(crate) type Seen = std::sync::Arc<std::sync::Mutex<Vec<(String, String, String)>>>;
+
+/// [`fake_daemon`] with a status per route, and a log of every request
+/// (bodies read in full).
+#[cfg(test)]
+pub(crate) async fn fake_daemon_logged(routes: Vec<(&'static str, u16, String)>) -> (App, Seen) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
+    let seen: Seen = Default::default();
+    let log = std::sync::Arc::clone(&seen);
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
-            let mut buf = vec![0u8; 8192];
-            let read = stream.read(&mut buf).await.unwrap_or(0);
-            let head = String::from_utf8_lossy(&buf[..read]).to_string();
-            let path = head.split(' ').nth(1).unwrap_or_default().to_string();
-            let found = routes.iter().find(|(prefix, _)| path.starts_with(prefix));
-            let (status, body) = match found {
-                Some((_, body)) => ("200 OK", body.clone()),
-                None => ("404 Not Found", r#"{"error":"not found"}"#.to_string()),
-            };
+            let mut buf = Vec::new();
+            loop {
+                let mut chunk = [0u8; 4096];
+                let n = stream.read(&mut chunk).await.unwrap_or(0);
+                buf.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&buf);
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let want = head
+                        .to_ascii_lowercase()
+                        .split("content-length:")
+                        .nth(1)
+                        .and_then(|r| r.split_whitespace().next()?.parse().ok())
+                        .unwrap_or(0usize);
+                    if body.len() >= want {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&buf).to_string();
+            let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+            let mut line = head.split(' ');
+            let (method, path) = (line.next().unwrap_or(""), line.next().unwrap_or(""));
+            log.lock()
+                .unwrap()
+                .push((method.into(), path.into(), body.into()));
+            let (status, body) = routes
+                .iter()
+                .find(|(prefix, ..)| path.starts_with(prefix))
+                .map_or(
+                    (404, r#"{"error":"not found"}"#.to_string()),
+                    |(_, s, b)| (*s, b.clone()),
+                );
             let reply = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                 body.len()
             );
             let _ = stream.write_all(reply.as_bytes()).await;
         }
     });
-    App::new(format!("http://127.0.0.1:{port}"), Some("token".into()))
+    (
+        App::new(format!("http://127.0.0.1:{port}"), Some("token".into())),
+        seen,
+    )
 }
 
 /// "3m ago", "2h ago".
