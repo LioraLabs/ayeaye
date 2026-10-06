@@ -218,7 +218,7 @@ transcript, which is what it degrades to when the model is unreachable anyway.
 The phone chat answers through the route path: the router
 (`AYEAYE_BUTLER_ROUTER`, default `<backend>/upstream/kev-4b`) picks an intent
 and a target from the live board, a verb does the work (cliban's `--brief` for a
-status), and a small phraser model (`AYEAYE_BUTLER_PHRASER`, default
+status), and a phraser model (`AYEAYE_BUTLER_PHRASER`, default
 `qwen3.6-35b-a3b-iq4xs`, no tools) says it in one to three sentences the app
 speaks. Only the last few exchanges ride along. The backend is
 `AYEAYE_BUTLER_BACKEND`, then `AYEAYE_LLAMA_SWAP`, then `http://127.0.0.1:8080`.

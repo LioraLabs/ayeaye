@@ -3,7 +3,7 @@
 
   butler-eval.py --router kev|kev-shortlist|embed|exec|shortlist [--calls 1|2] [--k 5]
                  [--url U] [--model M] [--cmd C] [--warmup 3] [--exec-timeout 30]
-                 [--json OUT] [--min-intent 0.95] [--min-target 0.90] [--max-p50-ms 300]
+                 [--json OUT] [--min-intent 0.84] [--min-target 0.84] [--max-p50-ms 300]
   butler-eval.py --check          (offline: fixture validation + scorer self-test + golden freshness)
   butler-eval.py --golden OUT     (write the shortlist golden the Rust port is tested against)
 
@@ -872,8 +872,8 @@ def main(argv=None):
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--exec-timeout", type=float, default=30)
     ap.add_argument("--json", metavar="OUT")
-    ap.add_argument("--min-intent", type=float)
-    ap.add_argument("--min-target", type=float)
+    ap.add_argument("--min-intent", type=float, default=0.84)
+    ap.add_argument("--min-target", type=float, default=0.84)
     ap.add_argument("--max-p50-ms", type=float)
     ap.add_argument("--fixtures", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "butler-eval"))
     ap.add_argument("--check", action="store_true")
