@@ -15,7 +15,6 @@ pub const VERB: Verb = Verb {
 };
 
 /// The brief is read aloud from its top; the rest is for the model's context.
-const LINES: usize = 40;
 /// How well a checkout's name must match a project's to stand for it.
 const MATCH: f64 = 0.8;
 
@@ -52,7 +51,7 @@ async fn status(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
         }
         other => Err(format!("no status for a {other}")),
     }?;
-    Ok(brief.lines().take(LINES).collect::<Vec<_>>().join("\n"))
+    Ok(brief)
 }
 
 /// `cliban <args> --brief`, falling back to `--json` for a cliban too old to

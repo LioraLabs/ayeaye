@@ -13,8 +13,6 @@ pub const VERB: Verb = Verb {
     run,
 };
 
-const LINES: usize = 40;
-
 fn run<'a>(
     ctx: &'a Ctx,
     target: Option<&'a Target>,
@@ -78,8 +76,7 @@ async fn changes(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
         _ => args.extend(["-p", "*"]),
     }
     args.extend(["--since", &since]);
-    let brief = show_with(&ctx.cliban, &args, events).await?;
-    Ok(brief.lines().take(LINES).collect::<Vec<_>>().join("\n"))
+    show_with(&ctx.cliban, &args, events).await
 }
 
 #[cfg(test)]
@@ -143,14 +140,5 @@ mod tests {
                 .await
                 .contains("--issue SDF-4 --since")
         );
-    }
-
-    #[tokio::test]
-    async fn the_brief_is_capped_at_forty_lines() {
-        let (cliban, _) = fakes::cliban("c-cap", "seq 1 100");
-        let out = (VERB.run)(&fakes::ctx(cliban, None, "what changed"), None)
-            .await
-            .unwrap();
-        assert_eq!(out.lines().count(), 40);
     }
 }

@@ -14,7 +14,6 @@ pub const VERB: Verb = Verb {
     run,
 };
 
-const LINES: usize = 40;
 const TAIL: usize = 25;
 const LAST: usize = 300;
 const WIDTH: usize = 200;
@@ -130,7 +129,6 @@ async fn recap(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
     } else {
         out.push("Couldn't read the pane's screen.".into());
     }
-    out.truncate(LINES);
     Ok(neutralise(&out.join("\n")))
 }
 

@@ -9,14 +9,13 @@ use ayeaye_core::overview::QUESTION as QUESTION_KEY;
 use ayeaye_core::route::{NEEDS_ME, Target};
 use serde_json::Value;
 
-use super::{Ctx, Verb, ago, panes, status::show_with, unread_hosts};
+use super::{BRIEF_LINES, Ctx, Verb, ago, panes, status::show_with, unread_hosts};
 
 pub const VERB: Verb = Verb {
     intent: NEEDS_ME,
     run,
 };
 
-const LINES: usize = 40;
 /// Waiting panes named; the rest are counted.
 const NAMED: usize = 5;
 /// A waiting pane this old (seconds) is counted, not named.
@@ -106,8 +105,8 @@ async fn needs_me(ctx: &Ctx) -> Result<String, String> {
         (b, p) => (b, p),
     };
     let mut pane_part = panes.unwrap_or_else(|_| vec!["Couldn't read the agent panes.".into()]);
-    pane_part.truncate(LINES);
-    let room = LINES - pane_part.len();
+    pane_part.truncate(BRIEF_LINES);
+    let room = BRIEF_LINES - pane_part.len();
     let mut out: Vec<String> = match board {
         Ok(text) => text.lines().take(room).map(String::from).collect(),
         Err(_) => vec!["Couldn't read the board.".into()],

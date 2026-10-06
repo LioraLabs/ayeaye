@@ -469,12 +469,24 @@ pub struct Pipeline {
 /// Exchanges of history that ride along: three, as user and butler lines.
 const TURN_LINES: usize = 6;
 const REASON: usize = 200;
+/// The most lines of a verb's brief the phraser ever sees.
+const BRIEF_LINES: usize = 40;
 /// Under this much time left, the phraser is skipped for the brief's lead.
 const PHRASE_FLOOR: Duration = Duration::from_secs(10);
 const TOO_LONG: &str = "That took too long, so I gave up on it.";
 
 fn ms(since: Instant) -> u64 {
     since.elapsed().as_millis() as u64
+}
+
+/// A verb's brief, capped once here so no verb has to cap its own.
+async fn brief_of(verb: &Verb, ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
+    let brief = (verb.run)(ctx, target).await?;
+    Ok(brief
+        .lines()
+        .take(BRIEF_LINES)
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 impl Pipeline {
@@ -625,7 +637,7 @@ impl Pipeline {
             return "I can't do that from here yet.".into();
         };
 
-        let brief = (verb.run)(&ctx, target).await;
+        let brief = brief_of(verb, &ctx, target).await;
         trace.act_ms = ms(begun);
         let brief = match brief {
             Ok(brief) => brief,
@@ -761,6 +773,24 @@ mod tests {
 
     fn ids(targets: &[Target]) -> Vec<&str> {
         targets.iter().map(|t| t.id.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn an_overlong_brief_is_capped_centrally() {
+        fn long<'a>(
+            _: &'a Ctx,
+            _: Option<&'a Target>,
+        ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+            Box::pin(async { Ok((1..=100).map(|i| format!("line {i}\n")).collect()) })
+        }
+        let verb = Verb {
+            intent: "long",
+            run: long,
+        };
+        let ctx = fakes::ctx(Cliban::new("/nonexistent/cliban".into()), None, "");
+        let brief = brief_of(&verb, &ctx, None).await.unwrap();
+        assert_eq!(brief.lines().count(), BRIEF_LINES);
+        assert!(brief.ends_with(&format!("line {BRIEF_LINES}")));
     }
 
     #[tokio::test]

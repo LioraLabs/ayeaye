@@ -86,7 +86,6 @@ async fn crew(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
     if crew["truncated"].as_bool() == Some(true) {
         out.push("This list may be incomplete.".into());
     }
-    out.truncate(40);
     Ok(neutralise(&out.join("\n")))
 }
 

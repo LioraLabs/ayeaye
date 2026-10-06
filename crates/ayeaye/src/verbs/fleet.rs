@@ -18,7 +18,6 @@ pub const VERB: Verb = Verb {
     run,
 };
 
-const BRIEF: usize = 40;
 const PROBLEMS: usize = 30;
 const OKS: usize = 10;
 const CLIP: usize = 160;
@@ -55,7 +54,6 @@ async fn health(ctx: &Ctx, target: Option<&Target>, cook: &str) -> Result<String
             out.extend(ayeaye_hosts(ctx).await);
         }
     }
-    out.truncate(BRIEF);
     Ok(neutralise(&out.join("\n")))
 }
 
@@ -388,7 +386,7 @@ cook done in 1.2s
             out.contains("Can't reach workmac: connection refused"),
             "{out}"
         );
-        assert!(out.lines().count() <= BRIEF);
+        assert!(out.lines().count() <= super::super::BRIEF_LINES);
     }
 
     #[tokio::test]
