@@ -274,6 +274,8 @@ try{
   await heldSend.fulfill({status:202,contentType:'application/json',body:JSON.stringify({snapshot,request_id:'brief'})});
   await page.waitForFunction(()=>document.querySelector('#chatDraft').value==='');
   await page.locator('#chatHistory').getByText(/^Brief me:/).waitFor();
+  assert.equal(await page.locator('#voiceStart').evaluate(el=>el.classList.contains('voice')),true,'Brief me turns voice on so the answer is spoken');
+  await page.locator('#voiceEnd').click();
   if(shots)await page.screenshot({path:shots+'/briefing-375.png'});
   await page.locator('#homeSessions [data-pane="laptop/one"]').click();
   await page.locator('#crewPanel summary').first().click();

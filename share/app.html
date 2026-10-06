@@ -1191,10 +1191,14 @@ function observeSpeech(snapshot, previous){
   if(voiceActive && !rec && !busy && !rambling && !rambleOpening && speechSeen!==key){speechSeen=key;speakReply(reply);}else speechSeen=key;
   renderSpeech();
 }
+// Voice on, without replaying what was already said.
+function startVoice(){
+  voiceActive=true;speechSeen=speechKey(chatSnapshot);speechLast=speechReply(chatSnapshot);speechPhase='Ready';$('#speechError').hidden=true;renderSpeech();
+}
 // The avatar is the voice control: a tap does the obvious next thing.
 $('#voiceStart').onclick=()=>{
   unlockSpeech();
-  if(!voiceActive){voiceActive=true;speechSeen=speechKey(chatSnapshot);speechLast=speechReply(chatSnapshot);speechPhase='Ready';$('#speechError').hidden=true;renderSpeech();voiceListen();return;}
+  if(!voiceActive){startVoice();voiceListen();return;}
   if(rec && dictationTarget===CHAT_TARGET){if(!busy) stopRec();return;}      // done talking: send now
   if(speechPhase==='Tap Play' && speechAudio){playSpeech(speechAudio,speechEpoch);return;}
   if(speechAbort || speechAudio) stopSpeech();                              // cut Butler off
@@ -1403,6 +1407,7 @@ async function workEvidence(){
 // Butler builds the briefing itself from tmux and the board, under its own cap.
 $('#briefWork').onclick=()=>{
   if(chatBusy() || chatWriting || chatPending || $('#chatDraft').value.trim()) return;
+  unlockSpeech();if(!voiceActive) startVoice(); // the briefing is spoken
   appendChatDraft('Brief me: what are my agents doing, what finished, and what needs me?');sendChat();
 };
 $('#workBoard').ontoggle=async()=>{
