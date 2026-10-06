@@ -11,7 +11,8 @@
 //! A writer is the same shape for a write: it exports `WRITER`, goes in
 //! [`WRITERS`], and adds its arms in [`readback`], `Write::title` and
 //! `Write::body` (ayeaye-core `confirm.rs`), `butler_rpc::execute` and
-//! `butler_rpc::sending`.
+//! `butler_rpc::sending`. A "new one" reply is accepted by spawn (= yes) and
+//! handoff (= fresh agent), and refused by every other writer.
 //!
 //! A writer or verb that cannot tell which of two targets was meant returns
 //! `Err(which(a, b))` and the pipeline asks "A, or B?" like any target ask,

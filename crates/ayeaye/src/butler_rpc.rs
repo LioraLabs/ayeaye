@@ -1083,7 +1083,8 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
         (Write::Tell { to, .. }, NewAgent) => {
             format!("That was a message for the {to}, not a new agent, so I didn't send it.")
         }
-        // "New one" only picks between agents; it never says yes to anything else.
+        // "New one" is accepted by spawn (= yes) and handoff (= fresh agent),
+        // and refused by every other writer.
         (
             Write::Move { .. }
             | Write::Capture { .. }
@@ -1101,6 +1102,8 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
             },
             Yes,
         ) => send(pane, to, text, app).await,
+        // A spawn always starts a new agent, so "new one" is a yes to it; a
+        // hand-off reads it as a fresh agent instead of the running one.
         (
             Write::Spawn {
                 dir,
@@ -1108,8 +1111,11 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
                 place,
                 prompt,
                 ..
-            }
-            | Write::Handoff {
+            },
+            Yes | NewAgent,
+        )
+        | (
+            Write::Handoff {
                 dir,
                 agent,
                 place,
@@ -1665,5 +1671,69 @@ mod tests {
             reply.text,
             "Something went wrong while I was answering that."
         );
+    }
+
+    #[tokio::test]
+    async fn new_one_is_refused_by_a_move_a_tell_and_a_capture_without_a_side_effect() {
+        use crate::verbs::fakes;
+        let (cliban, log) = fakes::cliban("newone", "echo ok");
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let sent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let app = App::new(
+            format!("http://127.0.0.1:{}", sent.local_addr().unwrap().port()),
+            Some("t".into()),
+        );
+        let pipeline = Arc::new(
+            Pipeline::from_settings(&settings, cliban.program.clone())
+                .unwrap()
+                .with_app(Some(app)),
+        );
+        let writes = [
+            (
+                Write::Move {
+                    key: "A-1".into(),
+                    title: "t".into(),
+                    from: "todo".into(),
+                    to: "done".into(),
+                    note: String::new(),
+                },
+                "That wasn't about an agent, so I didn't do it.",
+            ),
+            (
+                Write::Capture {
+                    project: "A".into(),
+                    project_name: "a".into(),
+                    title: "t".into(),
+                    label: "feature".into(),
+                    spec: "s".into(),
+                },
+                "That wasn't about an agent, so I didn't do it.",
+            ),
+            (
+                Write::Tell {
+                    pane: "p".into(),
+                    to: "work pane".into(),
+                    text: "hi".into(),
+                    relay: false,
+                },
+                "That was a message for the work pane, not a new agent, so I didn't send it.",
+            ),
+        ];
+        for (write, said) in writes {
+            let mut slot = confirm::Slot::default();
+            slot.hold(
+                confirm::Pending::Confirm {
+                    id: "c1".into(),
+                    write,
+                },
+                10,
+            );
+            let confirmed = slot.confirm("c1", 0, confirm::Reply::NewAgent).unwrap();
+            let answer = execute(confirmed, Arc::clone(&pipeline)).await;
+            assert_eq!(answer.reply, said);
+        }
+        assert!(!log.exists(), "cliban was called");
+        let nothing = tokio::time::timeout(Duration::from_millis(100), sent.accept()).await;
+        assert!(nothing.is_err(), "something was sent");
     }
 }
