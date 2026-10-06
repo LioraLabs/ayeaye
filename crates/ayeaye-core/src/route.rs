@@ -857,10 +857,10 @@ pub const INTENTS: &[Intent] = &[
     },
     Intent {
         name: SPAWN_AGENT,
-        description: "start a new codex, claude or pi agent in a project with a task",
+        description: "start a new codex or claude agent in a project with a task",
         examples: &[
             "fire up claude on cook and have it fix the flaky test",
-            "launch a pi agent in the loom checkout",
+            "launch a codex agent in the loom checkout",
             "get a codex going on git canvas to profile the pan code",
         ],
         target_kinds: &["checkout", "project", "issue", "service"],
@@ -891,7 +891,7 @@ pub const INTENTS: &[Intent] = &[
         examples: &[
             "buzz my phone with this",
             "send that over to my phone",
-            "notify me when the build finishes",
+            "ping my phone with that link",
         ],
         target_kinds: &[],
     },
@@ -903,7 +903,7 @@ pub const INTENTS: &[Intent] = &[
             "show me everything I've set up for later",
             "delete the recurring weekly job",
         ],
-        target_kinds: &["project", MILESTONE, "issue", "service", "host", "none"],
+        target_kinds: &["project", MILESTONE, "issue", "pane", "service", "host", "none"],
     },
     Intent {
         name: FLEET_HEALTH,
@@ -925,7 +925,7 @@ pub const INTENTS: &[Intent] = &[
             "bounce the dns container",
             "run the backup runbook",
         ],
-        target_kinds: &["service", "host"],
+        target_kinds: &["service", "host", "none"],
     },
     Intent {
         name: "find_issues",

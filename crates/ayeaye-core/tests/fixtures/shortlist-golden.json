@@ -117,7 +117,7 @@
    ]
   },
   "spawn_agent": {
-   "description": "start a new codex, claude or pi agent in a project with a task",
+   "description": "start a new codex or claude agent in a project with a task",
    "uc": [
     "UC9"
    ],
@@ -129,7 +129,7 @@
    ],
    "examples": [
     "fire up claude on cook and have it fix the flaky test",
-    "launch a pi agent in the loom checkout",
+    "launch a codex agent in the loom checkout",
     "get a codex going on git canvas to profile the pan code"
    ]
   },
@@ -166,7 +166,7 @@
    "examples": [
     "buzz my phone with this",
     "send that over to my phone",
-    "notify me when the build finishes"
+    "ping my phone with that link"
    ]
   },
   "schedule": {
@@ -178,6 +178,7 @@
     "project",
     "milestone",
     "issue",
+    "pane",
     "service",
     "host",
     "none"
@@ -214,7 +215,8 @@
    ],
    "target_kinds": [
     "service",
-    "host"
+    "host",
+    "none"
    ],
    "examples": [
     "show me the caddy logs",
@@ -4706,6 +4708,7 @@
     "project",
     "milestone",
     "issue",
+    "pane",
     "service",
     "host",
     "none"
@@ -4769,12 +4772,17 @@
     "project",
     "milestone",
     "issue",
+    "pane",
     "service",
     "host",
     "none"
    ],
    "k": 5,
    "expect": [
+    [
+     "pane:dev:1.1",
+     0.666
+    ],
     [
      "milestone:PPU/Human Authored Demos",
      0.516129
@@ -4790,10 +4798,6 @@
     [
      "milestone:AYEAYE/Car mode",
      0.479167
-    ],
-    [
-     "milestone:CLI/Skill hardening",
-     0.47619
     ]
    ]
   },
@@ -4832,6 +4836,7 @@
     "project",
     "milestone",
     "issue",
+    "pane",
     "service",
     "host",
     "none"
@@ -4851,12 +4856,12 @@
      0.84
     ],
     [
-     "service:glance",
-     0.633333
+     "pane:_float_cook:1.1",
+     0.672
     ],
     [
-     "issue:HOME-12",
-     0.584615
+     "service:glance",
+     0.633333
     ]
    ]
   },
@@ -4895,6 +4900,7 @@
     "project",
     "milestone",
     "issue",
+    "pane",
     "service",
     "host",
     "none"
@@ -4958,6 +4964,7 @@
     "project",
     "milestone",
     "issue",
+    "pane",
     "service",
     "host",
     "none"
@@ -4981,8 +4988,8 @@
      0.828571
     ],
     [
-     "service:static",
-     0.633333
+     "pane:sdfkit:1.1",
+     0.76
     ]
    ]
   },
@@ -5021,6 +5028,7 @@
     "project",
     "milestone",
     "issue",
+    "pane",
     "service",
     "host",
     "none"
@@ -5448,7 +5456,8 @@
    "context": [],
    "kinds": [
     "service",
-    "host"
+    "host",
+    "none"
    ],
    "k": 5,
    "expect": [
@@ -5535,7 +5544,8 @@
    "context": [],
    "kinds": [
     "service",
-    "host"
+    "host",
+    "none"
    ],
    "k": 5,
    "expect": [
@@ -5594,7 +5604,8 @@
    "context": [],
    "kinds": [
     "service",
-    "host"
+    "host",
+    "none"
    ],
    "k": 5,
    "expect": [
@@ -5653,7 +5664,8 @@
    "context": [],
    "kinds": [
     "service",
-    "host"
+    "host",
+    "none"
    ],
    "k": 5,
    "expect": [
@@ -5712,7 +5724,8 @@
    "context": [],
    "kinds": [
     "service",
-    "host"
+    "host",
+    "none"
    ],
    "k": 5,
    "expect": [
@@ -5969,7 +5982,8 @@
    ],
    "kinds": [
     "service",
-    "host"
+    "host",
+    "none"
    ],
    "k": 5,
    "expect": [
@@ -6887,7 +6901,8 @@
    "context": [],
    "kinds": [
     "service",
-    "host"
+    "host",
+    "none"
    ],
    "k": 5,
    "expect": [

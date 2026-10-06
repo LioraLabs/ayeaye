@@ -60,7 +60,7 @@ Follow-ups: "and the other one?", "what about cook?", "read me the next one",
 | 36 | Blocking edge | "42 is blocked by 40" | edit_issue | issue | + needs a second issue target |
 | 37 | Rename | "rename 42 to retry the sender" | edit_issue | issue | + |
 | 38 | Claim or release | "I'll take 42" | edit_issue | issue | + needs `--by alex` |
-| 39 | Archive | "archive 42" / "clear out the done stuff on cook" | edit_issue | issue/project | + |
+| 39 | Archive | "archive 42" | edit_issue | issue | + project-wide archiving is clean_up |
 | 40 | Tick a plan step | "tick off step two on 42" | edit_issue | issue | + |
 | 41 | New milestone | "new milestone launch week, due november first" | out_of_scope | – | → |
 | 42 | Move or close a milestone | "push car mode to december" | out_of_scope | – | → |
@@ -233,3 +233,12 @@ both sides where possible.
 - **stop_agent vs tell_agent vs clean_up**: "kill the deadwood agent" vs
   "tell the agent to stop what it's doing" vs "kill the idle agents".
 - **clean_up vs status**: "clean up sdfkit" vs "what's the state of sdfkit".
+- **agents vs agent_recap**: "is the loom agent idle" / "which agents are
+  running" (agents) vs "is the loom agent done" / "what's it doing" (agent_recap).
+- **agents vs needs_me vs find_issues**: "which agents are idle" (agents) vs
+  "which agent is stuck on me" / "what's blocked on me" (needs_me) vs "what's
+  blocked" (find_issues).
+- **edit_issue vs clean_up**: "archive 42" (edit_issue) vs "clear out the done
+  stuff on cook" (clean_up, project-wide).
+- **schedule vs push_phone**: "tell me when the deadwood agent is done"
+  (schedule) vs "send that to my phone" (push_phone).

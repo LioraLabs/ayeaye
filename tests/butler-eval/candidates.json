@@ -118,7 +118,7 @@
    ]
   },
   "spawn_agent": {
-   "description": "start a new codex, claude or pi agent in a project with a task",
+   "description": "start a new codex or claude agent in a project with a task",
    "uc": [
     "UC9"
    ],
@@ -130,7 +130,7 @@
    ],
    "examples": [
     "fire up claude on cook and have it fix the flaky test",
-    "launch a pi agent in the loom checkout",
+    "launch a codex agent in the loom checkout",
     "get a codex going on git canvas to profile the pan code"
    ]
   },
@@ -167,7 +167,7 @@
    "examples": [
     "buzz my phone with this",
     "send that over to my phone",
-    "notify me when the build finishes"
+    "ping my phone with that link"
    ]
   },
   "schedule": {
@@ -179,6 +179,7 @@
     "project",
     "milestone",
     "issue",
+    "pane",
     "service",
     "host",
     "none"
@@ -215,7 +216,8 @@
    ],
    "target_kinds": [
     "service",
-    "host"
+    "host",
+    "none"
    ],
    "examples": [
     "show me the caddy logs",
