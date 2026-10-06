@@ -53,7 +53,6 @@ pub(crate) fn said(state: Option<State>) -> &'static str {
 /// One agent pane off the overview.
 pub(crate) struct Agent<'a> {
     /// The card's pane id, `host/%N`, as the daemon addresses it.
-    #[allow(dead_code)] // read by `idle`'s callers
     pub id: String,
     /// How it is spoken: "the claude in loom, window 2, on workmac".
     pub label: String,
@@ -64,16 +63,18 @@ pub(crate) struct Agent<'a> {
     pub card: &'a Value,
 }
 
+/// Lowercase letters and digits only: how names are compared across spellings.
+pub(super) fn normal(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 /// Whether `card` falls in `scope`: that pane, that host, a project's or
 /// checkout's session (its first dash-separated word names it), or anything.
 fn in_scope(target: &Target, card: &Value, scope: Option<&Target>) -> bool {
     let Some(scope) = scope else { return true };
-    let normal = |s: &str| -> String {
-        s.chars()
-            .filter(|c| c.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .collect()
-    };
     let session = card["session"].as_str().unwrap_or_default();
     let head = normal(session.split('-').next().unwrap_or_default());
     let host = card["id"].as_str().and_then(|id| id.split_once('/'));
@@ -116,8 +117,6 @@ pub(crate) fn agents<'a>(overview: &'a Value, scope: Option<&Target>) -> Vec<Age
 /// Agent panes in `scope` that are idle: waiting on the user (their turn is
 /// done) for at least `older_than` seconds, or gone. Blocked agents are left
 /// out: they stopped on a question, which is not the same as finished.
-// ponytail: unread until the clean-up writer calls it; drop the allow then.
-#[allow(dead_code)]
 pub(crate) fn idle<'a>(
     overview: &'a Value,
     scope: Option<&Target>,

@@ -94,6 +94,24 @@ pub fn reply(text: &str) -> Option<Reply> {
     }
 }
 
+/// One branch a clean-up deletes: the main checkout of its repository, the branch, the tip it was seen at, and the worktree holding it, if any.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prune {
+    pub repo: String,
+    pub branch: String,
+    pub sha: String,
+    pub worktree: Option<String>,
+}
+
+/// One agent a clean-up closes, as it stood when proposed: its qualified pane id, how it reads aloud, its state and seconds since anything happened in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Idle {
+    pub pane: String,
+    pub to: String,
+    pub state: Option<State>,
+    pub age: Option<u64>,
+}
+
 /// A write Butler may perform once confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Write {
@@ -171,6 +189,14 @@ pub enum Write {
         state: String,
         last: String,
     },
+    /// Close the idle agent panes `agents` (as they stood when proposed) and delete `prunes`, nothing outside `root`; `place` is the scope aloud and `summary` the whole list as read back.
+    CleanUp {
+        place: String,
+        root: String,
+        agents: Vec<Idle>,
+        prunes: Vec<Prune>,
+        summary: String,
+    },
     /// Press `key` (an `/api/answer` key name) in the pane `pane` (a qualified
     /// pane id); `to` is how the pane reads aloud and `said` how the answer
     /// does. `question` is the prompt it answers, `None` for a bare key press.
@@ -199,6 +225,7 @@ impl Write {
             Write::Move { key, to, .. } => format!("Move {key} to {to}"),
             Write::Capture { project_name, .. } => format!("New ticket in {project_name}"),
             Write::StopAgent { to, .. } => format!("Close the {to}"),
+            Write::CleanUp { place, .. } => format!("Clean up {place}"),
             Write::Answer { to, .. } => format!("Answer the {to}"),
         }
     }
@@ -212,6 +239,7 @@ impl Write {
             Write::Notify { text, .. } | Write::Push { text, .. } => text,
             Write::Move { title, .. } | Write::Capture { title, .. } => title,
             Write::StopAgent { last, .. } => last,
+            Write::CleanUp { summary, .. } => summary,
             Write::Answer { said, .. } => said,
         }
     }

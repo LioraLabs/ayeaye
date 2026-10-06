@@ -49,6 +49,7 @@ pub mod answer_prompt;
 pub mod blog_idea;
 pub mod capture_issue;
 pub mod changes;
+pub mod clean_up;
 pub mod crew;
 pub mod drops;
 pub mod find_issues;
@@ -119,6 +120,8 @@ pub struct Devices {
     pub vision: Option<Swap>,
     /// Tests only: look external programs up here; `None` means `PATH`.
     pub bin: Option<PathBuf>,
+    /// The tmux whose panes are checked before a worktree is removed.
+    pub tmux: crate::tmux::Tmux,
 }
 
 fn program_in(bin: Option<&Path>, name: &str) -> String {
@@ -150,6 +153,7 @@ pub(crate) async fn perform_in(confirmed: &Confirmed, bin: Option<&Path>) -> Str
         | Write::Spawn { .. }
         | Write::Handoff { .. }
         | Write::StopAgent { .. }
+        | Write::CleanUp { .. }
         | Write::Answer { .. } => "I can't do that from here.".into(),
     }
 }
@@ -229,6 +233,7 @@ pub const WRITERS: &[Writer] = &[
     blog_idea::WRITER,
     push::WRITER,
     stop_agent::WRITER,
+    clean_up::WRITER,
     answer_prompt::WRITER,
 ];
 
@@ -373,6 +378,9 @@ pub fn readback(write: &Write) -> String {
                 (false, false) => format!(" It's {state}, last said \"{last}\"{stop}"),
             };
             format!("Close the {to}?{doing} Say yes to close it, or no to cancel.")
+        }
+        Write::CleanUp { summary, .. } => {
+            format!("{summary} Say yes to do it all, or no to cancel.")
         }
         Write::Answer {
             to,
@@ -794,6 +802,7 @@ impl Pipeline {
                 paste_token: settings.paste_token.clone(),
                 vision: Swap::at(&settings.backend).ok(),
                 bin: None,
+                tmux: crate::tmux::Tmux::new(),
             },
         })
     }
@@ -807,6 +816,10 @@ impl Pipeline {
     /// Reads the daemon at `base`, unless `with_app` already pinned one.
     pub(crate) fn serve_app(&self, base: String, token: String) {
         let _ = self.app.set(Some(App::new(base, Some(token))));
+    }
+
+    pub(crate) fn tmux(&self) -> crate::tmux::Tmux {
+        self.devices.tmux.clone()
     }
 
     pub(crate) fn cliban(&self) -> Cliban {
@@ -1039,12 +1052,19 @@ impl Pipeline {
         if let Some(writer) = writer_for(intent, text) {
             let proposed = (writer.propose)(ctx, target).await;
             out.trace.act_ms = ms(begun);
-            let warning = incomplete(failed);
+            // The writer may have read the overview itself: its unread hosts are
+            // said once, in front, not inside the readback.
+            let (readback, lifted) = match &proposed {
+                Ok(write) => lift_hosts(&readback(write)),
+                Err(_) => (String::new(), Vec::new()),
+            };
+            let mut failed = failed.clone();
+            merge(&mut failed, lifted);
             let mut said = match proposed {
                 Ok(write) => {
-                    let said = readback(&write);
+                    let warning = incomplete(&failed);
                     out.proposal = Some(write);
-                    return warned(&warning, &said);
+                    return warned(&warning, &readback);
                 }
                 Err(why) => match which_of(&why, &ctx.targets) {
                     Some(options) => return self.ask_which(intent, text, options, out),
@@ -1053,6 +1073,8 @@ impl Pipeline {
                     None => {
                         out.material = kept(&why);
                         if why.ends_with(['?', '.']) {
+                            let (why, lifted) = lift_hosts(&why);
+                            merge(&mut failed, lifted);
                             why
                         } else {
                             format!("I can't do that: {why}.")
@@ -1060,7 +1082,7 @@ impl Pipeline {
                     }
                 },
             };
-            said.push_str(&warning);
+            said.push_str(&incomplete(&failed));
             return said;
         }
         let Some(verb) = VERBS.iter().find(|v| v.intent == intent) else {
@@ -1112,11 +1134,7 @@ impl Pipeline {
             lift_hosts(&brief)
         };
         let mut failed = failed.clone();
-        for h in lifted {
-            if !failed.contains(&h) {
-                failed.push(h);
-            }
-        }
+        merge(&mut failed, lifted);
         let left = deadline.saturating_duration_since(Instant::now());
         let drafted = if left < PHRASE_FLOOR {
             out.trace.phrase_error = Some(format!("skipped with {left:?} left"));
@@ -1191,21 +1209,41 @@ fn offline(failed: &[String]) -> impl Iterator<Item = &str> {
     failed.iter().filter_map(|f| f.strip_prefix(PANES_ON))
 }
 
-/// The brief without its unread-host lines, and those hosts as failed
-/// sources, so the suffix says an offline host once.
+/// Add `lifted` sources to `failed`, once each.
+fn merge(failed: &mut Vec<String>, lifted: Vec<String>) {
+    for h in lifted {
+        if !failed.contains(&h) {
+            failed.push(h);
+        }
+    }
+}
+
+/// The text without its unread-host sentences, and those hosts as failed
+/// sources, so the suffix says an offline host once. Brief lines and spoken
+/// readbacks both hold them, so it works a sentence at a time.
 fn lift_hosts(brief: &str) -> (String, Vec<String>) {
     let mut hosts = Vec::new();
-    let kept: Vec<&str> = brief
+    let kept: Vec<String> = brief
         .lines()
-        .filter(|l| {
-            let host = l
-                .strip_prefix(UNREAD)
-                .and_then(|r| r.strip_prefix(' '))
-                .and_then(|r| r.strip_prefix(PANES_ON))
-                .and_then(|r| r.strip_suffix('.'));
-            host.inspect(|h| hosts.push(format!("{PANES_ON}{h}")))
-                .is_none()
+        .map(|l| {
+            l.split_inclusive(". ")
+                .filter(|s| {
+                    let host = s
+                        .trim_end()
+                        .strip_prefix(UNREAD)
+                        .and_then(|r| r.strip_prefix(' '))
+                        .and_then(|r| r.strip_prefix(PANES_ON))
+                        .and_then(|r| r.strip_suffix('.'));
+                    host.inspect(|h| hosts.push(format!("{PANES_ON}{h}")))
+                        .is_none()
+                })
+                .collect::<String>()
+                .trim_end()
+                .to_string()
         })
+        .zip(brief.lines())
+        .filter(|(kept, line)| !kept.is_empty() || line.trim().is_empty())
+        .map(|(kept, _)| kept)
         .collect();
     (kept.join("\n"), hosts)
 }

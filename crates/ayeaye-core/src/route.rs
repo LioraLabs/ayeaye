@@ -138,7 +138,7 @@ pub fn asked(name: &str) -> Option<&'static str> {
         "agents" => "a list of your agents",
         ANSWER_PROMPT => "answering an agent's prompt",
         STOP_AGENT => "closing an agent",
-        "clean_up" => "a clean-up",
+        CLEAN_UP => "a clean-up",
         CANCEL => "stopping",
         OUT_OF_SCOPE => "something I can't do",
         "choose" => "picking one of the options",
@@ -191,6 +191,8 @@ pub const CAPTURE_ISSUE: &str = "capture_issue";
 pub const STOP_AGENT: &str = "stop_agent";
 /// The intent for stopping or dropping what is pending.
 pub const CANCEL: &str = "cancel";
+/// The intent for clearing out idle agents, merged branches and their worktrees.
+pub const CLEAN_UP: &str = "clean_up";
 /// The intent for answering an agent's prompt or pressing a key in its pane.
 pub const ANSWER_PROMPT: &str = "answer_prompt";
 /// The intent for a question about Butler's own previous answer.
@@ -1074,7 +1076,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["pane"],
     },
     Intent {
-        name: "clean_up",
+        name: CLEAN_UP,
         description: "clean up everything stale in a project, checkout, host or everywhere: idle or finished agent panes, merged branches and stale worktrees",
         examples: &[
             "clean up sdfkit",

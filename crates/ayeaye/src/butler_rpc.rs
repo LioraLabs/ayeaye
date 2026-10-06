@@ -726,6 +726,21 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
         (Write::StopAgent { pane, to, .. }, Yes) => {
             crate::verbs::stop_agent::close(pane, to, app.as_ref()).await
         }
+        (Write::CleanUp { .. }, NewAgent) => {
+            "That was about a clean-up, not a new agent, so I didn't do it.".to_string()
+        }
+        (
+            Write::CleanUp {
+                root,
+                agents,
+                prunes,
+                ..
+            },
+            Yes,
+        ) => {
+            crate::verbs::clean_up::execute(root, agents, prunes, app.as_ref(), &pipeline.tmux())
+                .await
+        }
         (Write::Answer { to, .. }, NewAgent) => {
             format!("That was an answer for the {to}, not a new agent, so I didn't press anything.")
         }
@@ -788,6 +803,7 @@ fn sending(confirmed: &Confirmed) -> String {
         Write::StopAgent { to, .. } => {
             crate::verbs::stop_agent::unsure_closed(to, "it was interrupted")
         }
+        Write::CleanUp { .. } => "I'm not sure how much of the clean-up happened: it was interrupted. I won't retry it; ask me to clean up again to see what's left.".to_string(),
         Write::Answer { to, .. } => unsure(to, "the key press was interrupted"),
     }
 }
@@ -1184,6 +1200,16 @@ mod tests {
                     last: String::new(),
                 },
                 "That was about closing the work pane, not a new agent, so I didn't do it.",
+            ),
+            (
+                Write::CleanUp {
+                    place: "everywhere".into(),
+                    root: "/r".into(),
+                    agents: vec![],
+                    prunes: vec![],
+                    summary: String::new(),
+                },
+                "That was about a clean-up, not a new agent, so I didn't do it.",
             ),
         ];
         for (write, said) in writes {
