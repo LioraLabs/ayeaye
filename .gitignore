@@ -15,3 +15,4 @@ dist/
 # Cargo's build directory. Cargo.lock is tracked: this workspace produces a
 # binary, and a release has to be reproducible from the commit it was cut at.
 /target/
+!tests/butler-eval/templates/*.jsonl

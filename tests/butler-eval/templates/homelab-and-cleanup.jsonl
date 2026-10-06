@@ -1,0 +1,483 @@
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "is everything green"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "hey is the homelab okay"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "status of the servers please"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "are all the services up"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "anything down at the moment"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "is the internet down at home?"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "um quick one is anything broken on the lab"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "how's the fleet looking"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "are my servers alright"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "something feels off at home can you check if everything's running"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "is stuff down or is it just me"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "I can't get to anything at home is it all down"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "give me a health check on everything"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "okay so is the whole setup up and running"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "any of the boxes down"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "is everything reachable"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "uh check on the homelab would you"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "are we all green over there"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "is anything on fire"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "nothing's loading from the house is the network down"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "everything alright with the servers then"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "has anything gone down overnight"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "is something broken at home"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "what's red right now"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "health check"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "is the house network okay"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "something's wrong with the photos at home"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "my files thing at home isn't loading, is something broken"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "are all the hosts online"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "everything slow at home today, is something down?"}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "and everything else?", "context": ["user: is {service} up", "butler: {service} is up and healthy."]}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "okay check the rest too", "context": ["user: is {host} alive", "butler: {host} is up, last seen a few seconds ago."]}
+{"goal": 84, "intent": "fleet_health", "target": "none", "text": "cool and overall, anything down?", "context": ["user: restart {service}", "butler: I've handed that to an agent, it's restarting {service}."]}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} running"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} up"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} down at the moment or what"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "{service} status"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "hey is {service} okay"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "something's wrong with {service}"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} broken again"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "can you check if {service} is alive"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} slow right now or is it my phone"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "I can't reach {service}, is it down"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "um is {service} actually working"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} reachable"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "{service} won't load, is it up"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "quick check on {service}"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} healthy"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "did {service} fall over"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} responding"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "how's {service} doing"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} still running or did it die"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "check {service} for me please"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "uh is the {service} service up at the moment"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "{service} seems really sluggish, is it okay"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} working for you"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "has {service} crashed"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "{service} is giving me errors, is it down"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "can Butler see {service}"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} online"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "I think {service} might be broken can you check"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} up, no sorry, {service2}"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "{service} not working again?"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is {service} ok"}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "and {service2}?", "context": ["user: is {service} up", "butler: {service} is up."]}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "what about {service}, is that one alright", "context": ["user: is everything green", "butler: Everything's up apart from one warning on {host}."]}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is it back up yet", "context": ["user: restart {service}", "butler: Handed to an agent, it's restarting {service} now."]}
+{"goal": 85, "intent": "fleet_health", "target": "service", "text": "is that one down too", "context": ["user: is {service2} up", "butler: {service2} is up.", "user: hmm {service} is giving me errors"]}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} alive"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} up"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "hang on is {host} down again"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "can you reach {host}"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} online"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "ping {host}"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} still on"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "{host} status"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "did {host} go down"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "hey is the {host} box okay"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "um is {host} responding"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "can I get to {host} right now"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} reachable over the tailnet"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "{host} isn't answering, is it dead"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "has {host} rebooted"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} up or did it crash again"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "check on {host}"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "how's {host} doing"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} awake"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} back yet"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} healthy"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "{host} seems slow, is it alright"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is the machine {host} running"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} on the network"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is {host} up, I mean {host2}"}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "and {host2}?", "context": ["user: is {host} alive", "butler: {host} is up."]}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "what about {host2} is that one up", "context": ["user: is {host} online", "butler: {host} is down, last seen two hours ago."]}
+{"goal": 86, "intent": "fleet_health", "target": "host", "text": "is it back yet", "context": ["user: is {host} up", "butler: {host} isn't answering, last seen ten minutes ago."]}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "did last night's {service} backup work"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "did the {service} backup run"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "did {service} back up okay"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "has {service} been backed up today"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "um did the backup of {service} go through"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "when did {service} last back up"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "is the {service} backup okay"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "did the overnight {service} backup fail"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "check the {service} backups for me"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "was the {service} backup successful"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "is {service} backing up properly"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "how old is the latest {service} backup"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "did {service} back up last night or not"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "hey any problems with the {service} backup"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "are the {service} backups current"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "did the backup for {service} finish"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "I'm worried the {service} backup didn't run, can you check"}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "and {service2}'s?", "context": ["user: did the {service} backup run", "butler: Yes, {service} backed up at three this morning."]}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "did it work though", "context": ["user: when did {service} last back up", "butler: The last {service} backup started at two last night."]}
+{"goal": 87, "intent": "fleet_health", "target": "service", "text": "what about the {service2} one", "context": ["user: did last night's {service} backup work", "butler: It did, finished at two fifteen."]}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "how much disk is left on {host}"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "is {host} running out of space"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "disk space on {host}"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "how full is the drive on {host}"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "um what's the free space on {host}"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "is {host}'s disk full"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "how much room have I got on {host}"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "check disk usage on {host}"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "is {host} low on storage"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "{host} disk"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "hey is {host} nearly out of disk"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "how many gigs free on {host}"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "what's the storage like on {host}"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "can you tell me if {host} has enough space left"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "is the root partition on {host} full"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "is {host} full again"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "I think {host} might be out of space, can you check"}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "and on {host2}?", "context": ["user: how much disk is left on {host}", "butler: {host} has about forty gigs free."]}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "how about {host2}", "context": ["user: is {host} running out of space", "butler: No, {host} is at sixty percent."]}
+{"goal": 88, "intent": "fleet_health", "target": "host", "text": "is that enough space", "context": ["user: disk space on {host}", "butler: {host} has twelve gigabytes free on root."]}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "how full is {host}"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "how's the storage on {host} doing"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "is the array on {host} healthy"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "are the drives in {host} okay"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "is {host} degraded"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "um any failing disks on {host}"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "how much space is left on the pool on {host}"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "check the raid on {host}"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "is the {host} pool healthy"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "hey how's {host} looking storage wise"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "is {host} filling up"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "any smart errors on {host}"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "is the zfs pool on {host} okay"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "is the nas okay, I mean {host}"}
+{"goal": 89, "intent": "fleet_health", "target": "host", "text": "and is the pool healthy?", "context": ["user: how full is {host}", "butler: {host} is at seventy two percent."]}
+{"goal": 89, "intent": "fleet_health", "target": "none", "text": "how much have I got left on the nas"}
+{"goal": 89, "intent": "fleet_health", "target": "none", "text": "is the nas getting full"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "is {service} up"}
+{"goal": 90, "intent": "fleet_health", "target": "none", "text": "is the git server up"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "is {service} down, I can't push"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "can't push to {service}, is it working"}
+{"goal": 90, "intent": "fleet_health", "target": "none", "text": "is CI up"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "is {service} working, my pipeline's not starting"}
+{"goal": 90, "intent": "fleet_health", "target": "none", "text": "um is the git server okay, pushes are hanging"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "is the runner on {service} alive"}
+{"goal": 90, "intent": "fleet_health", "target": "none", "text": "is my git server reachable"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "are builds running on {service}"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "hey is {service} broken, the build hasn't kicked off"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "is {service} responding to pushes"}
+{"goal": 90, "intent": "fleet_health", "target": "none", "text": "git server status"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "can you check {service}, clone is timing out"}
+{"goal": 90, "intent": "fleet_health", "target": "none", "text": "is CI down again"}
+{"goal": 90, "intent": "fleet_health", "target": "service", "text": "and the runners?", "context": ["user: is {service} up", "butler: {service} is up."]}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "what models are loaded on {service}"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "what's on {service} right now"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "what's {service} got loaded"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "which model is {service} serving"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "um is anything loaded in {service}"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "is {service} running a model at the moment"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "what's {service} doing with the gpu"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "check what {service} has in memory"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "is the big model loaded on {service}"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "hey what's on the gpu, {service} I mean"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "is {service} busy"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "which models are hot on {service}"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "is {service} up and what's it got loaded"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "how much vram is {service} using"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "list the models loaded in {service}"}
+{"goal": 91, "intent": "fleet_health", "target": "service", "text": "and what's it got loaded?", "context": ["user: is {service} up", "butler: {service} is up."]}
+{"goal": 91, "intent": "fleet_health", "target": "none", "text": "what models are loaded right now"}
+{"goal": 91, "intent": "fleet_health", "target": "none", "text": "what's on the gpu"}
+{"goal": 91, "intent": "fleet_health", "target": "none", "text": "is anything using the graphics card"}
+{"goal": 91, "intent": "fleet_health", "target": "none", "text": "which model's in memory at the moment"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "why is {service} slow"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "why is {service} so slow today"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "find out why {service} is crawling"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "{service} is really slow can you look into it"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "figure out what's wrong with {service}"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "um can someone dig into why {service} keeps timing out"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "work out why {service} is so laggy"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "{service} keeps falling over, find out why"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "why does {service} keep crashing"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "investigate {service}, it's been sluggish all day"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "what's making {service} slow"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "why is {service} down"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "debug {service} for me"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "hey why's {service} broken"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "look into {service}, something's off with it"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "why is {service} throwing errors"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "can you have a look at why {service} won't start"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "{service} is broken, fix it please"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "get {service} working again"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "what's up with {service}, it's taking ages to load"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "why is {service} using so much memory"}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "why though", "context": ["user: is {service} up", "butler: {service} is up but slow, responses are taking several seconds."]}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "find out why", "context": ["user: is {service} up", "butler: {service} is down."]}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "okay so why is it slow then", "context": ["user: how's {service} doing", "butler: {service} is up."]}
+{"goal": 92, "intent": "homelab_action", "target": "service", "text": "can you fix it", "context": ["user: is {service} working", "butler: {service} is down, it stopped about an hour ago."]}
+{"goal": 92, "intent": "homelab_action", "target": "host", "text": "why is {host} so slow"}
+{"goal": 92, "intent": "homelab_action", "target": "host", "text": "figure out why {host} keeps freezing"}
+{"goal": 92, "intent": "homelab_action", "target": "host", "text": "{host} is lagging like crazy, see what's eating it"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "show me the {service} logs"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "check {service}'s logs"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "what do the {service} logs say"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "pull the logs for {service}"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "um any errors in the {service} logs"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "tail the {service} logs"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "read me the last few lines of {service}'s log"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "grab the {service} logs from today"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "look at the {service} logs and tell me what's wrong"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "hey can you check the logs on {service}"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "{service} logs"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "what's {service} been logging"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "dig through the {service} logs for errors"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "what's in the log for {service}"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "show me what {service} logged last night"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "I want to see the logs for {service}, sorry {service2}"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "is {service} logging errors"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "check the container logs for {service}"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "go through {service}'s logs please"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "anything weird in the {service} log"}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "what did the logs say?", "context": ["user: restart {service}", "butler: Handed to an agent, it's restarting {service}."]}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "check its logs", "context": ["user: is {service} up", "butler: {service} is up."]}
+{"goal": 93, "intent": "homelab_action", "target": "service", "text": "and the logs for {service2}?", "context": ["user: show me the {service} logs", "butler: Handed to an agent, it's reading the {service} logs."]}
+{"goal": 93, "intent": "homelab_action", "target": "host", "text": "show me the system logs on {host}"}
+{"goal": 93, "intent": "homelab_action", "target": "host", "text": "check the journal on {host}"}
+{"goal": 93, "intent": "homelab_action", "target": "host", "text": "what do its logs say", "context": ["user: is {host} alive", "butler: {host} came back up five minutes ago after a reboot."]}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "restart {service}"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "bounce {service}"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "can you restart {service} please"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "kick {service}"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "um give {service} a restart"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "turn {service} off and on again"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "reboot the {service} container"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "restart the {service} service"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "{service} is stuck, restart it"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "hey bounce {service} for me would you"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "start {service} back up"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "{service} needs a restart"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "restart {service}, no wait, {service2}"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "just restart {service}"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "redeploy the {service} container, it's hung"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "stop and start {service}"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "bring {service} back up"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "can you kick {service}, it's frozen"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "please restart the {service} thing"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "{service} died, start it again"}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "restart it then", "context": ["user: is {service} up", "butler: {service} is down."]}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "okay bounce it", "context": ["user: why is {service} slow", "butler: Handed to an agent, it's looking into {service}."]}
+{"goal": 94, "intent": "homelab_action", "target": "service", "text": "do the same for {service2}", "context": ["user: restart {service}", "butler: Handed to an agent, it's restarting {service}."]}
+{"goal": 94, "intent": "homelab_action", "target": "host", "text": "reboot {host}"}
+{"goal": 94, "intent": "homelab_action", "target": "host", "text": "restart the {host} machine"}
+{"goal": 94, "intent": "homelab_action", "target": "host", "text": "reboot it", "context": ["user: is {host} alive", "butler: {host} is up but not responding to services."]}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "unload the big model from {service}"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "unload everything on {service}"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "free up the gpu, unload {service}'s model"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "um kick the model out of {service}"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "clear {service}, I need the vram"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "drop the loaded model in {service}"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "can you unload whatever {service} has loaded"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "empty {service} please"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "hey stop {service} hogging the gpu, unload it"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "evict the model from {service}"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "unload {service}"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "swap the model out of {service}"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "free the vram on {service}"}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "unload it", "context": ["user: what models are loaded on {service}", "butler: {service} has the big coder model loaded."]}
+{"goal": 95, "intent": "homelab_action", "target": "service", "text": "get rid of that one", "context": ["user: what's on {service}", "butler: Two models are loaded on {service}."]}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "run a backup of {service} now"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "back up {service}"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "kick off a {service} backup"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "can you back up {service} right now"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "um start the {service} backup"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "take a backup of {service} please"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "trigger the {service} backup job"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "hey do a fresh backup of {service}"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "back {service} up before I break it"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "snapshot {service} now"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "run the {service} backup runbook"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "force a backup of {service}"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "I want a backup of {service} right away"}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "run one now then", "context": ["user: did the {service} backup run", "butler: No, the last {service} backup failed."]}
+{"goal": 96, "intent": "homelab_action", "target": "service", "text": "back that up too", "context": ["user: back up {service}", "butler: Handed to an agent, it's backing up {service}.", "user: oh and {service2}"]}
+{"goal": 96, "intent": "homelab_action", "target": "host", "text": "run the offsite backup on {host}"}
+{"goal": 96, "intent": "homelab_action", "target": "host", "text": "back up {host} now"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "deploy {service}"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "deploy the new {service}"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "push the latest {service} out"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "um can you redeploy {service}"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "roll out {service}"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "ship the {service} update"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "update {service} to the latest version"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "hey deploy {service} please"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "upgrade {service}"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "pull the new image for {service} and redeploy"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "put the new {service} live"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "roll {service} back to the last version"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "redeploy {service}, no, {service2}"}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "deploy it", "context": ["user: is {service} up", "butler: {service} is up, on an older version."]}
+{"goal": 97, "intent": "homelab_action", "target": "service", "text": "and {service2} as well", "context": ["user: deploy {service}", "butler: Handed to an agent, it's deploying {service}."]}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "who's on the tailnet from {host}"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "what can {host} see on the tailnet"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "list the tailscale peers on {host}"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "um which devices are on tailscale, check from {host}"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "re-auth tailscale on {host}"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "log {host} back into tailscale"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "is tailscale logged out on {host}, fix it"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "fix the tailscale connection on {host}"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "bring {host} back onto the tailnet"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "hey run tailscale status on {host}"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "what's connected to the tailnet, ask {host}"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "renew the tailscale key on {host}"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "get {host} back on tailscale please"}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "can you fix that", "context": ["user: is {host} alive", "butler: {host} isn't reachable over the tailnet."]}
+{"goal": 98, "intent": "homelab_action", "target": "host", "text": "re-auth it then", "context": ["user: can you reach {host}", "butler: No, {host} looks logged out of tailscale."]}
+{"goal": 98, "intent": "homelab_action", "target": "service", "text": "check who's connected through {service}"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "any updates pending on {host}"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "does {host} need updating"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "update {host}"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "um are there package updates on {host}"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "run updates on {host}"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "how out of date is {host}"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "patch {host}"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "hey is {host} due a system update"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "upgrade the packages on {host}"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "does {host} need a reboot for updates"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "check {host} for updates"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "apply the pending updates on {host} please"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "what needs updating on {host}"}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "and {host2}?", "context": ["user: any updates pending on {host}", "butler: Handed to an agent, it's checking {host} for updates."]}
+{"goal": 99, "intent": "homelab_action", "target": "host", "text": "update it then", "context": ["user: is {host} alive", "butler: {host} is up, it's been running for ninety days."]}
+{"goal": 99, "intent": "homelab_action", "target": "service", "text": "is there a new version of {service}"}
+{"goal": 99, "intent": "homelab_action", "target": "service", "text": "are the containers on {service} out of date"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "kill every agent that's been idle for {duration}"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "close all the idle agents"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "get rid of agents that haven't done anything in {duration}"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "um clear out the idle panes"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "shut down anything that's been sitting there for {duration}"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "kill the idle agents"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "close every agent that's gone quiet"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "hey can you clean out the agents that have been idle {duration}"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "nuke the stale agents"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "any agent idle more than {duration}, close it"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "clear the dead panes"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "tidy up the idle agents please"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "close the agents nobody's touched {when}"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "kill off the old sleeping agents"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "get rid of the zombie panes"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "close all the agents that are just sitting idle, I mean the ones over {duration}"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "the idle agents can all go"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "reap anything that hasn't said a word in {duration}"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "clean up the stale panes"}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "kill those then", "context": ["user: which agents are idle", "butler: Four agents have been idle more than a day."]}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "close the idle ones", "context": ["user: what agents are running", "butler: Seven agents, three of them idle for over a day."]}
+{"goal": 108, "intent": "clean_up", "target": "none", "text": "okay just the ones idle over {duration}", "context": ["user: clean up the agents", "butler: Shall I close all eight, or only the idle ones?"]}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "close all the agents that are done"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "kill every finished agent"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "get rid of the agents that have finished"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "um clear out the done panes"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "close anything that's finished its work"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "the finished agents can go"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "hey shut down all the completed agents"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "close the agents whose tickets are done"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "kill off whatever's finished"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "tidy away the done agents"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "clean up the agents that wrapped up"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "anything that's done, close it"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "close all the finished claudes"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "get rid of the codex panes that are done"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "close every agent that's just sitting at a finished prompt"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "clean up the finished ones please"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "all the done agents, bin them"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "can you close out the finished agents"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "close the done ones, and the idle ones"}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "close those", "context": ["user: which agents are done", "butler: Three agents have finished and are waiting."]}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "close the finished ones", "context": ["user: what's running", "butler: Six agents, two of them done."]}
+{"goal": 109, "intent": "clean_up", "target": "none", "text": "those too", "context": ["user: close the idle agents", "butler: Closing four idle agents. Two more are done but recently active."]}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "clean up the old panes on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "kill the idle agents on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "clear out {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "um tidy up the agents on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "close everything stale on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "get rid of the old agents on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "the agents on {host} that are done can go"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "clean up {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "hey clear the dead panes off {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "free up {host}, kill the idle agents"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "close the finished agents on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "remove the stale worktrees on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "tidy {host} up please"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "on {host}, close anything idle over {duration}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "clean out the old sessions on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "kill off the sleeping agents on {host}, sorry, {host2}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "nuke the zombie panes on {host}"}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "clean that one up", "context": ["user: what's running on {host}", "butler: Five agents on {host}, four idle for over a day."]}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "do {host2} as well", "context": ["user: clean up the old panes on {host}", "butler: Closed three idle agents on {host}."]}
+{"goal": 110, "intent": "clean_up", "target": "host", "text": "clear them out", "context": ["user: what's running on {host}", "butler: Three agents on {host}, all done."]}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clean up {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "tidy up {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "can you clean {project} up"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "um give {project} a clean up"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "tidy {project} please"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clear out the old stuff in {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clean up everything stale in {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "hey do a tidy of {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "{project} is a mess, clean it up"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "spring clean {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "get rid of the junk in {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clean up after the agents in {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clean house in {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "tidy away the old branches and agents in {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "do a clean up on {project}, no, {project2}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "close the idle agents in {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clear the stale stuff out of {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "sort out the leftovers in {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "kill the old agents in {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "the {project} project needs a clean up"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clean up {project}'s old agents and branches"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "wrap up and clean out {project}"}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clean it up then", "context": ["user: how's {project} doing", "butler: {project} is all done, but there are four idle agents still open."]}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "do {project2} too", "context": ["user: clean up {project}", "butler: Closed two agents and removed three merged branches in {project}."]}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "clean that up", "context": ["user: what's the state of {project}", "butler: {project} has two idle agents and five merged branches."]}
+{"goal": 111, "intent": "clean_up", "target": "project", "text": "keep the {milestone} one", "context": ["user: clean up {project}", "butler: That's three agents, four branches and two worktrees in {project}. Go ahead?"]}
+{"goal": 111, "intent": "clean_up", "target": "checkout", "text": "clean up the {checkout} checkout"}
+{"goal": 111, "intent": "clean_up", "target": "checkout", "text": "tidy the {checkout} worktree"}
+{"goal": 111, "intent": "clean_up", "target": "checkout", "text": "clean out {checkout}, the directory I mean"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "delete the merged branches in {project}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "clean up the merged branches in {project}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "um get rid of old branches on {project}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "prune the branches in {project}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "remove every branch that's already in main on {project}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "hey delete {project}'s dead branches"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "clear out the merged stuff in {project}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "kill the merged branches for {project}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "tidy the branches in {project}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "delete branches in {project} that have landed"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "drop the old feature branches in {project}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "{project} has too many branches, delete the merged ones"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "delete the merged branches in {project}, no wait, {project2}"}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "those too", "context": ["user: delete the merged branches in {project}", "butler: Deleted nine branches. Three more are probably merged but git can't prove it."]}
+{"goal": 112, "intent": "clean_up", "target": "project", "text": "and in {project2}", "context": ["user: delete the merged branches in {project}", "butler: Deleted six merged branches in {project}."]}
+{"goal": 112, "intent": "clean_up", "target": "checkout", "text": "delete the merged branches in {checkout}"}
+{"goal": 112, "intent": "clean_up", "target": "checkout", "text": "prune merged branches in the {checkout} checkout"}
+{"goal": 112, "intent": "clean_up", "target": "none", "text": "delete all the merged branches"}
+{"goal": 112, "intent": "clean_up", "target": "none", "text": "get rid of merged branches everywhere"}
+{"goal": 112, "intent": "clean_up", "target": "none", "text": "um clean up all the old branches"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "get rid of the old worktrees"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "remove the stale worktrees"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "um clean up all the worktrees"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "delete every worktree that's merged"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "prune the worktrees everywhere"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "clear out the dead worktrees"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "hey can you tidy up the worktrees"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "nuke the old worktrees"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "clean up everything stale everywhere"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "do a big clean up across all the projects"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "remove the leftover worktrees from the agents"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "too many worktrees lying around, clean them up"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "clean up all the checkouts that are merged"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "tidy everything"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "clean up"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "do a sweep of all the old worktrees and branches"}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "what's left?", "context": ["user: get rid of the old worktrees", "butler: Removed eleven worktrees and kept two with uncommitted work."]}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "those too", "context": ["user: remove the stale worktrees", "butler: Removed eight. Three more are probably merged on the board but git can't prove it."]}
+{"goal": 113, "intent": "clean_up", "target": "none", "text": "go on then, clean them up", "context": ["user: are there any old worktrees", "butler: There are twelve worktrees whose branches are already in main."]}
+{"goal": 113, "intent": "clean_up", "target": "project", "text": "remove the stale worktrees in {project}"}
+{"goal": 113, "intent": "clean_up", "target": "project", "text": "get rid of {project}'s old worktrees"}

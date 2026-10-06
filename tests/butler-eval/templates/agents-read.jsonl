@@ -1,0 +1,232 @@
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "fill me in on {pane}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what's {pane} up to"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what is {pane} doing right now"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "hey can you tell me what {pane} has been working on"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "recap {pane}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "um what's {pane} been doing this past hour"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "give me the rundown on {pane} please"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "so what's {pane} actually doing"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "how is {pane} getting on"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "how's {pane} going"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "how is {pane} doing with its task"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "I wonder what {pane} is up to"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "check in on {pane} for me"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "okay so where's {pane} got to"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "summarise {pane}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "quick summary of {pane}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what's the latest from {pane}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "talk me through what {pane} is doing"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "any progress from {pane}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane2", "text": "tell me about {pane}, no wait, {pane2}"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what's happening over in {pane} like right now"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "can you peek at {pane} and tell me what it's doing"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "is {pane} making progress or is it going round in circles"}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "and the other pane?", "context": ["user: what's {pane2} doing", "butler: It's running the test suite. {pane} is idle, by the way."]}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "what about {pane}?", "context": ["user: fill me in on {pane2}", "butler: It's refactoring the parser and has two files left."]}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "and what's it doing now", "context": ["user: is {pane} still going", "butler: Yes, it's been busy for twenty minutes."]}
+{"goal": 44, "intent": "agent_recap", "target": "pane", "text": "catch me up on that one", "context": ["butler: {pane} finished a while ago and {pane2} is still busy.", "user: ok", "user: hmm"]}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "is {pane} done"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "did {pane} finish"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "has {pane} finished yet"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "is {pane} finished or still going"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "has {pane} wrapped up"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "is {pane} still working"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "uh is {pane} still at it"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "did {pane} get through it"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "did {pane} manage to finish the task"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "is {pane} done yet or what"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "has {pane} completed"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "done yet, {pane}?"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "tell me if {pane} is finished"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "I think {pane} should be done by now, is it"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "did {pane} succeed"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "did {pane} actually finish or did it give up"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "was {pane} successful"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "has {pane} stopped"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "is {pane} all done then"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "check whether {pane} has finished please"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "did {pane} get anywhere"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "how did {pane} get on, did it finish"}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "is it done yet?", "context": ["user: what's {pane} on", "butler: It's fixing the flaky test, still running."]}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "and the other one, has that finished?", "context": ["user: is {pane2} done", "butler: Yes, it finished ten minutes ago, but {pane} is still busy."]}
+{"goal": 45, "intent": "agent_recap", "target": "pane", "text": "did it finish", "context": ["butler: I started {pane}.", "user: thanks"]}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's {pane} asking me"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what does {pane} want"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's {pane} waiting for"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what question has {pane} got for me"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "{pane} is asking something, what is it"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "um what is {pane} asking"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "read me what {pane} is asking"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's {pane} stuck on, what does it want from me"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "why is {pane} waiting"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's {pane} want me to decide"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's the prompt on {pane}"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's {pane} asking permission for"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "is {pane} asking me something"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what options is {pane} giving me"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "so what's {pane}'s question"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "okay what does {pane} need from me"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's {pane} blocked on"}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what's it asking?", "context": ["user: is {pane} waiting on me", "butler: Yes, it has a question for you."]}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "what does it want", "context": ["butler: {pane} is waiting for input.", "user: ugh"]}
+{"goal": 46, "intent": "agent_recap", "target": "pane", "text": "and what's the other one asking", "context": ["user: what's {pane2} asking", "butler: It wants to run the migration, and {pane} has a question too."]}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "read me the last thing {pane} said"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what did {pane} say last"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what was {pane}'s last message"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "read out {pane}'s last message"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what's the last thing on {pane}'s screen"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what did {pane} just say"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "read me what {pane} wrote"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what was {pane}'s final message"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "can you read me the end of {pane}"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "tell me what {pane} said at the end"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what did {pane} say when it finished"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "uh read me {pane}'s last reply"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what's {pane} last output"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "read the bottom of {pane} for me"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "last message from {pane} please"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what did {pane} report back"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what did {pane} change"}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "read it to me", "context": ["user: did {pane} finish", "butler: Yes, it left a summary."]}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what did it say", "context": ["butler: {pane} just went quiet.", "user: oh"]}
+{"goal": 47, "intent": "agent_recap", "target": "pane", "text": "what did it change?", "context": ["user: is {pane} done", "butler: Yes, it finished and committed."]}
+{"goal": 48, "intent": "agents", "target": "none", "text": "list every agent that's running"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which agents are running"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "what agents have I got going"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "how many agents are running right now"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "what agents are busy"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "show me all the agents"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which agents are idle"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which agents are done"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "who's working right now, which agents"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "um what panes have agents in them"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "give me a list of my agents"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "list agents"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "agents?"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "what's every agent doing, just the list"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which claudes are running"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "how many codex agents are up"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "are any agents still working"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "is anything still running, any agents"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which of my agents are finished"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "what agents are open at the moment"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "rundown of all the agent panes please"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "I've lost track, which agents have I got"}
+{"goal": 48, "intent": "agents", "target": "none", "text": "which ones are idle?", "context": ["user: list my agents", "butler: You have six agents: four busy, two idle."]}
+{"goal": 48, "intent": "agents", "target": "none", "text": "and which are done", "context": ["user: how many agents are running", "butler: Five are running."]}
+{"goal": 48, "intent": "agents", "target": "host", "text": "list the agents on {host}"}
+{"goal": 48, "intent": "agents", "target": "host", "text": "which agents are running on {host}"}
+{"goal": 48, "intent": "agents", "target": "project", "text": "which agents are running on {project}"}
+{"goal": 48, "intent": "agents", "target": "project", "text": "list the {project} agents"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how long has {pane} been sitting there"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how long has {pane} been idle"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "when did {pane} last do anything"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how long since {pane} said anything"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "has {pane} been idle long"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how long's {pane} been quiet"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "is {pane} idle"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "is {pane} busy or idle"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "when was {pane} last active"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how long has {pane} been waiting"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "uh how long has {pane} been doing nothing"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how long has {pane} been running"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how old is {pane}"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "when did I start {pane}"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "is {pane} still alive or just sitting there"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "has {pane} moved at all in the last hour"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how stale is {pane}"}
+{"goal": 49, "intent": "agents", "target": "pane", "text": "how long's it been idle?", "context": ["user: is {pane} done", "butler: Yes, it finished earlier."]}
+{"goal": 49, "intent": "agents", "target": "pane2", "text": "and how long has that one been sitting there", "context": ["user: what's {pane2} doing", "butler: Nothing, it's idle."]}
+{"goal": 50, "intent": "agents", "target": "host", "text": "what's running on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "what agents are on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "anything running on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "which agents have I got on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "list the panes on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "how many agents on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "what's {host} running at the moment"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "is anything still going on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "what's {host} doing, agent wise"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "any agents left on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "are there agents on the {host} box"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "show me the {host} agents"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "what's busy on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "um which agents are on {host} right now"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "is {host} running any claudes"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "have I got any codex agents on {host}"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "what's going on on {host}, which agents"}
+{"goal": 50, "intent": "agents", "target": "host", "text": "agents on {host}?"}
+{"goal": 50, "intent": "agents", "target": "host2", "text": "and on {host2}?", "context": ["user: what's running on {host}", "butler: Two agents, both busy."]}
+{"goal": 50, "intent": "agents", "target": "host", "text": "what about {host}", "context": ["user: which agents are on {host2}", "butler: Just one, it's idle."]}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "what are {pane}'s helpers up to"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "give me a rundown of whatever subagents {pane} kicked off"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "how many helpers does {pane} have"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "what's {pane}'s crew doing"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "list the subagents on {pane}"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "has {pane} spun up any subagents"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "what are {pane}'s child agents working on"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "is {pane} using helpers"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "what are the helpers in {pane} doing"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "um how are {pane}'s subagents getting on"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "show me {pane}'s subagents"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "what's {pane} farmed out"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "how many agents has {pane} spawned under it"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "what are the little agents under {pane} up to"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "any subagents running on {pane}"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "recap {pane}'s helpers"}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "what are its helpers up to?", "context": ["user: what's {pane} doing", "butler: It's coordinating three subagents on the refactor."]}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "and its subagents?", "context": ["user: fill me in on {pane}", "butler: It's running a review across the repo."]}
+{"goal": 51, "intent": "crew", "target": "pane", "text": "what are the helpers doing", "context": ["butler: {pane} has four helpers running.", "user: hm"]}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "are {pane}'s subagents done"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "have {pane}'s helpers finished"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "did the subagents under {pane} finish"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "are all of {pane}'s helpers done"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "which of {pane}'s subagents are still going"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "is {pane} still waiting on its helpers"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "have the helpers in {pane} wrapped up"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "did {pane}'s crew finish"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "any of {pane}'s subagents still running"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "how many of {pane}'s helpers are done"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "uh are the {pane} subagents finished yet"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "did all the child agents on {pane} come back"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "are {pane}'s helpers done or still working"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "has every subagent in {pane} reported back"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "did any of {pane}'s helpers fail"}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "are they done yet?", "context": ["user: what are {pane}'s helpers doing", "butler: Three are still searching the codebase."]}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "have the helpers finished", "context": ["user: is {pane} done", "butler: Not yet, it's waiting on its subagents."]}
+{"goal": 52, "intent": "crew", "target": "pane", "text": "and the subagents?", "context": ["user: did {pane} finish", "butler: The main agent is idle."]}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "is any agent waiting on me"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "are any agents stuck"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "anything waiting for my input"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "which agents need me"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "is anyone asking me something"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "do any of the agents need an answer"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "any agents blocked on me"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "who's waiting on me"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "are any of my agents stuck on a prompt"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "um anything need my attention, agent wise"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "has any agent asked me a question"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "which agent is stuck"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "is something waiting for a yes from me"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "any permission prompts waiting"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "are any agents waiting for approval"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "any agents sitting on a question"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "does anything need me right now"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "is there an agent I need to unblock"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "I've been away, is anyone waiting on me"}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "okay and is anything stuck on me then", "context": ["user: list my agents", "butler: Five agents, three busy, two idle."]}
+{"goal": 53, "intent": "needs_me", "target": "none", "text": "any of them stuck?", "context": ["user: what's running on {host}", "butler: Three agents."]}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "read me line 40 of the file it's talking about"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "open the file {pane} mentioned"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "read me the file {pane} is talking about"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "what's in the file {pane} just edited"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "show me the diff {pane} made"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "read me the function {pane} is stuck on"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "read out the config file it mentioned"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "what does line 12 of that file say"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "open main dot rs and read me the top"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "read me the test that's failing"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "can you read me the error file it pointed at"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "go into the repo and read me the readme"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "show me the code it wrote"}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "read me that file", "context": ["user: what's {pane} asking", "butler: It wants to know whether to overwrite config dot yaml."]}
+{"goal": 54, "intent": "out_of_scope", "target": "none", "text": "what's on line 30 of it", "context": ["user: what did {pane} change", "butler: It edited the router file."]}

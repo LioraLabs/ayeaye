@@ -1,0 +1,520 @@
+{"goal": 1, "intent": "status", "target": "project", "text": "how's {project} coming along"}
+{"goal": 1, "intent": "status", "target": "project", "text": "status {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how is {project} going"}
+{"goal": 1, "intent": "status", "target": "project", "text": "hey can you tell me how {project} is doing"}
+{"goal": 1, "intent": "status", "target": "project", "text": "um where are we at with {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "give me the rundown on {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what's the state of {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "I wonder how {project} is getting on"}
+{"goal": 1, "intent": "status", "target": "project", "text": "okay so how's things with {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "quick update on {project} please"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's the {project} project looking"}
+{"goal": 1, "intent": "status", "target": "project", "text": "is {project} on track"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how are we doing on {project} like overall"}
+{"goal": 1, "intent": "status", "target": "project", "text": "progress on {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "tell me about {project}, how far along is it"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what's the latest on {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's {project}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "so uh {project}, how's that going then"}
+{"goal": 1, "intent": "status", "target": "project2", "text": "how's it going with {project}, no wait, I mean {project2}"}
+{"goal": 1, "intent": "status", "target": "project", "text": "where's {project} at these days"}
+{"goal": 1, "intent": "status", "target": "project", "text": "give us a status on {project} would you"}
+{"goal": 1, "intent": "status", "target": "project", "text": "can I get a summary of how {project} is doing"}
+{"goal": 1, "intent": "status", "target": "project", "text": "{project} status"}
+{"goal": 1, "intent": "status", "target": "project", "text": "what's the situation with {project} right now"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's the {project} work going is it nearly there"}
+{"goal": 1, "intent": "status", "target": "project", "text": "how's {project} doing not the agent the project itself"}
+{"goal": 1, "intent": "status", "target": "project", "text": "and {project2}?", "context": ["user: how's {project} going", "butler: {project} has two tickets in review and one blocked."]}
+{"goal": 1, "intent": "status", "target": "project", "text": "what about {project2}", "context": ["user: status on {project}", "butler: {project} is quiet, nothing moved since yesterday."]}
+{"goal": 1, "intent": "status", "target": "project", "text": "okay and how's that one doing", "context": ["user: what projects have I got", "butler: Just {project} and one other."]}
+{"goal": 1, "intent": "status", "target": "project", "text": "same for {project2}", "context": ["user: give me the rundown on {project}", "butler: {project} has four tickets in progress and nothing blocked."]}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "where are we on {milestone}"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "{milestone}, how's that milestone shaping up"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "status of {milestone}"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "how far along is {milestone}"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "um how close is {milestone} to done"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "can you tell me where the {milestone} milestone is at"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "how many tickets are left in {milestone}"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "is {milestone} nearly finished"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "{milestone} milestone progress"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "give me an update on {milestone} please"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "okay so the {milestone} stuff, how's that coming"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "what's left on {milestone}"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "I wonder how {milestone} is getting on"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "how's the {milestone} milestone in {project} looking"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "rundown on the {milestone} milestone"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "are we done with {milestone} yet"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "how's {milestone} doing, the milestone I mean"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "where's the {milestone} milestone at, like percentage wise"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "is {milestone} on track or what"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "how much of {milestone} is done"}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "tell me about {milestone}"}
+{"goal": 2, "intent": "status", "target": "milestone2", "text": "status on the {milestone} work, no sorry, the {milestone2} milestone"}
+{"goal": 2, "intent": "status", "target": "milestone2", "text": "and {milestone2}?", "context": ["user: where are we on {milestone}", "butler: {milestone} is three of five tickets done."]}
+{"goal": 2, "intent": "status", "target": "milestone2", "text": "what about the other milestone", "context": ["user: how's {project} doing", "butler: {project} has two milestones open, {milestone} and {milestone2}. {milestone} is nearly done."]}
+{"goal": 2, "intent": "status", "target": "milestone", "text": "how's that one going", "context": ["user: what milestones does {project} have", "butler: Just one open, {milestone}."]}
+{"goal": 3, "intent": "status", "target": "issue", "text": "where's {issue} at"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "status of ticket {issue}"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "what's happening with {issue}"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "is {issue} done yet"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "how's ticket {issue} going"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "um where does number {issue} stand"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "can you check on {issue} for me"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "what's the status of {issue}"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "is {issue} still in progress"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "{issue} status"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "how's the {issue_title} ticket coming along"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "where are we with the {issue_title} one"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "has anyone finished {issue} yet"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "okay so ticket {issue}, where's that"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "what state is {issue} in"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "is {issue} in review or what"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "how far along is {issue}"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "is {issue} blocked"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "check {issue}"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "what's going on with the {issue_title} ticket"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "give me an update on {issue} would you"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "where's {issue2} at, sorry, I mean {issue}"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "I'm wondering whether {issue} got done"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "how's that {issue_title} thing going"}
+{"goal": 3, "intent": "status", "target": "issue", "text": "hey what's up with ticket {issue}"}
+{"goal": 3, "intent": "status", "target": "issue2", "text": "and {issue2}?", "context": ["user: where's {issue} at", "butler: {issue} is in review."]}
+{"goal": 3, "intent": "status", "target": "issue", "text": "where's that one at", "context": ["user: find the ticket about {issue_title}", "butler: That's {issue}, about {issue_title}."]}
+{"goal": 3, "intent": "status", "target": "issue2", "text": "what about the second one", "context": ["user: what's blocked on {project}", "butler: Two tickets: {issue} and {issue2}."]}
+{"goal": 3, "intent": "status", "target": "issue", "text": "is it done yet", "context": ["user: tell me about {issue}", "butler: {issue} is about {issue_title}. It's in progress."]}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what's {issue} about"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "read me the spec for {issue}"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what's ticket {issue} for"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "um what was {issue} again"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "tell me what {issue} is"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "remind me what number {issue} is about"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what does {issue} say"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "can you read out the description of {issue}"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what's the gist of {issue}"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what is {issue} actually asking for"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "summarise ticket {issue} for me"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "I forget what {issue} was, what's that one"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what's in the {issue_title} ticket"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "give me the details on {issue}"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what's the plan on {issue}"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "read me {issue}"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "explain {issue} to me"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what's the acceptance criteria on {issue}"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "okay so {issue}, what's that one about then"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what needs doing on {issue}"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "describe ticket {issue}"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what's the spec say for the {issue_title} one"}
+{"goal": 4, "intent": "status", "target": "issue", "text": "read me that one", "context": ["user: what's blocked", "butler: Just {issue}, {issue_title}."]}
+{"goal": 4, "intent": "status", "target": "issue", "text": "what's it about", "context": ["user: who's working on {issue}", "butler: The claude in {project} has {issue}."]}
+{"goal": 4, "intent": "status", "target": "issue2", "text": "and what's {issue2} about", "context": ["user: what's {issue} about", "butler: {issue} is {issue_title}."]}
+{"goal": 4, "intent": "status", "target": "issue", "text": "read me the next one", "context": ["user: what's in progress on {project}", "butler: Two tickets: {issue2} and {issue}.", "user: read me {issue2}", "butler: {issue2} is about the retry logic."]}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what's happening in the {checkout} checkout"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "status of the {checkout} worktree"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what's going on in {checkout} the directory"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "um what's the state of the {checkout} checkout"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "is there anything uncommitted in {checkout}"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what branch is {checkout} on"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "how's the {checkout} worktree looking"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what's in the {checkout} folder right now"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "check the {checkout} checkout for me"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "anything going on in the {checkout} worktree"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what's the git status in {checkout}"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "is the {checkout} checkout clean"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "tell me about the {checkout} directory"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what's been done in the {checkout} worktree"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "can you look at the {checkout} checkout and tell me what's there"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "the {checkout} worktree, what's that one doing"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "status of ~/dev/{checkout}"}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what's in dev slash {checkout}"}
+{"goal": 5, "intent": "status", "target": "checkout2", "text": "and the {checkout2} checkout?", "context": ["user: what's happening in the {checkout} checkout", "butler: {checkout} is on its own branch, two commits ahead, clean."]}
+{"goal": 5, "intent": "status", "target": "checkout", "text": "what's in that worktree", "context": ["user: what checkouts does {project} have", "butler: Just {checkout}."]}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what's waiting on me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what needs me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "is there owt waiting for me to sort out"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "um what do I need to deal with"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "anything need my attention"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what's on my plate"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "is there anything I should be looking at"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what am I holding up"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "who's waiting on me right now"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what needs my input"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "anything stuck on me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "okay what do you need from me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "have I got jobs to do, stuff only I can do"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what's blocked on me specifically"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "is anyone waiting for an answer from me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "hey is there anything that needs me before I head out"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what needs a decision from me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "anything for me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what's queued up for me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "any agents waiting on me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what should I be looking at, like what needs me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "I've got five minutes, what needs me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "is anything waiting on me or am I free"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "what's sitting with me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "do any of the agents want me"}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "anything else", "context": ["user: what's waiting on me", "butler: {issue} is in review."]}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "and now?", "context": ["user: what needs me", "butler: Nothing right now."]}
+{"goal": 6, "intent": "needs_me", "target": "none", "text": "okay what else needs me", "context": ["user: anything waiting for me", "butler: The claude in {project} is waiting at a prompt."]}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "anything I need to approve"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "what's in review"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "which tickets are waiting to be reviewed by me"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "anything to sign off"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "um is there anything for me to review"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "what's up for approval"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "anything ready for me to look over"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "any tickets waiting on my approval"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "what needs reviewing"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "show me what's in review"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "anything I need to okay"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "is there stuff waiting for a review from me"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "what's ready to be approved"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "anything in the review column"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "what have the agents finished that I need to check"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "list the in review tickets"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "anything need signing off today"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "give me the review queue"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "have I got reviews waiting"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "what can I approve right now"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "anything waiting on a thumbs up from me"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "what's in review, not in progress, review"}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "anything else in review", "context": ["user: what's in review", "butler: {issue} is waiting for you."]}
+{"goal": 7, "intent": "needs_me", "target": "none", "text": "what else needs approving", "context": ["user: anything I need to approve", "butler: Just {issue}, {issue_title}."]}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "brief me"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "catch me up"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "morning briefing"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "give me the morning rundown"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "okay what's the plan for today"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "um good morning what have I got"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "brief me on everything"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "what's my day look like"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "fill me in"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "catch me up on everything"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "morning, what's going on"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "give me the briefing"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "start my day, what do I need to know"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "I've just woken up, what's happening"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "what did I miss, what needs me"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "daily briefing please"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "give me the overview for today"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "right, catch me up then"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "hey Butler morning briefing"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "what's the lay of the land this morning"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "run me through today"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "bring me up to speed"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "just got back, catch me up"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "what's the first thing I should look at today"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "morning, anything I need to know"}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "go on then", "context": ["butler: Morning. Want the briefing?"]}
+{"goal": 8, "intent": "needs_me", "target": "none", "text": "yeah catch me up", "context": ["user: morning butler", "butler: Morning."]}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what happened today"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what changed {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "anything new {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what's been happening"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "um what's moved on the board {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "give me the changelog"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what happened while I was out"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what's changed since I last asked"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "anything happen {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what did the agents get done {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what's new"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "recap the board activity {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what got finished {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what moved {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what happened overnight"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "show me recent activity"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what's gone on since this morning"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "any changes"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what tickets moved {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "give me a digest of what happened {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "okay so what went on {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "I've been away a while, what changed"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what's the activity been like {when}"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "run through the recent board changes"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what happened yesterday"}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "anything since then", "context": ["user: what happened this morning", "butler: Three tickets moved to done."]}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "and before that?", "context": ["user: what changed in the last few hours", "butler: Just {issue} going to review."]}
+{"goal": 9, "intent": "what_changed", "target": "none", "text": "what about {when}", "context": ["user: what happened today", "butler: Quiet day, one ticket closed."]}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what moved on {project} this week"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what changed on {project} {when}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what's happened with {project} {when}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "anything new on {project}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "um what got done on {project} {when}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "give me the {project} changelog"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "recent activity on {project}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what's moved in {project} since I last looked"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what happened on {project} overnight"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "changes on {project} {when}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what did the agents do on {project} {when}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what's new in {project}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "any movement on {project}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what got closed on {project} {when}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "okay so what's changed over on {project}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "show me the {project} activity"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what's been happening with {project}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what happened in {project} yesterday"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "digest for {project} please"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "recap {project} {when}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what moved on {project2}, no, {project}"}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "has anything changed on {project} since monday"}
+{"goal": 10, "intent": "what_changed", "target": "project2", "text": "and on {project2}?", "context": ["user: what moved on {project} today", "butler: Two tickets closed on {project}."]}
+{"goal": 10, "intent": "what_changed", "target": "project2", "text": "what about {project2}", "context": ["user: what changed on {project} this week", "butler: {project} had five tickets move."]}
+{"goal": 10, "intent": "what_changed", "target": "project", "text": "what happened there {when}", "context": ["user: how's {project}", "butler: {project} has one ticket blocked."]}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what's the story on {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what happened with {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "history of ticket {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what's changed on {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "um what's been going on with {issue} {when}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "give me the timeline for {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "when did {issue} move"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "who touched {issue} last"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what's the backstory on number {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what happened to the {issue_title} ticket"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "walk me through what happened on {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "how did {issue} end up blocked"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what's the history on {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "any notes added to {issue} {when}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "has {issue} changed at all since I last checked"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "show me the activity on ticket {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "tell me what's happened on {issue} so far"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "why did {issue} go back to in progress"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what's been done on the {issue_title} one"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "the log for {issue} please"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what moved on {issue} {when}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what's the saga with {issue}"}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what's the story there", "context": ["user: where's {issue} at", "butler: {issue} is blocked."]}
+{"goal": 11, "intent": "what_changed", "target": "issue2", "text": "and the history on {issue2}?", "context": ["user: what's the story on {issue}", "butler: {issue} went to review yesterday."]}
+{"goal": 11, "intent": "what_changed", "target": "issue", "text": "what happened to it", "context": ["user: is {issue} done", "butler: No, {issue} is back in progress."]}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's everyone working on"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's in progress"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's being worked on right now"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "um what tickets are in progress"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "list the in progress stuff"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's currently underway"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's open and being worked on"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "show me everything in progress"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's on the go at the moment"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what are we working on"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "which tickets are active"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's in flight"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what's in progress, not in review, in progress"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "anything in progress right now"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "okay what's being done at the minute"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "what tickets have been started"}
+{"goal": 12, "intent": "find_issues", "target": "none", "text": "and what's in progress", "context": ["user: what's in review", "butler: Nothing in review."]}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "what's in progress on {project}"}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "what's everyone doing on {project}"}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "list the in progress tickets for {project}"}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "um what's being worked on in {project}"}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "which {project} tickets are underway"}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "what's on the go in {project}"}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "what's active on {project} right now"}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "what's in flight for {project}"}
+{"goal": 12, "intent": "find_issues", "target": "project2", "text": "and on {project2}?", "context": ["user: what's in progress on {project}", "butler: Two tickets on {project}."]}
+{"goal": 12, "intent": "find_issues", "target": "project", "text": "what's in progress there", "context": ["user: how's {project}", "butler: {project} is busy, one ticket blocked."]}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "what's stuck"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "what's blocked"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "anything blocked"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "um is anything stuck right now"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "list the blocked tickets"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "what's held up"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "show me what's blocked"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "which tickets are blocked"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "anything waiting on something else"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "what can't move forward"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "is anything blocked at the moment"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "what's stalled"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "which tickets are stuck in blocked"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "okay what's jammed up"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "anything blocked across the board"}
+{"goal": 13, "intent": "find_issues", "target": "none", "text": "anything blocked", "context": ["user: what's in progress", "butler: Four tickets in progress."]}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "what's blocked on {project}"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "is anything stuck in {project}"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "list the blocked {project} tickets"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "um what's held up on {project}"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "which tickets are blocked in {project}"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "anything stalled on {project}"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "what's stuck over on {project}"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "show me what's blocked for {project}"}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "{project} blocked tickets"}
+{"goal": 13, "intent": "find_issues", "target": "project2", "text": "and on {project2}?", "context": ["user: what's blocked on {project}", "butler: Nothing blocked on {project}."]}
+{"goal": 13, "intent": "find_issues", "target": "project", "text": "anything blocked there", "context": ["user: what moved on {project} today", "butler: One ticket closed."]}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what should I do next on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what's next on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what should I pick up on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "um what's the next ticket for {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what's top of the backlog on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "give me something to work on in {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what's ready to start on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what's unblocked on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what can I grab next in {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "which {project} ticket should I take"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what's the next thing on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "I've got an hour, what can I pick up on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what's in the {project} backlog"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what's highest priority on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "okay what's next for {project} then"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "suggest a ticket from {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "list the ready tickets on {project}"}
+{"goal": 14, "intent": "find_issues", "target": "project2", "text": "what about on {project2}", "context": ["user: what's next on {project}", "butler: {issue} is top of the {project} backlog."]}
+{"goal": 14, "intent": "find_issues", "target": "project", "text": "what should I pick up there", "context": ["user: how's {project}", "butler: {project} is quiet, nothing in progress."]}
+{"goal": 14, "intent": "find_issues", "target": "none", "text": "what should I do next"}
+{"goal": 14, "intent": "find_issues", "target": "none", "text": "what's next"}
+{"goal": 14, "intent": "find_issues", "target": "none", "text": "what should I pick up"}
+{"goal": 14, "intent": "find_issues", "target": "none", "text": "um give me something to work on"}
+{"goal": 14, "intent": "find_issues", "target": "none", "text": "what's top of the backlog"}
+{"goal": 14, "intent": "find_issues", "target": "none", "text": "what can I grab"}
+{"goal": 14, "intent": "find_issues", "target": "none", "text": "what's ready to start"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "anything on fire"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "anything urgent"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "what's urgent"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "um is there anything high priority"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "list the urgent tickets"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "what's top priority right now"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "anything critical"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "show me the high priority stuff"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "what's {priority}"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "what tickets are marked {priority}"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "is there anything I need to drop everything for"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "anything burning"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "what's most important right now"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "any urgent tickets"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "okay what's on fire today"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "what's the hottest thing on the board"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "anything p zero"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "what's flagged as urgent"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "any emergencies on the board"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "what's the most pressing ticket"}
+{"goal": 15, "intent": "find_issues", "target": "none", "text": "anything urgent", "context": ["user: what's in progress", "butler: Five tickets in progress."]}
+{"goal": 15, "intent": "find_issues", "target": "project", "text": "anything on fire there", "context": ["user: what's blocked on {project}", "butler: Nothing blocked."]}
+{"goal": 15, "intent": "find_issues", "target": "project", "text": "anything urgent on {project}"}
+{"goal": 15, "intent": "find_issues", "target": "project", "text": "what's on fire in {project}"}
+{"goal": 15, "intent": "find_issues", "target": "project", "text": "what's {priority} on {project}"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "what's due this week"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "what's due soon"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "anything due {date}"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "um what deadlines are coming up"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "what's due before {date}"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "anything overdue"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "what tickets have due dates coming up"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "what's got a deadline this week"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "list what's due"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "anything due today"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "what's overdue on the board"}
+{"goal": 16, "intent": "find_issues", "target": "none", "text": "anything due {date}", "context": ["user: what's urgent", "butler: Nothing urgent."]}
+{"goal": 16, "intent": "find_issues", "target": "project", "text": "what's due on {project} this week"}
+{"goal": 16, "intent": "find_issues", "target": "project", "text": "anything overdue on {project}"}
+{"goal": 16, "intent": "find_issues", "target": "project", "text": "what's due soon for {project}"}
+{"goal": 16, "intent": "find_issues", "target": "project", "text": "{project} deadlines"}
+{"goal": 16, "intent": "find_issues", "target": "project", "text": "what's due on {project} by {date}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "find the ticket about {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "is there a ticket for {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "search the board for {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "um which ticket was the {issue_title} one"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "look up the {issue_title} ticket"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "what's the number for the {issue_title} ticket"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "find me anything about {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "did I already make a ticket for {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "which ticket mentions {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "I'm looking for a ticket about {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "do we have something about {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "search for {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "find tickets with {issue_title} in the title"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "what was that ticket, something about {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "find the {label} tickets"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "is there an existing ticket that covers {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "none", "text": "try {issue_title}", "context": ["user: find the ticket about the login", "butler: I can't find one about the login."]}
+{"goal": 17, "intent": "find_issues", "target": "project", "text": "find the ticket about {issue_title} on {project}"}
+{"goal": 17, "intent": "find_issues", "target": "project", "text": "search {project} for {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "project", "text": "is there a {project} ticket about {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "project", "text": "um in {project}, which ticket was the {issue_title} thing"}
+{"goal": 17, "intent": "find_issues", "target": "project", "text": "look up {issue_title} in {project}"}
+{"goal": 17, "intent": "find_issues", "target": "project", "text": "find {issue_title} on the {project} board"}
+{"goal": 17, "intent": "find_issues", "target": "project", "text": "does {project} have a ticket for {issue_title}"}
+{"goal": 17, "intent": "find_issues", "target": "project2", "text": "look in {project2}", "context": ["user: find the ticket about {issue_title} on {project}", "butler: Nothing on {project} about {issue_title}."]}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "what bugs are open on {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "any open bugs on {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "list the {project} bugs"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "um how many bugs does {project} have"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "show me the bug tickets for {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "{project} open bugs"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "are there any known bugs in {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "what {label} tickets are on {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "what's labelled {label} on {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "any {label} tickets open in {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "okay what bugs have we got on {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "which {project} tickets are bugs"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "list everything tagged bug on {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "what bugs are still open over on {project}"}
+{"goal": 18, "intent": "find_issues", "target": "project2", "text": "and {project2}?", "context": ["user: what bugs are open on {project}", "butler: Two bugs open on {project}."]}
+{"goal": 18, "intent": "find_issues", "target": "project", "text": "any bugs there", "context": ["user: how's {project}", "butler: {project} is going fine."]}
+{"goal": 18, "intent": "find_issues", "target": "none", "text": "what bugs are open"}
+{"goal": 18, "intent": "find_issues", "target": "none", "text": "any open bugs"}
+{"goal": 18, "intent": "find_issues", "target": "none", "text": "list all the bugs"}
+{"goal": 18, "intent": "find_issues", "target": "none", "text": "um what's broken across the board"}
+{"goal": 18, "intent": "find_issues", "target": "none", "text": "show me the {label} tickets"}
+{"goal": 18, "intent": "find_issues", "target": "none", "text": "how many bugs have we got"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "what milestones does {project} have"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "list the {project} milestones"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "which milestones are open on {project}"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "um what milestones are there in {project}"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "show me {project}'s milestones"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "{project} milestones"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "what are the milestones for {project}"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "any open milestones on {project}"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "how many milestones has {project} got"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "what milestones are left on {project}"}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "what's {project} broken up into, milestone wise"}
+{"goal": 19, "intent": "find_issues", "target": "project2", "text": "and {project2}?", "context": ["user: what milestones does {project} have", "butler: {project} has {milestone} and {milestone2}."]}
+{"goal": 19, "intent": "find_issues", "target": "project", "text": "what milestones has it got", "context": ["user: how's {project}", "butler: {project} is ticking along."]}
+{"goal": 19, "intent": "find_issues", "target": "none", "text": "what milestones are open"}
+{"goal": 19, "intent": "find_issues", "target": "none", "text": "list all the milestones"}
+{"goal": 19, "intent": "find_issues", "target": "none", "text": "which milestones are still in progress"}
+{"goal": 19, "intent": "find_issues", "target": "none", "text": "um what milestones have we got"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what order do the {milestone} tickets go in"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what's the order for {milestone}"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "which {milestone} ticket comes first"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "um what's the sequence on {milestone}"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what order should the {milestone} tickets be done in"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what are the waves in {milestone}"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what's blocking what in {milestone}"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "which ticket in {milestone} goes first"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "walk me through the {milestone} tickets in order"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what's the running order on {milestone}"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what's the dependency order for the {milestone} milestone"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what can start first in {milestone}"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "in {milestone}, which tickets can run in parallel"}
+{"goal": 20, "intent": "status", "target": "milestone", "text": "what order do they go in", "context": ["user: where are we on {milestone}", "butler: {milestone} has five tickets, none done."]}
+{"goal": 20, "intent": "status", "target": "milestone2", "text": "and the order for {milestone2}?", "context": ["user: what order do the {milestone} tickets go in", "butler: {issue} first, then the rest in parallel."]}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "what projects have I got"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "list my projects"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "what projects are on the board"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "um what projects are there"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "which projects exist"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "show me all the projects"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "how many projects do I have"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "what are all my projects called"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "name the projects"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "what projects do you know about"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "what's on the board, like which projects"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "what projects are active"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "remind me what projects I've got going"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "list projects"}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "what other projects are there", "context": ["user: how's {project}", "butler: {project} is going fine."]}
+{"goal": 21, "intent": "find_issues", "target": "none", "text": "which ones are there again", "context": ["user: how are my projects doing", "butler: Which project?"]}
+{"goal": 22, "intent": "status", "target": "issue", "text": "who's working on {issue}"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "which agent has {issue}"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "is anyone on ticket {issue}"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "um who's got {issue}"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "has anyone claimed {issue}"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "who's on the {issue_title} ticket"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "which pane is doing {issue}"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "is an agent working on {issue} right now"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "who picked up number {issue}"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "is {issue} claimed"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "what agent is handling {issue}"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "who's doing {issue}, is it claude or codex"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "is somebody already on the {issue_title} one"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "who owns {issue}"}
+{"goal": 22, "intent": "status", "target": "issue", "text": "who's on it", "context": ["user: where's {issue} at", "butler: {issue} is in progress."]}
+{"goal": 22, "intent": "status", "target": "issue2", "text": "and who's on {issue2}?", "context": ["user: who's working on {issue}", "butler: The claude in {project} has {issue}."]}

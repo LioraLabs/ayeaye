@@ -1,0 +1,414 @@
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "approve {issue}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "ship {issue}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "okay go ahead and approve ticket {issue}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "{issue} looks good mark it done"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "um yeah the {issue_title} one is fine, approve it"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "can you sign off on {issue} for me"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "lgtm on {issue}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "I've checked {issue}, you can move it to done"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "approve the {issue_title} ticket please"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "{issue} is good to go"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "mark number {issue} as done"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "green light {issue}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "yeah that's fine, ship the {issue_title} thing"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "right {issue} passes, call it done"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "accept {issue}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "okay so I read through {issue} and it's fine approve it"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "we're done with {issue}, close that"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "the {issue_title} ticket, that's approved"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "move {issue} over to done"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "I'm happy with {issue}, mark it complete"}
+{"goal": 23, "intent": "move_issue", "target": "issue2", "text": "approve the {issue_title} one, no sorry, {issue2}"}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "approve the first one", "context": ["user: anything waiting on me", "butler: Two in review: {issue}, the {issue_title} one, and {issue2}."]}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "great, approve it", "context": ["user: where's {issue} at", "butler: {issue} is in review, the agent finished it this morning."]}
+{"goal": 23, "intent": "move_issue", "target": "issue", "text": "ship it", "context": ["user: what needs me", "butler: Just {issue}, the {issue_title} ticket, waiting for your approval."]}
+{"goal": 23, "intent": "move_issue", "target": "issue2", "text": "and {issue2} too", "context": ["user: approve {issue}", "butler: Moved {issue} to done."]}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "kick {issue} back to in progress"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "{issue} isn't right, send it back"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "reject {issue}"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "bounce the {issue_title} ticket back it's still broken"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "nope {issue} needs more work, back to in progress"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "can {issue} go back into progress, it's only half done"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "uh {issue} failed review, send it back"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "not approving {issue}, the build's red"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "return {issue}, it missed the edge case"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "move {issue} out of review and back to in progress"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "{issue_title}, that one's not done, kick it back"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "send back ticket {issue} the docs are wrong"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "reopen {issue}"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "reopen the {issue_title} ticket it's broken again"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "{issue} goes back, it doesn't handle empty input"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "I looked at {issue} and no, send it back"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "decline {issue} please"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "take {issue} out of review, it's not ready"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "push {issue} back to in progress, still flaky on ci"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "that {issue} change broke the build so yeah back it goes"}
+{"goal": 24, "intent": "move_issue", "target": "issue2", "text": "send {issue}, no, {issue2} back, the tests fail on that one"}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "send that back, it's not right", "context": ["user: what's in review", "butler: Just {issue}, the {issue_title} ticket."]}
+{"goal": 24, "intent": "move_issue", "target": "issue", "text": "nah send it back, the retry loops forever", "context": ["user: read me {issue}", "butler: {issue} adds a retry to the sender. It's in review."]}
+{"goal": 24, "intent": "move_issue", "target": "issue2", "text": "same for {issue2}", "context": ["user: send {issue} back", "butler: {issue} is back in progress."]}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "mark {issue} blocked, waiting on the api key"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "{issue} is blocked, we need the design first"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "move {issue} to blocked"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "{issue} can't go anywhere till the vendor replies, mark it blocked"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "flag {issue} as blocked"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "set the {issue_title} ticket to blocked, waiting on Sam"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "put {issue} in blocked the server's down"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "um block {issue}, I'm waiting on a reply"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "{issue}'s stuck waiting on the hardware, mark it blocked"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "blocked. {issue}. waiting on the certificate"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "can you move ticket {issue} into blocked"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "{issue} is blocked on me, I need to test it on the phone"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "mark the {issue_title} one as blocked please, the upstream fix isn't out"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "change {issue} status to blocked"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "{issue} won't move until the api lands, block it"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "number {issue} is waiting on a review from upstream, flag it blocked"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "{issue} is blocked because the token expired"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "{issue} needs to sit in blocked for now, no credentials yet"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "blocked status on {issue}, legal hasn't signed off"}
+{"goal": 25, "intent": "move_issue", "target": "issue2", "text": "mark {issue} blocked, no wait, {issue2}, it's {issue2} that's waiting on the key"}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "mark it blocked, it's waiting on the api key", "context": ["user: where's {issue} at", "butler: {issue} is in progress, last touched yesterday."]}
+{"goal": 25, "intent": "move_issue", "target": "issue", "text": "okay mark the ticket blocked then", "context": ["user: what's the codex on {issue} doing", "butler: It says it can't carry on without the staging password."]}
+{"goal": 25, "intent": "move_issue", "target": "issue2", "text": "block that one too", "context": ["user: mark {issue} blocked", "butler: {issue} is blocked.", "user: what about {issue2}", "butler: {issue2} is in progress, waiting on the same key."]}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "park {issue} in the backlog"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "shelve {issue} for now"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "move {issue} back to backlog"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "{issue} can wait, put it in the backlog"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "not now for {issue}, backlog it"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "let's park the {issue_title} ticket"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "put {issue} on the back burner"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "stick {issue} in the backlog"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "{issue_title}, back to the backlog with that one"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "we're not doing {issue} this week park it"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "send {issue} to the backlog"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "stop work on {issue} and park it"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "uh can {issue} go in the backlog"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "icebox {issue}"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "pull {issue} out of progress, it's backlog for now"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "{issue}, park it"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "move ticket {issue} to the backlog column"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "we started {issue} too early, put it back in the backlog"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "honestly {issue} isn't happening any time soon so just park it"}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "okay park the {issue_title} one then", "context": ["user: what's in progress on {project}", "butler: Two: {issue}, the {issue_title} ticket, and {issue2}."]}
+{"goal": 26, "intent": "move_issue", "target": "issue", "text": "park that in the backlog then", "context": ["user: where's {issue} at", "butler: In progress, nothing's moved in a week."]}
+{"goal": 26, "intent": "move_issue", "target": "issue2", "text": "and {issue2}", "context": ["user: park {issue}", "butler: {issue} is in the backlog now."]}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "pop {issue} into review"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "{issue} is ready for review"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "move {issue} to in review"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "send {issue} for review"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "the {issue_title} ticket's done, mark it for review"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "{issue} can go to review now"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "ready for review: {issue}"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "move {issue} to {status}"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "set {issue} to {status}"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "can you shift {issue} over to review please"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "uh the agent's done with {issue}, put it up for review"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "{issue} to review"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "move {issue} to in progress"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "mark {issue} as started"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "change the status of the {issue_title} one to {status}"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "{issue} should be in review by now, move it"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "stick {issue} in the review column"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "number {issue} goes to {status}"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "okay {issue} into review and I'll look tonight"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "move {issue} to blocked, sorry, review, review not blocked"}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "great, move it to review", "context": ["user: is the claude on {issue} done", "butler: Yes, it says {issue} is finished and pushed."]}
+{"goal": 27, "intent": "move_issue", "target": "issue", "text": "and move it to review too", "context": ["user: add a note to {issue}, the retry works now", "butler: Added the note to {issue}."]}
+{"goal": 27, "intent": "move_issue", "target": "issue2", "text": "{issue2} as well", "context": ["user: put {issue} in review", "butler: {issue} is in review."]}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "new ticket for {project}, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "file a ticket on {project}: {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "ticket this for {project}, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "add to the {project} backlog: {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "hey can you open an issue on {project} um {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "{project} needs a ticket, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "capture for {project}: {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "create an issue in {project} called {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "log a bug against {project}, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "new {project} issue {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "write up a ticket for {project} so I don't forget, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "stick a ticket on the {project} board, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "for {project}, {title}, make that a ticket"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "I need a new card on {project}, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "put {title} on the {project} backlog"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "raise an issue on {project}, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "okay so for {project} we should {task}, ticket it"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "add a backlog item to {project}, {task}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "ticket this in {project}, not the blog, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "make a ticket for {project}, don't send it to me, {title}"}
+{"goal": 28, "intent": "capture_issue", "target": "project2", "text": "file a ticket about {title} for {project}, no wait, {project2}"}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "add a ticket there, {title}", "context": ["user: how's {project} doing", "butler: {project} has three in progress and one blocked."]}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "another one for the same project, {task}", "context": ["user: new ticket for {project}, {title}", "butler: Filed it on {project}."]}
+{"goal": 28, "intent": "capture_issue", "target": "project", "text": "ticket that", "context": ["user: what's blocked on {project}", "butler: Nothing's blocked, but the {issue_title} ticket keeps failing on ci.", "user: {task}"]}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "file an urgent bug on {project}, {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "new high priority ticket for {project}: {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "{priority} ticket on {project}, {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "log a {priority} issue in {project}, {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "this is urgent, new ticket on {project}, {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "create a low priority ticket in {project}, {title}, no rush"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "add a critical bug to {project}: {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "top priority for {project}: {title}, make a ticket"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "open a {priority} issue on {project} um {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "file a bug, it's important, {project}, {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "blocker on {project}, {title}, ticket it high"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "new ticket {project} high priority {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "quick low-pri ticket for {project}, {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "{project} has a bug, {title}, file it as urgent"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "need a ticket on {project} asap, {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "nice to have for {project}, low priority ticket, {task}"}
+{"goal": 29, "intent": "capture_issue", "target": "project2", "text": "urgent one for {project}, sorry I mean {project2}, {title}"}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "file that as urgent", "context": ["user: is everything ok on {project}", "butler: {project} looks fine on the board.", "user: no, {title}"]}
+{"goal": 29, "intent": "capture_issue", "target": "project", "text": "make a high priority ticket for it", "context": ["user: how's {project} doing", "butler: {project} has one blocked, the rest in progress.", "user: ugh, {title}"]}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "add one to the {milestone} milestone in {project}: {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "new ticket for {project} under {milestone}, {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "{project}, {milestone} milestone, new ticket, {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "file a ticket in {project} for {milestone}: {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "put a new one in {project}'s {milestone}: {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "for {milestone} on {project}, ticket: {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "make a {project} ticket in the {milestone} milestone, {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "{milestone} needs another ticket, it's {project}, {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "capture this for {project} {milestone}: {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "one more for {milestone} on {project}, {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "uh add a ticket to {project}, it goes in {milestone}, {task}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "new card in {project}, milestone {milestone}, {title}"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "for the {milestone} push on {project} we need to {task}, ticket it"}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "add one to it: {title}", "context": ["user: where are we on {milestone}", "butler: {milestone} on {project} is half done, four tickets left."]}
+{"goal": 30, "intent": "capture_issue", "target": "project", "text": "add a ticket to that milestone, {title}", "context": ["user: how's {project} coming along", "butler: Fine, the {milestone} milestone has two left."]}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "add a note to {issue}, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "note on {issue}: {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "put a comment on {issue} saying {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "on the {issue_title} ticket, note that {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "log on {issue}, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "can you jot on {issue}, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "{issue}, add this: {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "update {issue} with a note, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "comment on ticket {issue}: {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "for {issue} write down that {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "um stick a note on number {issue}, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "append to {issue}: {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "leave a note on the {issue_title} one, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "record on {issue} that {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "{issue} update, {note}, add that to the ticket"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "add to {issue}'s notes, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "attach a note to {issue}: {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "quick note for {issue} not a new ticket, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "note this down on {issue}, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "so on {issue} I tried it and {note}, put that on the ticket"}
+{"goal": 31, "intent": "edit_issue", "target": "issue2", "text": "note on {issue}, sorry, {issue2}, {note}"}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "add one, {note}", "context": ["user: where's {issue} at", "butler: {issue} is in progress, no notes yet."]}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "and note on it that {note}", "context": ["user: mark {issue} blocked", "butler: {issue} is blocked."]}
+{"goal": 31, "intent": "edit_issue", "target": "issue", "text": "add a note there, {note}", "context": ["user: what's the story on {issue}", "butler: Opened Monday, went to review yesterday, sent back this morning."]}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "bump {issue} up to urgent"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "make {issue} {priority}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "set {issue}'s priority to {priority}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "{issue} is urgent now"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "drop {issue} to low priority"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "raise the priority on {issue}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "lower {issue}, it's not important"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "the {issue_title} ticket should be high priority"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "change priority on {issue} to {priority}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "{issue} needs to be top priority"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "deprioritise {issue}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "can you mark {issue} as {priority}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "uh {issue} priority {priority}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "{issue} isn't urgent anymore, knock it down to medium"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "escalate {issue}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "make number {issue} a {priority} one"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "priority on the {issue_title} thing, make it urgent"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "prioritize {issue} please it's hurting"}
+{"goal": 32, "intent": "edit_issue", "target": "issue2", "text": "make {issue} high, sorry, {issue2}"}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "actually make it high", "context": ["user: new ticket for {project}, {title}", "butler: Filed {issue} on {project}, medium priority."]}
+{"goal": 32, "intent": "edit_issue", "target": "issue", "text": "bump it up to high", "context": ["user: where's {issue} at", "butler: Backlog, low priority."]}
+{"goal": 32, "intent": "edit_issue", "target": "issue2", "text": "{issue2} as well", "context": ["user: bump {issue} to high", "butler: {issue} is high priority now."]}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "{issue} is due {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "set a due date on {issue}, {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "{issue} needs to be done by {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "due date for the {issue_title} ticket is {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "clear the due date on {issue}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "remove the deadline from {issue}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "make {issue} due {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "{issue}'s deadline is {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "push {issue}'s due date to {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "can {issue} be due {date} instead"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "put a deadline on {issue}, {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "I want {issue} finished by {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "{issue} no longer has a deadline"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "move the due date on {issue} back to {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "uh due {date} for number {issue}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "change {issue} due date to {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "{issue} has to ship by {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "the {issue_title} one, give it a deadline of {date}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue2", "text": "deadline {issue} {date}, no make that {issue2}"}
+{"goal": 33, "intent": "edit_issue", "target": "issue", "text": "make it due {date}", "context": ["user: where's {issue} at", "butler: In progress, no due date."]}
+{"goal": 33, "intent": "edit_issue", "target": "issue2", "text": "same date for {issue2}", "context": ["user: {issue} is due {date}", "butler: Set {issue} due {date}."]}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "add {issue} to the {milestone} milestone"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "move {issue} into {milestone}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "{issue} belongs in {milestone}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "file {issue} under {milestone}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "take {issue} out of its milestone"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "the {issue_title} ticket should be part of {milestone}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "{issue} goes in the {milestone} milestone"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "assign {issue} to milestone {milestone}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "move {issue} from {milestone} to {milestone2}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "can you slot {issue} into {milestone}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "uh {issue}, {milestone} milestone"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "drop {issue} from {milestone}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "{issue} isn't part of {milestone} anymore"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "put number {issue} under {milestone} please"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "schedule {issue} for {milestone}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "stick the {issue_title} one in with the {milestone} tickets"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "{issue} should ship with {milestone}"}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "put it in {milestone}", "context": ["user: new ticket for {project}, {title}", "butler: Filed {issue} on {project}."]}
+{"goal": 34, "intent": "edit_issue", "target": "issue", "text": "add it to {milestone}", "context": ["user: where's {issue} at", "butler: {issue} is in the backlog, no milestone."]}
+{"goal": 34, "intent": "edit_issue", "target": "issue2", "text": "{issue2} too", "context": ["user: put {issue} in {milestone}", "butler: {issue} is in {milestone} now."]}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "tag {issue} as a {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "label {issue} {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "{issue} is a {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "add the {label} label to {issue}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "remove the {label} label from {issue}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "mark {issue} as a {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "the {issue_title} ticket is really a {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "untag {issue}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "{issue} should be labelled {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "put a {label} tag on {issue}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "uh label number {issue} as {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "{issue}'s not a bug, it's a {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "classify {issue} as {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "can you tag the {issue_title} one {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "change {issue}'s label to {label}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "{label} tag for {issue}"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "{issue} needs the {label} label, it's been mislabelled"}
+{"goal": 35, "intent": "edit_issue", "target": "issue", "text": "tag it {label}", "context": ["user: what's {issue} about", "butler: {issue} is the {issue_title} one, in the backlog."]}
+{"goal": 35, "intent": "edit_issue", "target": "issue2", "text": "and {issue2}", "context": ["user: tag {issue} as {label}", "butler: {issue} is tagged {label}."]}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} is blocked by {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} depends on {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue2} blocks {issue}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} can't start until {issue2} is done"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "link {issue} as blocked by {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "make {issue} wait on {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} needs {issue2} first"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "add a dependency, {issue} on {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} is waiting on {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "remove the block between {issue} and {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} doesn't depend on {issue2} anymore"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "set {issue} blocked by ticket {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "um {issue} has to come after {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "the {issue_title} ticket is blocked by {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} blocked by {issue2}"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "{issue} is stuck behind {issue2}, link them"}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "it's blocked by {issue2} actually", "context": ["user: where's {issue} at", "butler: Backlog, nothing blocking it."]}
+{"goal": 36, "intent": "edit_issue", "target": "issue", "text": "that's blocked by {issue2}", "context": ["user: what's {issue} about", "butler: {issue} wires the new sender into the app."]}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "rename {issue} to {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "change the title of {issue} to {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "retitle {issue}: {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "{issue} should be called {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "call {issue} {title} instead"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "the {issue_title} ticket, rename it {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "update {issue}'s title, {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "{issue} has a bad name, make it {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "fix the title on {issue}, it should say {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "new title for {issue}: {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "uh rename number {issue}, {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "can you reword {issue}'s title to {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "edit the name of {issue} to {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "the title on {issue} is wrong, it's really {title}"}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "rename it to {title}", "context": ["user: what's {issue} about", "butler: {issue} is the {issue_title} ticket."]}
+{"goal": 37, "intent": "edit_issue", "target": "issue", "text": "actually call it {title}", "context": ["user: new ticket for {project}, {task}", "butler: Filed {issue} on {project}."]}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "I'm taking {issue} myself"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "assign {issue} to me"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "claim {issue}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "put my name on {issue}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "{issue} is mine"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "I'm doing {issue} myself, mark it"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "unassign {issue}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "release {issue}, I'm not doing it"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "take me off {issue}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "drop my claim on {issue}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "I've got the {issue_title} one"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "let me have {issue}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "I'll handle {issue} myself, don't give it to an agent"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "mark me as working on {issue}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "free up {issue} so an agent can pick it up"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "dibs on {issue}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "um I'm picking up {issue}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue2", "text": "claim the {issue_title} ticket for me, no, {issue2}"}
+{"goal": 38, "intent": "edit_issue", "target": "issue", "text": "I'll have it then", "context": ["user: who's working on {issue}", "butler: Nobody has claimed {issue}."]}
+{"goal": 38, "intent": "edit_issue", "target": "issue2", "text": "I'll grab the second one myself", "context": ["user: what's in the backlog on {project}", "butler: {issue}, the {issue_title} ticket, and {issue2}."]}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "archive {issue}"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "archive the {issue_title} ticket"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "{issue} can be archived"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "get rid of {issue}, archive it"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "hide {issue}, it's ancient"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "put {issue} in the archive"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "unarchive {issue}"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "bring {issue} back from the archive"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "{issue} is dead, archive it"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "file away {issue}, it's done"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "can you archive number {issue}"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "clear {issue} off the board"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "archive ticket {issue} please, we're not doing it"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "uh {issue}, archive"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "move {issue} to the archive"}
+{"goal": 39, "intent": "edit_issue", "target": "issue", "text": "archive whichever finished first", "context": ["user: what's done on {project}", "butler: {issue} finished on Monday, {issue2} only this morning."]}
+{"goal": 39, "intent": "edit_issue", "target": "issue2", "text": "archive {issue2} as well", "context": ["user: archive {issue}", "butler: Archived {issue}."]}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "tick off step two on {issue}"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "check off the first step of {issue}"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "mark step three done on {issue}"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "{issue}, step one's done"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "on the {issue_title} ticket, tick the tests step"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "untick step two on {issue}"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "the plan for {issue}, cross off the migration step"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "{issue} plan, step four complete"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "check the box for step one on {issue}"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "uh tick the last step on {issue}"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "done with the first item on {issue}'s plan"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "{issue} step two finished, tick it"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "can you tick off the docs step in {issue}"}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "tick off one and two", "context": ["user: read me the plan on {issue}", "butler: Three steps. One, add the flag. Two, wire it up. Three, tests."]}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "and step two", "context": ["user: tick step one on {issue}", "butler: Ticked step one on {issue}."]}
+{"goal": 40, "intent": "edit_issue", "target": "issue", "text": "tick that one off", "context": ["user: what's left on {issue}'s plan", "butler: Just the last step, write the docs."]}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "new milestone, launch week, due {date}"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "create a milestone on {project} called beta"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "make a new milestone for {project}"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "start a milestone called polish for {project}"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "I want a {project} milestone for the launch, due {date}"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "new milestone on {project}: offline mode"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "set up a milestone, release two, on {project}"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "{project} needs a milestone for the redesign"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "open a milestone named hardening on {project}, due {date}"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "add a milestone, data export, due {date}"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "create milestone v1 in {project}"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "um let's do a new milestone for {project}, call it cleanup"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "can you make a q4 milestone on {project}"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "not a ticket, a milestone, for {project}: onboarding"}
+{"goal": 41, "intent": "out_of_scope", "target": "none", "text": "add another one called launch week", "context": ["user: what milestones does {project} have", "butler: {project} has {milestone} and {milestone2}."]}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "push {milestone} to {date}"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "close the {milestone} milestone"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "{milestone} is done, close it"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "move {milestone}'s due date to {date}"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "mark {milestone} complete"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "rename {milestone} to launch prep"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "delay {milestone} by two weeks"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "reopen {milestone}"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "{milestone} slips to {date}"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "archive the {milestone} milestone"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "wrap up the {milestone} milestone on {project}"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "change the {milestone} deadline to {date}"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "um can we push the {milestone} milestone back a week"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "the whole {milestone} milestone is finished, close it out"}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "close it then", "context": ["user: where are we on {milestone}", "butler: {milestone} is done, every ticket closed."]}
+{"goal": 42, "intent": "out_of_scope", "target": "none", "text": "push it to {date}", "context": ["user: where are we on {milestone}", "butler: Four tickets left, due friday."]}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "note on {project}: {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "add a note to the {project} project, {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "project note for {project}, {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "put on {project}'s notes that {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "for {project} in general, note {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "write a note on {project}, not a ticket, {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "{project} note: {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "stick this on the {project} project page, {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "log against the {project} project itself, {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "um a note for the whole {project} project, {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "remember on {project} that {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "add to {project}'s project notes: {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "project level note, {project}, {note}"}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "add a project note there, {note}", "context": ["user: how's {project} doing", "butler: {project} has two in review."]}
+{"goal": 43, "intent": "out_of_scope", "target": "none", "text": "put that on the project, not a ticket", "context": ["user: what's blocked on {project}", "butler: Nothing's blocked on {project}.", "user: {note}"]}

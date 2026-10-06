@@ -1,0 +1,450 @@
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "idea for a post: {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "blog idea, {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "hey butler jot this down for the blog, {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "um okay so I've got a post idea, {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "save a blog idea please: {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "note this down as a blog post idea {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "I should write about {idea} someday, stick that on the ideas list"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "could you file away a writing idea for me, it's {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "blog thought {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "add to my post ideas, {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "new post idea uh {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "remember this for the blog, {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "potential article: {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "I reckon there's a post in {idea}, save that"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "write down a blog idea for me, it's like {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "quick one for the blog list {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "park a blog idea, {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "ooh that's a good post, {idea}, log it"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "stash this as a blog topic: {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "not a ticket, it's a blog idea, {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "don't file this as a ticket, just a post idea, {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "for the writing backlog, {idea}"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "chuck {idea} on the blog pile"}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "save that as a blog idea", "context": ["user: I keep thinking about {idea}", "butler: Sounds like a post."]}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "yeah put that on the blog list", "context": ["butler: Was that a ticket or a blog idea?", "user: it's {idea}"]}
+{"goal": 72, "intent": "blog_idea", "target": "none", "text": "turn that into a post idea", "context": ["user: {idea} would make a decent write up"]}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "here's a ramble for the blog, {idea}, and I think the thing nobody says is it's mostly plumbing"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "okay ramble time, {idea}, like honestly most of it is just keeping the context small and that's the whole trick"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "start a blog ramble: so {idea} and the reason I care is I've been burned twice now"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "I want to ramble about {idea} for a sec, capture all of this"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "take this down word for word for the blog, {idea}, um, and then the second half is about how it fails"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "record a ramble please, {idea}, which sounds obvious but nobody actually does it"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "blog ramble incoming {idea} so the setup is a laptop a nas and way too many agents"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "let me just talk this out for a post, {idea}, and the punchline is it was the cache all along"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "uh freeform thoughts for the blog, {idea} and also why I stopped caring about benchmarks"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "can you save a ramble, it's about {idea}, basically the tooling got good before the habits did"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "dictating a blog ramble, {idea}, right, where was I, oh yeah the point is it's boring and that's good"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "got a rant for the blog, {idea}, and I'm not even mad about it I just think it's funny"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "stream of consciousness for a post, {idea}, the thing is you only notice it when it breaks"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "keep all this for the blog verbatim, {idea}, and I want to end on the bit about trust"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "for the blog, long one, {idea}, so first there's the setup, then the surprise, then the fix"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "brain dump for a post, {idea}, no wait, more like how {idea} changed how I plan the week"}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "and keep going with the ramble, the other half is that nobody reads the logs", "context": ["user: here's a ramble for the blog, {idea}", "butler: Saved that blog idea."]}
+{"goal": 73, "intent": "blog_idea", "target": "none", "text": "add this to the ramble, it should also cover the boring wins", "context": ["user: ramble for the blog about {idea}", "butler: Got it, saved."]}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "is my draft done"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "has my ramble been turned into a draft yet"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "is the blog draft ready"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "did the draft from my ramble finish"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "uh is that post draft written up yet"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "any news on my ramble draft"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "read me the draft you made from my ramble"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "has the ramble about {idea} become a draft"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "where's my blog draft at"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "is the write up of yesterday's ramble finished"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "how's the draft coming along, the one from my rant"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "can I see the draft of my ramble now"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "did you turn my rambling into a post yet"}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "is it drafted", "context": ["user: here's a ramble for the blog, {idea}", "butler: Saved that blog idea."]}
+{"goal": 74, "intent": "out_of_scope", "target": "none", "text": "and is the draft of that done yet", "context": ["butler: Saved your ramble."]}
+{"goal": 75, "intent": "drop", "target": "none", "text": "what did I just copy"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "read me my clipboard"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "what's on the clipboard"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "tell me what I copied a minute ago"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "uh what's in my paste buffer right now"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "peek at the clipboard"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "can you look at what I just copied and tell me what it is"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "read back the last thing I copied"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "I copied something on the laptop, what is it"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "check my clipboard please"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "look at what I pasted"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "open the drop I just sent"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "what's that link I copied"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "clipboard"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "I just copied an error, what does it say"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "summarize whatever's on my clipboard"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "what did I paste into the drop"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "have a look at the snippet I copied, what's it about"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "is the thing I copied a url or what"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "read out the clipboard contents"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "so I copied a chunk of text, give me the gist"}
+{"goal": 75, "intent": "drop", "target": "none", "text": "and what's on the clipboard now", "context": ["user: what did I just copy", "butler: A link to a github issue about tmux."]}
+{"goal": 75, "intent": "drop", "target": "none", "text": "check it again, I copied something new", "context": ["butler: Your clipboard has a stack trace from cargo."]}
+{"goal": 76, "intent": "drop", "target": "none", "text": "what's in the photo I sent"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "look at the picture I just took"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "what is this photo of"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "describe the image I sent you"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "can you tell me what's in that pic"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "I sent you a photo of a whiteboard, read it to me"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "what does the screenshot say"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "uh check the photo I just dropped"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "read the text in the photo"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "what's on the label in the picture I sent"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "have a look at my last photo"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "I snapped the router's sticker, what's the password on it"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "tell me what you see in the image"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "what am I looking at in that picture"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "did you get my photo, what's in it"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "explain the screenshot I just shared"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "the picture I just sent, what is it"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "look at this photo and tell me the error"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "read me the receipt in that photo"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "scan the photo I sent for any text"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "what's the model number in the pic"}
+{"goal": 76, "intent": "drop", "target": "none", "text": "okay and what about the second photo", "context": ["user: what's in the photo I sent", "butler: A whiteboard with a diagram of three boxes."]}
+{"goal": 76, "intent": "drop", "target": "none", "text": "zoom in on the bottom bit, what does it say", "context": ["butler: It's a screenshot of a terminal with an error."]}
+{"goal": 77, "intent": "drop", "target": "none", "text": "turn that photo into a note"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "make a vault note from the photo I sent"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "save the whiteboard photo as a note"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "transcribe the photo into my notes"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "put the picture I just took into obsidian"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "can you make a note out of the image"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "file that screenshot as a note in the vault"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "uh write up the photo as a note please"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "photo to note"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "take the text from the picture and save it as a note"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "stick the photo I sent into my vault"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "convert my last photo to a note"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "the whiteboard pic, make that a vault page"}
+{"goal": 77, "intent": "drop", "target": "none", "text": "save it as a note", "context": ["user: what's in the photo I sent", "butler: A whiteboard listing three tasks for the weekend."]}
+{"goal": 77, "intent": "drop", "target": "none", "text": "put that in the vault", "context": ["butler: The photo shows a recipe card for banana bread."]}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send that to my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "push this to my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "can you send that over to my phone please"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "text me that"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send me the link"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "put that on my phone so I have it later"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send this to me"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "uh shoot that to my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "ping me that on my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send my phone the file"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "get that onto my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send {message} to my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "push a note to my phone saying {message}"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send it to the phone, not the laptop"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "I need that on my mobile"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "forward that to my phone would you"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "don't save it, just send it to me"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "not a ticket, send it to my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "drop that onto my phone"}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send it to me", "context": ["user: what did I just copy", "butler: A link to the tmux man page."]}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "put that on my phone", "context": ["user: what's in the photo I sent", "butler: A wifi password, hunter two."]}
+{"goal": 78, "intent": "push_phone", "target": "none", "text": "send that one to me too", "context": ["butler: Sent the link to your phone.", "user: and the other link"]}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "buzz my phone"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "buzz me"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "make my phone vibrate, I can't find it"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "ping my phone"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "send me a test notification"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "uh can you buzz the phone real quick"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "ring my phone"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "notify me"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "give my phone a nudge"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "send a notification to my phone saying {message}"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "push a notification so I know it works"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "buzz my phone with {message}"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "where's my phone, make it go off"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "fire a notification at me"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "alert my phone"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "do a test push"}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "again", "context": ["user: buzz my phone", "butler: Buzzed."]}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "tell me when {pane} is done"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "let me know when {pane} finishes"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "ping me once {pane} wraps up"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "buzz me when {pane} needs me"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "can you notify me when {pane} stops"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "uh keep an eye on {pane} and tell me when it's finished"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "give me a shout when {pane} is waiting on input"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "watch {pane} and let me know"}
+{"goal": 80, "intent": "schedule", "target": "issue", "text": "tell me when {issue} lands in review"}
+{"goal": 80, "intent": "schedule", "target": "issue", "text": "let me know when ticket {issue} is done"}
+{"goal": 80, "intent": "schedule", "target": "issue", "text": "notify me when the {issue_title} ticket moves"}
+{"goal": 80, "intent": "schedule", "target": "service", "text": "ping me when {service} is back up"}
+{"goal": 80, "intent": "schedule", "target": "service", "text": "let me know if {service} goes down"}
+{"goal": 80, "intent": "schedule", "target": "host", "text": "tell me when {host} comes back online"}
+{"goal": 80, "intent": "schedule", "target": "pane", "text": "when {pane} finishes, buzz me"}
+{"goal": 80, "intent": "schedule", "target": "none", "text": "alert me when the build is done"}
+{"goal": 80, "intent": "schedule", "target": "none", "text": "just tell me when it's done", "context": ["user: is {pane} done", "butler: Not yet, it's still running tests."]}
+{"goal": 80, "intent": "schedule", "target": "none", "text": "let me know when it finishes then", "context": ["butler: The agent is halfway through the migration."]}
+{"goal": 80, "intent": "schedule", "target": "service", "text": "tell me when it's back", "context": ["user: is {service} up", "butler: {service} is down."]}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "remind me in {duration} to {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "remind me to {task} in an hour"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "set a reminder for tomorrow morning to {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "can you remind me later to {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "uh at five remind me to {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "reminder, {task}, tonight"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "don't let me forget to {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "nudge me in twenty minutes about {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "set a timer for ten minutes"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "in half an hour tell me to {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "remind me on friday to {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "every monday remind me to {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "schedule a reminder to {task} after lunch"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "could you give me a reminder at three to {task}"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "I need a reminder to {task} before bed"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "ping me tomorrow about {task}"}
+{"goal": 81, "intent": "schedule", "target": "issue", "text": "remind me to look at {issue} tomorrow"}
+{"goal": 81, "intent": "schedule", "target": "project", "text": "remind me to check on {project} tonight"}
+{"goal": 81, "intent": "schedule", "target": "service", "text": "remind me to update {service} at the weekend"}
+{"goal": 81, "intent": "schedule", "target": "host", "text": "remind me to reboot {host} later"}
+{"goal": 81, "intent": "schedule", "target": "issue", "text": "remind me about the {issue_title} ticket on monday"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "set an alarm for six thirty"}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "remind me about that in an hour", "context": ["user: what's waiting on me", "butler: Two tickets in review and an agent asking a question."]}
+{"goal": 81, "intent": "schedule", "target": "none", "text": "remind me tomorrow then", "context": ["user: what bugs are open on {project}", "butler: Three open bugs."]}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "what reminders have I got"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "list my reminders"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "any reminders set for today"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "cancel my reminders"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "delete the reminder about {task}"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "what have I asked you to remind me about"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "clear all the reminders"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "uh did I set a reminder for tonight"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "what's scheduled for later"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "cancel the one at five"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "move my {task} reminder to tomorrow"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "read me my reminders"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "what jobs are scheduled"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "kill the recurring reminder"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "show me everything coming up that I scheduled"}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "cancel that reminder", "context": ["butler: I'll remind you in an hour to {task}."]}
+{"goal": 82, "intent": "schedule", "target": "none", "text": "actually scrap that one", "context": ["user: remind me at five to {task}", "butler: Reminder set for five."]}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "only buzz me when something's blocked"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "stop notifying me about reviews"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "turn off notifications for {project}"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "change my notification settings so I only hear about failures"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "don't buzz me after ten pm"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "mute notifications for an hour"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "I get too many pings, cut it down to the urgent stuff"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "can you make it so agents finishing don't notify me"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "uh quiet mode please, no more buzzing today"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "send fewer notifications"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "notify me about every ticket move from now on"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "stop pushing to my phone when an agent asks something"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "turn notifications for {service} alerts back on"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "do not disturb until tomorrow"}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "stop sending me those", "context": ["butler: Buzzed your phone, an agent is waiting."]}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "stop it"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "forget it"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "nah never mind then"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "cancel the whole thing"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "no no no stop"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "shush"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "okay that's enough"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "hold on don't do that"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "scrap that"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "nope, cancel"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "actually don't bother"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "shut up butler"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "wait wait stop"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "abort abort"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "leave it"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "stop talking"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "quiet"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "no don't"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "disregard that"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "uh, never mind, I'll do it myself"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "that's fine, stop there"}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "stop, don't", "context": ["user: kill {pane}", "butler: Close {pane}? Say yes to confirm."]}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "no, forget it", "context": ["user: move {issue} to done", "butler: Move {issue} to done?"]}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "don't, stop", "context": ["butler: Clean up {project}: two idle agents and three merged branches. Go ahead?"]}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "nah leave it", "context": ["user: restart {service}", "butler: Restart {service}? I'll hand that to an agent."]}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "stop that, I got the gist", "context": ["user: brief me", "butler: Okay, there are four things in review, the first is"]}
+{"goal": 100, "intent": "cancel", "target": "none", "text": "stop, stop, wrong one", "context": ["user: approve {issue}", "butler: Approve {issue}, moving it to done?"]}
+{"goal": 101, "intent": "choose", "target": "project2", "text": "the second one", "context": ["butler: Did you mean {project}, or {project2}?"]}
+{"goal": 101, "intent": "choose", "target": "project", "text": "first one please", "context": ["butler: Did you mean {project}, or {project2}?"]}
+{"goal": 101, "intent": "choose", "target": "project2", "text": "{project2}", "context": ["butler: Did you mean {project}, or {project2}?"]}
+{"goal": 101, "intent": "choose", "target": "project", "text": "uh {project} I guess", "context": ["user: how's the kit going", "butler: Did you mean {project}, or {project2}?"]}
+{"goal": 101, "intent": "choose", "target": "project2", "text": "the latter", "context": ["user: what changed this week on that one", "butler: Did you mean {project}, or {project2}?"]}
+{"goal": 101, "intent": "choose", "target": "project", "text": "the former please", "context": ["butler: Did you mean {project}, or {project2}?"]}
+{"goal": 101, "intent": "choose", "target": "pane", "text": "first of those", "context": ["butler: Did you mean {pane}, or {pane2}?"]}
+{"goal": 101, "intent": "choose", "target": "pane2", "text": "number two", "context": ["user: fill me in on the claude", "butler: Did you mean {pane}, or {pane2}?"]}
+{"goal": 101, "intent": "choose", "target": "pane2", "text": "option two", "context": ["user: say yes to the prompt", "butler: Did you mean {pane}, or {pane2}?"]}
+{"goal": 101, "intent": "choose", "target": "pane", "text": "go with the first agent", "context": ["user: hit enter in that agent", "butler: Did you mean {pane}, or {pane2}?"]}
+{"goal": 101, "intent": "choose", "target": "pane2", "text": "the other one, the second", "context": ["user: tell it to push", "butler: Did you mean {pane}, or {pane2}?"]}
+{"goal": 101, "intent": "choose", "target": "pane", "text": "{pane}", "context": ["butler: Did you mean {pane}, or {pane2}?"]}
+{"goal": 101, "intent": "choose", "target": "pane2", "text": "yes the second option", "context": ["user: answer the codex prompt", "butler: Did you mean {pane}, or {pane2}?"]}
+{"goal": 101, "intent": "choose", "target": "issue", "text": "{issue}", "context": ["user: move the sync one to review", "butler: Did you mean {issue}, or {issue2}?"]}
+{"goal": 101, "intent": "choose", "target": "issue2", "text": "the second ticket", "context": ["butler: Did you mean {issue}, or {issue2}?"]}
+{"goal": 101, "intent": "choose", "target": "issue", "text": "ticket {issue}, the first one", "context": ["user: approve the launch thing", "butler: Did you mean {issue}, or {issue2}?"]}
+{"goal": 101, "intent": "choose", "target": "issue2", "text": "number {issue2}", "context": ["butler: Did you mean {issue}, or {issue2}?"]}
+{"goal": 101, "intent": "choose", "target": "service", "text": "{service}", "context": ["user: is it up", "butler: Did you mean {service}, or {service2}?"]}
+{"goal": 101, "intent": "choose", "target": "service2", "text": "the second", "context": ["user: restart the photo one", "butler: Did you mean {service}, or {service2}?"]}
+{"goal": 101, "intent": "choose", "target": "host2", "text": "{host2} please", "context": ["user: is the box alive", "butler: Did you mean {host}, or {host2}?"]}
+{"goal": 101, "intent": "choose", "target": "host", "text": "{host}, the first", "context": ["butler: Did you mean {host}, or {host2}?"]}
+{"goal": 101, "intent": "choose", "target": "milestone", "text": "{milestone} one", "context": ["user: where are we on the launch", "butler: Did you mean {milestone}, or {milestone2}?"]}
+{"goal": 101, "intent": "choose", "target": "milestone2", "text": "the second milestone", "context": ["butler: Did you mean {milestone}, or {milestone2}?"]}
+{"goal": 101, "intent": "choose", "target": "checkout2", "text": "the other checkout, {checkout2}", "context": ["user: start a claude there", "butler: Did you mean {checkout}, or {checkout2}?"]}
+{"goal": 101, "intent": "choose", "target": "checkout", "text": "um the first", "context": ["user: what's happening in that checkout", "butler: Did you mean {checkout}, or {checkout2}?"]}
+{"goal": 101, "intent": "choose", "target": "project2", "text": "no not that, {project2}", "context": ["butler: Did you mean {project}, or {project2}?"]}
+{"goal": 101, "intent": "choose", "target": "pane", "text": "that one, the first agent", "context": ["user: kill it", "butler: Did you mean {pane}, or {pane2}?"]}
+{"goal": 101, "intent": "choose", "target": "issue2", "text": "the latter one I think", "context": ["butler: Did you mean {issue}, or {issue2}?"]}
+{"goal": 102, "intent": "status", "target": "project2", "text": "and {project2}?", "context": ["user: how's {project} doing", "butler: {project} has two tickets in review and one blocked."]}
+{"goal": 102, "intent": "status", "target": "project2", "text": "what about {project2}", "context": ["user: where are we on {project}", "butler: Most of it is done, one ticket in progress."]}
+{"goal": 102, "intent": "status", "target": "project2", "text": "okay same for {project2}", "context": ["user: give me a rundown of {project}", "butler: Quiet, nothing moved since monday."]}
+{"goal": 102, "intent": "status", "target": "issue2", "text": "and {issue2}", "context": ["user: where's {issue} at", "butler: {issue} is in review."]}
+{"goal": 102, "intent": "status", "target": "issue2", "text": "what about number {issue2} then", "context": ["user: what's {issue} about", "butler: It's about retrying the sender on timeout."]}
+{"goal": 102, "intent": "status", "target": "milestone2", "text": "and the {milestone2} milestone?", "context": ["user: how far along is {milestone}", "butler: {milestone} is four of seven done."]}
+{"goal": 102, "intent": "status", "target": "checkout2", "text": "and in {checkout2}", "context": ["user: what's happening in the {checkout} checkout", "butler: Two uncommitted files and a claude working."]}
+{"goal": 102, "intent": "status", "target": "project2", "text": "uh and how's {project2} looking", "context": ["user: status {project}", "butler: Three in progress, nothing blocked."]}
+{"goal": 102, "intent": "agent_recap", "target": "pane2", "text": "and {pane2}?", "context": ["user: fill me in on {pane}", "butler: It finished the migration and is waiting."]}
+{"goal": 102, "intent": "agent_recap", "target": "pane2", "text": "what about {pane2}", "context": ["user: is {pane} done", "butler: Yes, it committed and stopped."]}
+{"goal": 102, "intent": "agent_recap", "target": "pane2", "text": "same question for {pane2}", "context": ["user: what's {pane} asking me", "butler: It wants to know whether to push."]}
+{"goal": 102, "intent": "agent_recap", "target": "pane2", "text": "okay and the other agent, {pane2}", "context": ["user: catch me up on {pane}", "butler: It's still running the test suite."]}
+{"goal": 102, "intent": "agent_recap", "target": "pane", "text": "is it done yet", "context": ["user: fill me in on {pane}", "butler: It's halfway through the refactor."]}
+{"goal": 102, "intent": "agent_recap", "target": "pane", "text": "what's it doing now", "context": ["user: what's {pane} up to", "butler: Writing tests for the parser."]}
+{"goal": 102, "intent": "fleet_health", "target": "service2", "text": "and {service2}?", "context": ["user: is {service} running", "butler: {service} is up."]}
+{"goal": 102, "intent": "fleet_health", "target": "host2", "text": "what about {host2}", "context": ["user: is {host} alive", "butler: {host} is up and reachable."]}
+{"goal": 102, "intent": "fleet_health", "target": "service2", "text": "how about {service2} then", "context": ["user: is {service} ok", "butler: All good, up three days."]}
+{"goal": 102, "intent": "fleet_health", "target": "host2", "text": "and is {host2} online too", "context": ["user: can you reach {host}", "butler: Yes, {host} answered."]}
+{"goal": 102, "intent": "fleet_health", "target": "service", "text": "is it back now", "context": ["user: is {service} up", "butler: {service} is down."]}
+{"goal": 102, "intent": "fleet_health", "target": "host2", "text": "check {host2} as well", "context": ["user: how much disk is left on {host}", "butler: Forty percent free."]}
+{"goal": 102, "intent": "what_changed", "target": "project2", "text": "and on {project2}", "context": ["user: what moved on {project} this week", "butler: Two tickets closed and one new bug."]}
+{"goal": 102, "intent": "what_changed", "target": "project2", "text": "what about {project2} then", "context": ["user: what happened on {project} today", "butler: Nothing moved."]}
+{"goal": 102, "intent": "what_changed", "target": "issue2", "text": "and the story on {issue2}", "context": ["user: what's the history of {issue}", "butler: Created monday, in review since yesterday."]}
+{"goal": 102, "intent": "what_changed", "target": "none", "text": "and before that?", "context": ["user: what happened today", "butler: Three tickets moved to done."]}
+{"goal": 102, "intent": "what_changed", "target": "project2", "text": "same for {project2}", "context": ["user: anything new on {project} {when}", "butler: One ticket went to review."]}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "can you still reach the satellite on {host}"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "is {host} connected"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "can you see {host} right now"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "is {host} online"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "uh is my laptop {host} on the network"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "are you connected to {host}"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "can butler reach {host}"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "is {host} talking to you"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "ping {host}"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "is {host} on the tailnet at the moment"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "did {host} drop off"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "has {host} disconnected"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "is the {host} satellite up"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "check that {host} is reachable"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "is {host} awake"}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "why can't I hear you on {host}, is it connected"}
+{"goal": 103, "intent": "fleet_health", "target": "none", "text": "are all my machines connected"}
+{"goal": 103, "intent": "fleet_health", "target": "none", "text": "which of my machines are online"}
+{"goal": 103, "intent": "fleet_health", "target": "none", "text": "is everything reachable"}
+{"goal": 103, "intent": "fleet_health", "target": "host2", "text": "and {host2}?", "context": ["user: is {host} reachable", "butler: {host} is connected."]}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "is it back", "context": ["user: is {host} online", "butler: {host} isn't answering."]}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "switch speech to parakeet"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "use the bigger model for routing"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "change your voice"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "swap the speech model to whisper"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "can you talk faster"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "use qwen for the answers instead"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "turn the speaking speed down a bit"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "uh set the transcription to run on the gpu"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "change the wake word"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "go back to the old router model"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "use a british voice"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "make your replies shorter from now on"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "switch the cleanup model to something smaller"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "which model are you using to understand me"}
+{"goal": 104, "intent": "out_of_scope", "target": "none", "text": "and make it the default", "context": ["user: switch speech to parakeet", "butler: That's a settings change, I can't do it from here."]}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "turn on car mode"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "car mode"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "switch to driving mode"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "I'm driving, go to car mode"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "turn car mode off"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "exit car mode"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "uh put yourself in car mode please"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "make the buttons big, I'm in the car"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "hands free mode on"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "go into the driving view"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "can you enable car mode"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "I'm getting in the car, switch over"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "leave car mode, I've parked"}
+{"goal": 105, "intent": "out_of_scope", "target": "none", "text": "and keep it on till I'm home", "context": ["user: turn on car mode", "butler: Car mode is in the app, I can't switch it."]}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "what did I ask you earlier"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "what was the last thing I said"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "repeat what you just said"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "say that again"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "what did we talk about this morning"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "do you remember what I asked yesterday"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "uh what was that thing I told you before"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "what have I asked you today"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "go back to what we were discussing"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "remember that I prefer short answers"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "forget everything I said today"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "what was my first question"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "read me our conversation"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "what did you tell me about it last time"}
+{"goal": 106, "intent": "out_of_scope", "target": "none", "text": "and before that", "context": ["user: what did I ask you earlier", "butler: I don't keep a history of what you asked."]}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "write me a python script"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "write a bash one liner that renames all the jpegs"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "run ls in my home folder"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "what's the capital of portugal"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "tell me a joke"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "how are you today"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "install ripgrep"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "pip install requests"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "npm install in the frontend folder"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "update all my packages with pacman"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "how do I reverse a linked list"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "explain how async await works in rust"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "what's the weather like tomorrow"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "play some music"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "how many tablespoons in a cup"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "convert fifty miles to kilometres"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "what's twelve times seventeen"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "git push for me"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "commit everything and push"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "delete the node modules folder"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "cat the readme"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "grep for todo in the source"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "open vs code"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "what time is it in tokyo"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "set the thermostat to twenty"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "turn the living room lights off"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "who won the football last night"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "read me the news"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "write a haiku about kubernetes"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "draft an email to my landlord about the boiler"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "help me name my cat"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "what should I have for dinner"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "give me a recipe for banana bread"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "translate good morning into spanish"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "how do I center a div"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "what's the difference between tcp and udp"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "refactor this function to be async"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "write a unit test for the parser"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "generate a dockerfile for a node app"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "uh what's a good name for a rust crate that does diffing"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "are you sentient"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "thanks butler"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "good morning"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "you're useless sometimes you know that"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "chmod plus x the build script"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "kill process four three two one"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "show me my bash history"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "brew upgrade everything"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "cargo build in release mode"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "is python installed on this machine"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "what version of node do I have"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "tell me about the french revolution"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "order me a pizza"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "add milk to my shopping list"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "book a dentist appointment"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "how long would it take to drive to bristol"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "so like what do you think about tabs versus spaces"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "write me a regex that matches email addresses"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "summarize the rust book chapter on lifetimes"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "what's the square root of two"}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "and make it handle subfolders too", "context": ["user: write me a python script to rename photos", "butler: I can't write code myself, I can start an agent for that."]}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "okay then what about paris", "context": ["user: what's the capital of portugal", "butler: That's outside what I can do."]}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "fine, just run it yourself", "context": ["butler: I don't run shell commands, I can start an agent to do it."]}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "no I mean just answer it yourself", "context": ["user: how do I center a div", "butler: That's not something I can help with."]}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "and another one", "context": ["user: tell me a joke", "butler: I'm only here for your board, agents and homelab."]}
+{"goal": 107, "intent": "out_of_scope", "target": "none", "text": "then install it", "context": ["user: is python installed on this machine", "butler: I can't check that."]}
+{"goal": 79, "intent": "push_phone", "target": "none", "text": "once more, I still can't find it", "context": ["user: buzz my phone", "butler: Buzzed your phone."]}
+{"goal": 75, "intent": "drop", "target": "none", "text": "what does that error mean then", "context": ["user: what did I just copy", "butler: A rust compiler error about a borrowed value."]}
+{"goal": 76, "intent": "drop", "target": "none", "text": "read me the bit at the top", "context": ["user: look at the picture I just took", "butler: It's a printed letter from the council."]}
+{"goal": 83, "intent": "out_of_scope", "target": "none", "text": "and for agents too", "context": ["user: turn off notifications for {project}", "butler: Notification settings are in the app."]}
+{"goal": 103, "intent": "fleet_health", "target": "host", "text": "is it reachable now", "context": ["user: is {host} connected", "butler: No answer from {host}."]}

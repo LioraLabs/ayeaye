@@ -1,0 +1,337 @@
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "can you ask {pane} to {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "um let {pane} know {message}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "message {pane}: {message}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "hey butler send a message to {pane} saying {message}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "get {pane} to {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "have {pane} {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "okay so I need {pane} to {task} please"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "ping {pane} and ask it to {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell the, no sorry, {pane}, to {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "instruct {pane} to {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "relay this to {pane}: {message}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "I want to say something to {pane}. {message}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "{pane} needs to {task}, tell it"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "go tell {pane} to {task} would you"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "send {pane} the following, {message}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "ask {pane} whether it can {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "give {pane} a shout and tell it to {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "let {pane} know it should {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "say to {pane} {message}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "can you get {pane} to {task} before I'm back"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} yes go ahead and push"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "reply to {pane}, yeah do it, and then {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to stop what it's doing and {task}"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to stop what it's doing"}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell it to {task}", "context": ["user: what's {pane} doing", "butler: It finished the refactor and it's waiting."]}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "ok ask it to {task}", "context": ["user: fill me in on {pane}", "butler: It fixed two tests and stopped before the third."]}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "tell it {message}", "context": ["user: is {pane} done", "butler: Not yet, it's still on the migration."]}
+{"goal": 55, "intent": "tell_agent", "target": "pane", "text": "and tell it to push too", "context": ["user: tell {pane} to commit what it has", "butler: Sent."]}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "type continue into {pane}"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "nudge {pane}"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "give {pane} a nudge"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "tell {pane} it should keep at it"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to carry on"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "{pane} stalled, poke it"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "send continue to {pane}"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "kick {pane} along will you"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "can you prod {pane}, it's gone quiet"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "uh type go on into {pane}"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "get {pane} moving again"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "{pane} keep going"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "just write keep going in {pane}"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "poke {pane} and say carry on please"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "nudge the, uh, {pane} along"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to pick up where it left off"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "{pane} has stalled again can you type continue into it"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "wake {pane} up and tell it to crack on"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "resume {pane}, it's just sitting there"}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "tell it to carry on", "context": ["user: what's {pane} up to", "butler: It paused after the first test file."]}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "give it a nudge", "context": ["butler: {pane} has been idle for twenty minutes."]}
+{"goal": 56, "intent": "tell_agent", "target": "pane", "text": "type continue", "context": ["user: is {pane} done", "butler: No, it stopped halfway through the migration."]}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "say yes to {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "answer no to whatever {pane} is asking"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "yes to {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "{pane} is asking something, just say yes"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "accept the prompt on {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "decline the prompt in {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "say no to {pane}, it shouldn't do that"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "hit yes on {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "click yes for {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "answer the prompt in {pane} with a yes"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "the prompt on {pane}, yes"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "respond y to {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "reply no to the question in {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "uh just confirm the prompt for {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "okay so {pane} wants a yes or no, give it a no"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "go ahead and say yes on the prompt from {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "yeah answer yes to {pane}, wait no, answer no"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "{pane} yes"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "pick yes on {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "send a yes to the prompt {pane} is showing"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "say yes to it, I mean {pane}"}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "yes", "context": ["user: what's {pane} asking me", "butler: It wants to know whether to overwrite the lockfile."]}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "no, say no", "context": ["user: what does {pane} want", "butler: It's asking if it should delete the old migrations."]}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "go on then, say yes", "context": ["user: fill me in on {pane}", "butler: It's waiting on a yes or no to push to main."]}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "answer yes", "context": ["user: anything on {pane}", "butler: It has a prompt open asking to run the migration."]}
+{"goal": 57, "intent": "answer_prompt", "target": "pane", "text": "yeah say yes to that", "context": ["user: is {pane} done", "butler: Nearly, it's asking whether to commit."]}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "pick {option} on the prompt in {pane}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "choose option three for {pane}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "go with the second option on {pane}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "{pane} has a menu up, select number one"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "select {option} in {pane}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "answer {pane} with option two"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "for {pane} pick the first one"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "um on {pane} go with three"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "{pane}, option one please"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "choose the last option on the menu in {pane}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "the prompt in {pane}, I want option two"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "pick two, the one that keeps the tests, on {pane}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "hit option one for {pane}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "can you pick {option} for {pane}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "on the question {pane} has up just go with the default"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "option two for {pane}, no, option three"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "{pane} wants me to pick between options, take the first"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "number two on {pane}"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "on {pane} go with the first option I guess"}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "pick option two", "context": ["user: what's {pane} asking", "butler: It's offering three options: rebase, merge, or abort."]}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "the second one", "context": ["user: what does {pane} want", "butler: It's showing a menu with two choices, keep the file or delete it."]}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "go with option two", "context": ["user: read me the prompt on {pane}", "butler: Option one, run the full suite. Option two, run only the failing tests."]}
+{"goal": 58, "intent": "answer_prompt", "target": "pane", "text": "number three", "context": ["user: what's {pane} stuck on", "butler: A menu with three ways to fix the conflict."]}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "allow {pane} to run that"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "let {pane} run it"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "give {pane} permission"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "{pane} wants permission, grant it"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "always allow for {pane}"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "approve the command {pane} wants to run"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "deny the permission prompt on {pane}"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "yeah let {pane} go ahead with that command"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "okay {pane} can edit that file, allow it"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "allow it once on {pane}"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "don't let {pane} run that, say no"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "permit {pane} to do the install"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "um {pane}'s asking to run the tests, allow it"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "grant the permission for {pane}, just this once"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "let {pane} through"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "accept the permission request from {pane}"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "let {pane} do what it's asking"}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "let it run that", "context": ["user: what's {pane} asking me", "butler: It wants permission to run npm install."]}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "allow it", "context": ["user: what's {pane} waiting on", "butler: Permission to edit the config file."]}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "yeah allow that", "context": ["user: is anything waiting on me", "butler: {pane} wants to run a shell command."]}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "always allow", "context": ["user: read me the prompt on {pane}", "butler: A permission menu: allow once, always allow, or deny."]}
+{"goal": 59, "intent": "answer_prompt", "target": "pane", "text": "deny it", "context": ["butler: {pane} is asking to delete the build folder."]}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "hit enter in {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "press {key} in {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "escape out of the prompt on {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "send an enter to {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "tap return on {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "press escape on {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "can you just hit enter for {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "{pane} needs an enter"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "send {key} to {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "hit tab in {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "press the up arrow in {pane} then enter"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "uh in {pane} hit {key}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "mash enter on {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "key {key} into {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "give {pane} an escape"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "{pane} hit return please"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "press enter over in {pane}"}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "hit enter", "context": ["user: what's {pane} doing", "butler: It's sitting at a press enter to continue screen."]}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "escape out of that", "context": ["user: what's {pane} showing", "butler: A diff viewer, waiting for a key."]}
+{"goal": 60, "intent": "answer_prompt", "target": "pane", "text": "press {key}", "context": ["user: fill me in on {pane}", "butler: It's paused on a confirm screen."]}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "control c {pane}"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "ctrl c {pane}, it's stuck"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "interrupt {pane}"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "send a control c to {pane}"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "{pane} is looping, break it"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "hit escape on {pane}, it's going the wrong way"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "interrupt {pane} mid run, don't close it"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "{pane} has been spinning for ages, ctrl c it"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "break out of whatever {pane} is doing"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "can you interrupt {pane} please it's stuck in a loop"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "cancel the command {pane} is running"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "abort what {pane} is running right now"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "uh {pane} is hung, send it control c"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "interrupt the, no, {pane}"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "esc {pane}, it's off track"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "{pane} is stuck, interrupt it"}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "control c it", "context": ["user: what's {pane} doing", "butler: It's been running the same test over and over for ten minutes."]}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "interrupt it", "context": ["user: is {pane} done", "butler: No, it looks stuck on a hung build."]}
+{"goal": 61, "intent": "answer_prompt", "target": "pane", "text": "ctrl c that", "context": ["butler: {pane} has been on the same step for half an hour."]}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "kill {pane}, it's done"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "close {pane}"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "shut {pane} down"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "stop {pane} right now, close it"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "get rid of {pane}"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "close out {pane}, we're finished"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "kill off {pane} please"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "{pane} can go, close it"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "I'm done with {pane}, kill it"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "exit {pane}"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "terminate {pane}"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "can you close down {pane} for me"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "nuke {pane}"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "kill the pane, I mean {pane}"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "stop {pane} for good"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "kill {pane}, just that one"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "close {pane} and leave the rest alone"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "stop {pane} it's done its job"}
+{"goal": 62, "intent": "stop_agent", "target": "pane2", "text": "shut down {pane}, no wait, close {pane2}"}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "close it then", "context": ["user: is {pane} done", "butler: Yes, it finished and pushed."]}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "kill it", "context": ["user: what's {pane} doing", "butler: Nothing, it's been idle since lunch."]}
+{"goal": 62, "intent": "stop_agent", "target": "pane", "text": "great, shut it down", "context": ["user: fill me in on {pane}", "butler: It merged the branch and it's sitting idle."]}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "tell the helpers under {pane} to stop"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "call off the subagents in {pane}"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "{pane} has too many helpers going, tell them to stop"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "stop the subagents {pane} spawned"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "ask {pane} to stop its subagents"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to call its helpers back"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "can you get {pane} to kill its subagents"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "make {pane} wind down its helpers"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "tell {pane} to cancel the background agents"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "the helpers in {pane} can stop now"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "uh {pane}, tell its subagents to knock it off"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "stop the crew under {pane}"}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "tell them to stop", "context": ["user: what are the helpers in {pane} doing", "butler: Three subagents are still running searches."]}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "tell the helpers to stop", "context": ["user: are the subagents under {pane} done", "butler: Two are still going."]}
+{"goal": 63, "intent": "tell_agent", "target": "pane", "text": "call them off", "context": ["user: what's the crew in {pane} up to", "butler: Four helpers, all reading the same files."]}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "fire up {agent} in {checkout} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "start a claude in {checkout} and have it {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "codex", "text": "get a codex going on {project} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "spin up an agent in {checkout}, {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "{agent}", "text": "can you launch {agent} on {project} and get it to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "I need someone to {task} in {checkout}, start a claude"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "new codex in {checkout}: {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "kick off {agent} in {checkout}, the task is {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "none", "text": "start an agent on {project} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "get an agent on {checkout} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "claude", "text": "put a claude on {project}, it should {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "um open a new codex in {checkout} and {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "spawn {agent} {checkout} {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "could you get a new agent going in {checkout} so it can {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "{checkout}, start {agent}, {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "I want a fresh claude in {checkout} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "codex", "text": "let's have codex {task} over in {project}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "start up claude, no make that codex, in {checkout} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "boot a claude in {checkout}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "none", "text": "fire off an agent to {task} in {project}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "{agent}", "text": "get {agent} working on {project}, I want it to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "new agent, {checkout}, {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "start a claude session in the {checkout} worktree and get it to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "codex", "text": "set up a codex on {project} to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "can I get an agent in {checkout} please, it needs to {task}"}
+{"goal": 64, "intent": "spawn_agent", "target": "project", "agent": "claude", "text": "start a claude there to {task}", "context": ["user: how's {project} going", "butler: Two tickets in progress, nothing blocked."]}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "get a codex in there to {task}", "context": ["user: what's happening in {checkout}", "butler: Nothing running, the last commit was yesterday."]}
+{"goal": 64, "intent": "spawn_agent", "target": "checkout2", "agent": "claude", "text": "and another one in {checkout2} doing the same", "context": ["user: fire up a claude in {checkout} to {task}", "butler: Started a claude in {checkout}."]}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "codex", "text": "get a codex on {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "{agent}", "text": "start {agent} on ticket {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "none", "text": "put an agent on {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "claude", "text": "have a claude pick up {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "{agent}", "text": "fire up {agent} for number {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "codex", "text": "spin up a codex to work {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue_title", "agent": "none", "text": "start someone on the {issue_title} ticket"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue_title", "agent": "claude", "text": "kick off a claude on the {issue_title} one"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "none", "text": "{issue} needs an agent, start one"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "{agent}", "text": "can you get {agent} going on {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue2", "agent": "none", "text": "start an agent on {issue}, no wait, {issue2}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "claude", "text": "launch claude to do ticket {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "codex", "text": "assign a new codex to {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue_title", "agent": "claude", "text": "um I want a claude working on the {issue_title} ticket"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "{agent}", "text": "spawn {agent} on {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "none", "text": "new agent for {issue} please"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "codex", "text": "get started on {issue} with a codex"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "claude", "text": "send a claude after {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "{agent}", "text": "have {agent} take {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "codex", "text": "throw a codex at {issue}"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "none", "text": "start an agent on the ticket {issue} please"}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "claude", "text": "get a claude on it", "context": ["user: where's {issue} at", "butler: Still in the backlog, nobody's on it."]}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "codex", "text": "start a codex on that", "context": ["user: what should I do next on {project}", "butler: {issue} is top of the backlog."]}
+{"goal": 65, "intent": "spawn_agent", "target": "issue", "agent": "none", "text": "put an agent on it", "context": ["user: find the ticket about {issue_title}", "butler: That's {issue}, in the backlog."]}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "launch a pi agent in {checkout}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "start pi in {checkout}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "spin up a pi in {checkout} to {task}"}
+{"goal": 66, "intent": "spawn_agent", "target": "project", "agent": "none", "text": "fire up pi on {project} and {task}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "can I get a pi agent going in {checkout}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "open pi in {checkout}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "new pi agent, {checkout}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "get pi to {task} in {checkout}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "use pi instead of claude in {checkout}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "start a pi coding agent in {checkout}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "I want pi not codex in {checkout} to {task}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "kick off a pie session over in {checkout}"}
+{"goal": 66, "intent": "spawn_agent", "target": "issue", "agent": "none", "text": "put a pi agent on {issue}"}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "start a pi agent in it", "context": ["user: what's happening in {checkout}", "butler: Nothing running there."]}
+{"goal": 66, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "actually make it pi", "context": ["user: start a claude in {checkout}", "butler: Start a claude in {checkout}, right?"]}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "start a claude on {host} in {checkout}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "fire up codex over on {host}, {checkout}, to {task}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "spin up an agent on {host} in {checkout}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "on {host} start {agent} in {checkout}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "get a codex going on {host} in the {checkout} checkout"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "I want claude running on {host} not here, in {checkout}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "launch {agent} remotely on {host} in {checkout} and {task}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "can you start an agent in {checkout} but on {host}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "{host}, {checkout}, new claude"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "start a claude in {checkout} using {host} so it can {task}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "put a codex on {host} in {checkout}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "spawn {agent} in {checkout} on {host}, it's got the gpu"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "uh run an agent over on {host}, in {checkout}, to {task}"}
+{"goal": 67, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "start a codex there in {checkout}", "context": ["user: is {host} up", "butler: {host} is up and idle."]}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "spawn a codex where I was yesterday", "context": ["user: what changed yesterday", "butler: Mostly {checkout}, three commits on the sync branch."]}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "start a claude there", "context": ["user: where was I working yesterday", "butler: In {checkout}."]}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "start an agent back where I left off", "context": ["user: what was I doing last night", "butler: You had a claude in {checkout} fixing the build."]}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "get a codex going in the same place as yesterday", "context": ["user: what happened yesterday", "butler: You spent the afternoon in {checkout}."]}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "start a claude back in {checkout} where I was yesterday"}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "pick up where I was yesterday, that's {checkout}, with a codex"}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "get {agent} going in {checkout}, same place as yesterday"}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "spawn an agent wherever I was last, I think {checkout}"}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "claude", "text": "open a claude in the checkout I used last night, {checkout}"}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "{agent}", "text": "fire up {agent} in yesterday's checkout, {checkout}, to {task}"}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "start an agent where I was working yesterday, um, {checkout} I think"}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "codex", "text": "same spot as yesterday please, {checkout}, new codex"}
+{"goal": 68, "intent": "spawn_agent", "target": "checkout", "agent": "none", "text": "start one where I was this morning to {task}", "context": ["user: what was I in this morning", "butler: {checkout}, on the retry branch."]}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "get an agent to rename these files"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "have an agent convert the pngs in my downloads to webp"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "hand this off to an agent, write me a bash script that backs up my dotfiles"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "get one of the agents to write my cover letter"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "find an agent to reorganise my photos folder by year"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "get some agent to fill in my expenses spreadsheet"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "have an agent draft an email to my landlord about the boiler"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "I need an agent to rename all the mp3s by artist"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "can you get one of the agents to make me a regex for phone numbers"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "hand off compressing the videos in my camera folder"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "get an agent to look up the best mechanical keyboard under a hundred quid"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "pass this to an agent, I want a script that resizes images"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "um get an ai on converting this pdf to markdown"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "have something translate my notes into spanish"}
+{"goal": 69, "intent": "out_of_scope", "target": "none", "text": "can an agent sort out my fish config, the prompt's broken"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "share my clipboard with {pane}"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "paste my clipboard into {pane}"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "send what I copied to {pane}"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "give {pane} whatever's on my clipboard"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "drop my clipboard into {pane}"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "can {pane} have the thing I just copied"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "pass the clipboard over to {pane}"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "type my clipboard into {pane}"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "forward the text I copied to {pane} and tell it to use that"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "uh paste what's on my clipboard over to {pane}"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "{pane} needs the error I copied, send it over"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "put the link I just copied into {pane}"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "clipboard to {pane}"}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "send that to {pane}", "context": ["user: what did I just copy", "butler: A stack trace from the sync service."]}
+{"goal": 70, "intent": "tell_agent", "target": "pane", "text": "paste my clipboard into it", "context": ["user: what's {pane} stuck on", "butler: It needs the API endpoint URL."]}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "send the last photo to {pane}"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "give {pane} the photo I just took"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "share that screenshot with {pane}"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "show {pane} the picture I sent"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "pass my latest photo to {pane}"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "forward the image I sent you to {pane}"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "{pane} should see the whiteboard photo, send it"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "can you drop the photo into {pane}"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "send the screenshot from my phone over to {pane}"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "upload that pic to {pane} and ask it to match the layout"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "the image I just sent, give it to {pane}"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "show the mockup photo to {pane}"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "um attach the photo I took to {pane}"}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "send it to {pane}", "context": ["user: what's in the photo I sent", "butler: A whiteboard sketch of the sync flow."]}
+{"goal": 71, "intent": "tell_agent", "target": "pane", "text": "send it the photo I just took", "context": ["user: what's {pane} working on", "butler: The settings page layout."]}
