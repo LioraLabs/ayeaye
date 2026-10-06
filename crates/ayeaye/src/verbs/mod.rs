@@ -216,15 +216,7 @@ pub const WRITERS: &[Writer] = &[
 /// The transcript as lowercase words, padded with spaces so whole-word phrases
 /// can be found by substring (see [`has`]).
 pub(super) fn words(text: &str) -> String {
-    let lower = text.to_lowercase().replace(['\'', '\u{2019}'], "");
-    let spaced: String = lower
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect();
-    format!(
-        " {} ",
-        spaced.split_whitespace().collect::<Vec<_>>().join(" ")
-    )
+    format!(" {} ", ayeaye_core::confirm::words(text))
 }
 
 /// Whether `phrase` is said as whole words in the output of [`words`].

@@ -67,16 +67,21 @@ const NEW_AGENT: &[&str] = &[
     "a fresh one",
 ];
 
+/// `text` as lowercase words joined by single spaces: apostrophes dropped,
+/// every other non-alphanumeric a break. The one normaliser for spoken text.
+pub fn words(text: &str) -> String {
+    let lower = text.to_lowercase().replace(['\'', '\u{2019}'], "");
+    let spaced: String = lower
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    spaced.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The whole utterance as a yes, a no or a "new one" (a hand-off's start of a
 /// new agent), or `None` when it is anything else.
 pub fn reply(text: &str) -> Option<Reply> {
-    let words: String = text
-        .to_lowercase()
-        .chars()
-        .filter(|c| *c != '\'' && *c != '\u{2019}')
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
-        .collect();
-    let said = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let said = words(text);
     if YES.contains(&said.as_str()) {
         Some(Reply::Yes)
     } else if NO.contains(&said.as_str()) {
