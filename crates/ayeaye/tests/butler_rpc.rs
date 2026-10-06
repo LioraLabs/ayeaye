@@ -1501,23 +1501,32 @@ async fn a_new_request_cancels_the_proposal() {
 }
 
 #[tokio::test]
-async fn an_interrupt_cancels_the_proposal_while_settled() {
+async fn an_interrupt_keeps_the_proposal_while_settled() {
     let Some(t) = Shell::new(Duration::from_secs(30)).await else {
         return;
     };
-    let v = t.propose().await;
-    assert_eq!(v["phase"], "settled");
+    t.propose().await;
     assert_eq!(t.f.post("interrupt", json!({})).await.0, 202);
-    assert!(
-        t.f.get().await["confirmations"]
-            .as_array()
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        t.f.get().await["confirmations"].as_array().unwrap().len(),
+        1
     );
-    let v = t.say("yes").await;
-    assert_eq!(last(&v)["text"], NOTHING_WAITING);
-    assert!(!t.typed_soon().await);
+    t.say("yes").await;
+    assert!(t.typed_soon().await);
     t.f.close().await;
+}
+
+#[tokio::test]
+async fn an_interrupt_keeps_an_x_or_y_waiting() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(unsure());
+    say(&f, "How's it going?").await;
+    let asked = fakes.kev().len();
+    assert_eq!(f.post("interrupt", json!({})).await.0, 202);
+    let v = say(&f, "the first one").await;
+    assert_eq!(last(&v)["text"], "SDF Kit has 2 issues in progress.");
+    assert_eq!(fakes.kev().len(), asked);
+    f.close().await;
 }
 
 #[tokio::test]
@@ -1715,4 +1724,91 @@ async fn a_satellite_pane_is_typed_into_through_the_hub() {
     assert!(typed, "{}", private.captured("work"));
     f.close().await;
     server.abort();
+}
+
+fn unsure() -> Value {
+    json!({"target": {"project:SDFKIT": 0.1, "project:LOOM": 0.09}})
+}
+
+#[tokio::test]
+async fn the_answer_to_an_x_or_y_finishes_the_original_request_without_kev() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(unsure());
+    let v = say(&f, "How's it going?").await;
+    assert_eq!(last(&v)["text"], "Did you mean SDF Kit, or Loom?");
+    let asked = fakes.kev().len();
+    let v = say(&f, "the first one").await;
+    assert_eq!(last(&v)["text"], "SDF Kit has 2 issues in progress.");
+    assert_eq!(fakes.kev().len(), asked);
+    // Not "it": the turns now name SDF Kit, so a follow-up would resolve.
+    fakes.script(unsure());
+    let v = say(&f, "How are things?").await;
+    assert_eq!(last(&v)["text"], "Did you mean SDF Kit, or Loom?");
+    let v = say(&f, "sdf kit").await;
+    assert_eq!(last(&v)["text"], "SDF Kit has 2 issues in progress.");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn an_answer_matching_neither_is_routed_afresh() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(unsure());
+    say(&f, "How's it going?").await;
+    let asked = fakes.kev().len();
+    fakes.script(json!({"intent": {"needs_me": 0.9, "status": 0.1}}));
+    say(&f, "what needs me").await;
+    assert!(fakes.kev().len() > asked);
+    // The slot is gone: "the first one" is routed, not resolved.
+    let routed_before = fakes.kev().len();
+    say(&f, "the first one").await;
+    assert!(fakes.kev().len() > routed_before);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn no_cancels_an_x_or_y_and_yes_asks_it_again() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(unsure());
+    say(&f, "How's it going?").await;
+    let v = say(&f, "yes").await;
+    assert_eq!(last(&v)["text"], "Did you mean SDF Kit, or Loom?");
+    let v = say(&f, "no").await;
+    assert_eq!(last(&v)["text"], "Okay, never mind.");
+    let before = fakes.kev().len();
+    say(&f, "the first one").await;
+    assert!(fakes.kev().len() > before);
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_misheard_name_says_what_was_heard() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(unsure());
+    let v = say(&f, "how's sdf kid looking").await;
+    let text = last(&v)["text"].as_str().unwrap().to_string();
+    assert!(text.starts_with("I heard \"sdf kid\". "), "{text}");
+    assert!(text.ends_with("Did you mean SDF Kit, or Loom?"), "{text}");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_follow_up_resolves_it_from_the_last_turns() {
+    let (f, fakes) = routed(None).await;
+    say(&f, "how's sdf kit going").await;
+    fakes.script(unsure());
+    let v = say(&f, "and how's it going now").await;
+    assert_eq!(last(&v)["text"], "SDF Kit has 2 issues in progress.");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn an_x_or_y_lapses() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(unsure());
+    say(&f, "How's it going?").await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let before = fakes.kev().len();
+    say(&f, "the first one").await;
+    assert!(fakes.kev().len() > before);
+    f.close().await;
 }

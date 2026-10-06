@@ -12,7 +12,8 @@ Exit: 0 all given bars pass, 1 a bar failed, 2 usage / fixture / router error.
 exec protocol (the hook a Rust client plugs into): --cmd is started once with
 shell=True and env BUTLER_EVAL_CANDIDATES=<abs path to candidates.json>. Per
 utterance the harness writes one JSON line {"text": str, "context": [str, ...]}
-to its stdin and reads one JSON line from its stdout:
+to its stdin (plus "asked": [id, id] on a row answering Butler's "A, or B?", which Butler resolves
+itself with route::choose) and reads one JSON line from its stdout:
   {"intent": str, "target": id|null, "agent": str|null, "intent_p": float, "target_p": float,
    "shortlist": [id, ...]}                      (shortlist optional)
 A reply not arriving within --exec-timeout seconds (whole line, not first byte) is a router error
@@ -285,7 +286,7 @@ def kev_router(cands, url, model):
     endpoint = url.rstrip("/") + "/v1/systemone"
     questions = kev_questions(cands)
 
-    def route(text, context):
+    def route(text, context, asked=None):
         state = kev_state(text, context)
         got, ms = kev_ask(endpoint, model, state, questions)
         (intent, ip), (target, tp), (agent, _) = got["intent"], got["target"], got["agent"]
@@ -309,7 +310,7 @@ def kev_shortlist_router(cands, url, model, calls=2, k=5):
     qs = kev_questions(cands)
     ask = lambda state, questions: kev_ask(endpoint, model, state, questions)
 
-    def route(text, context):
+    def route(text, context, asked=None):
         state = kev_state(text, context)
         if calls == 1:
             sl = [t for t, _ in shortlist(text, context, cands, None, k)]
@@ -335,7 +336,7 @@ def oracle_shortlist_router(cands, rows, k=5):
     """Diagnostic only: true intent, top-1 of the shortlist as target, its score as confidence."""
     by = {r["text"]: r for r in rows}
 
-    def route(text, context):
+    def route(text, context, asked=None):
         r = by[text]
         kinds = cands["intents"][r["intent"]]["target_kinds"]
         sl = shortlist(text, context, cands, kinds, k) if kinds else []
@@ -377,7 +378,7 @@ def embed_router(cands, url, model):
 
     intents = list(cands["intents"])
 
-    def route(text, context):
+    def route(text, context, asked=None):
         qs, ms = embed([f"Instruct: {EMBED_TASK}\nQuery: " + "\n".join([*context, text])])
         q = qs[0]
         iscore = {n: max(dot(q, v) for (m, _), v in zip(idocs, ivec) if m == n) for n in intents}
@@ -398,12 +399,12 @@ def exec_router(cands_path, cmd, timeout=30):
     fd = p.stdout.fileno()
     buf = b""
 
-    def route(text, context):
+    def route(text, context, asked=None):
         nonlocal buf
         t = time.perf_counter()
         deadline = t + timeout
         try:
-            p.stdin.write(json.dumps({"text": text, "context": context}) + "\n")
+            p.stdin.write(json.dumps({"text": text, "context": context, **({"asked": asked} if asked else {})}) + "\n")
             p.stdin.flush()
             # raw fd reads: a half line must run into the deadline, not block a buffered readline
             while b"\n" not in buf:
@@ -586,7 +587,7 @@ def run(rows, route, warmup):
         route(rows[0]["text"], rows[0].get("context", []))
     preds, ms = [], []
     for r in rows:
-        p = route(r["text"], r.get("context", []))
+        p = route(r["text"], r.get("context", []), r.get("asked"))
         ms.append(p.pop("ms", 0.0))  # routers time their own round trip
         preds.append(p)
     return preds, ms
@@ -653,6 +654,10 @@ def validate(cands, rows):
                 errs.append(f"{i}: target {t} kind outside {r['intent']} target_kinds")
         if "agent" in r and (r["agent"] not in cands["agents"] or r.get("intent") != "spawn_agent"):
             errs.append(f"{i}: bad agent {r['agent']} (only spawn_agent rows, known agents)")
+        asked = r.get("asked")
+        if asked is not None and not (isinstance(asked, list) and len(asked) == 2
+                                      and all(a in cands["targets"] for a in asked) and r.get("intent") == "choose"):
+            errs.append(f"{i}: asked must be two known target ids on a choose row")
         if r.get("ambiguous") and not r.get("accept"):
             errs.append(f"{i}: ambiguous row without accept")
         text = r.get("text", "").strip().lower()
@@ -669,7 +674,7 @@ def validate(cands, rows):
 def oracle(rows):
     by = {r["text"]: r for r in rows}
 
-    def route(text, context):
+    def route(text, context, asked=None):
         r = by[text]
         return {"intent": r["intent"], "target": r["target"], "agent": r.get("agent"),
                 "intent_p": 1.0, "target_p": 1.0}
@@ -712,7 +717,7 @@ def self_test(cands, rows, cands_path):
     assert mm["target_acc"] == 0, "targeted intent keeps its target"
 
     const = {"intent": "status", "target": None, "agent": None, "intent_p": .5, "target_p": .5}
-    p, ms = run(rows, lambda text, context: dict(const), 0)
+    p, ms = run(rows, lambda text, context, asked=None: dict(const), 0)
     assert failures(score_run(cands, rows, p, ms), **bars), "constant router passed the bars"
 
     assert abs(auroc([.9, .5, .6, .1], [1, 1, 0, 0]) - 0.75) < 1e-9, "auroc"
@@ -735,6 +740,14 @@ def self_test(cands, rows, cands_path):
         assert main_quiet([*args, "--cmd", bad]) == 1, "main: constant stub should fail"
     finally:
         del os.environ["STUB"]
+
+    # exec rows carry "asked" through to the command, and only when present
+    echo = exec_router(cands_path, stub_cmd("import sys,json;[print(json.dumps({'intent':'x','target':json.dumps(json.loads(l).get('asked'))}),flush=True) for l in sys.stdin]"), timeout=5)
+    try:
+        assert echo("t", [], ["a", "b"])["target"] == '["a", "b"]', "exec asked passthrough"
+        assert echo("t", [])["target"] == "null", "exec omits asked"
+    finally:
+        echo.close()
 
     # leakage guard: a near-copy of an intent example is refused
     ex = next(iter(cands["intents"].values()))["examples"][0]

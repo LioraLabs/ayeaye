@@ -1095,7 +1095,7 @@ function observeSpeech(snapshot, previous){
 }
 $('#voiceStart').onclick=()=>{voiceActive=true;speechSeen=speechKey(chatSnapshot);speechLast=speechReply(chatSnapshot);speechPhase='Ready';$('#speechError').hidden=true;renderSpeech();};
 $('#voiceEnd').onclick=endVoice;
-$('#speechStop').onclick=()=>{bargeIn();stopSpeech();};
+$('#speechStop').onclick=()=>{stopSpeech();};
 $('#speechReplay').onclick=()=>{if(speechLast)speakReply(speechLast);};
 $('#speechPause').onclick=()=>{if(!speechAudio)return;if(speechAudio.paused)playSpeech(speechAudio,speechEpoch);else{speechAudio.pause();speechPhase='Paused';renderSpeech();}};
 $('#speechPace').onchange=()=>stopSpeech('Pace changed · Replay');
@@ -1257,11 +1257,6 @@ async function chatAction(action,body={}){
   try{const result=await chatRequest(action,body);if(action==='reset') chatPending=null;applyChat(result.snapshot);}
   catch(error){chatError=error.message;}
   finally{chatWriting=false;renderChatControls();}
-}
-// barge-in: cancel a held readback only while it is still being spoken
-function bargeIn(){
-  if(!chatSnapshot?.confirmations?.length||!['Generating…','Speaking','Paused','Tap Play'].includes(speechPhase))return;
-  chatRequest('interrupt',{}).then(r=>applyChat(r.snapshot)).catch(()=>{});
 }
 async function sendChat(){
   const text=$('#chatDraft').value, revision=chatRevision;
@@ -3555,7 +3550,7 @@ async function carDictated(text){
 
 // ---- recording ------------------------------------------------------------
 async function startRec(destination=sel){
-  bargeIn();stopSpeech();
+  stopSpeech();
   if(busy || rec) return;
   if(rambling || rambleOpening) return msg('Finish the ramble before dictating.', true);
   const pane = destination;

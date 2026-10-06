@@ -118,6 +118,8 @@ struct State {
     /// cancellation work on any `Pending` variant; only `Slot::confirm` is
     /// specific to `Confirm`.
     slot: Slot,
+    /// What to say if the confirmed write now in flight is cut off.
+    sending: Option<String>,
 }
 impl State {
     fn id(&mut self) -> String {
@@ -173,6 +175,8 @@ impl State {
         self.view.phase = "offline";
         self.view.error = Some(error.clone());
         self.view.confirmations.clear();
+        self.slot.clear();
+        self.sending = None;
         self.pending.clear();
         self.turn_deadline = None;
         if let Some((id, _)) = self.held.take() {
@@ -316,6 +320,7 @@ impl Manager {
                 turn_deadline: None,
                 held: None,
                 slot: Slot::default(),
+                sending: None,
             })),
             launch,
             app: Mutex::new(None),
@@ -339,21 +344,19 @@ impl Manager {
         if self.route.is_some() {
             // The route path's confirmations are the slot, so a lapsed one
             // disappears on read.
-            view.confirmations = s
-                .slot
-                .current(now_ms())
-                .map(
-                    |(confirm::Pending::Confirm { id, write }, expires_at)| Confirmation {
+            view.confirmations = match s.slot.current(now_ms()) {
+                Some((confirm::Pending::Confirm { id, write }, expires_at)) => {
+                    vec![Confirmation {
                         id: id.clone(),
                         title: write.title(),
                         message: write.body().into(),
                         expires_at,
                         rpc_id: String::new(),
                         deadline: Instant::now(),
-                    },
-                )
-                .into_iter()
-                .collect();
+                    }]
+                }
+                Some((confirm::Pending::Clarify(_), _)) | None => Vec::new(),
+            };
         }
         view
     }
@@ -392,6 +395,7 @@ impl Manager {
                 if reset || !s.view.connected {
                     self.abort_task();
                     s.slot.clear();
+                    s.sending = None;
                     s.view.generation += 1;
                     s.view.version += 1;
                     s.view.connected = true;
@@ -424,23 +428,39 @@ impl Manager {
                     ));
                 }
                 let now = now_ms();
-                let waiting = s
-                    .slot
-                    .current(now)
-                    .map(|(confirm::Pending::Confirm { id, .. }, _)| id.clone());
+                let pending = s.slot.current(now).map(|(p, _)| p.clone());
                 let said = confirm::reply(&request.text);
                 let mut confirmed = None;
-                match (waiting, said) {
-                    (Some(id), Some(confirm::Reply::Yes)) => confirmed = s.slot.confirm(&id, now),
-                    (Some(_), Some(confirm::Reply::No)) => {
+                let mut asked = None;
+                match (pending, said) {
+                    (Some(confirm::Pending::Confirm { id, .. }), Some(confirm::Reply::Yes)) => {
+                        confirmed = s.slot.confirm(&id, now)
+                    }
+                    (Some(confirm::Pending::Confirm { .. }), Some(confirm::Reply::No)) => {
                         s.slot.clear();
                         s.answer_aside(&request.text, WONT_SEND);
                         drop(s);
                         return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
                     }
-                    // A new request cancels what was waiting.
-                    (Some(_), None) => {
+                    (Some(confirm::Pending::Clarify(_)), Some(confirm::Reply::No)) => {
                         s.slot.clear();
+                        s.answer_aside(&request.text, NEVER_MIND);
+                        drop(s);
+                        return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
+                    }
+                    // A yes does not say which; ask again and keep waiting.
+                    (Some(confirm::Pending::Clarify(c)), Some(confirm::Reply::Yes)) => {
+                        s.answer_aside(&request.text, &c.question());
+                        drop(s);
+                        return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
+                    }
+                    // A new request cancels a confirmation; a clarification is answered.
+                    (Some(confirm::Pending::Confirm { .. }), None) => {
+                        s.slot.clear();
+                    }
+                    (Some(confirm::Pending::Clarify(c)), None) => {
+                        s.slot.clear();
+                        asked = Some(c);
                     }
                     (None, Some(_)) => {
                         s.answer_aside(&request.text, NOTHING_WAITING);
@@ -468,6 +488,7 @@ impl Manager {
                 let deadline = Instant::now() + self.limits.route;
                 let text = request.text;
                 if let Some(confirmed) = confirmed {
+                    s.sending = Some(sending(&confirmed));
                     return Ok(self.launch(
                         s,
                         generation,
@@ -476,19 +497,26 @@ impl Manager {
                     ));
                 }
                 let pipeline = Arc::clone(pipeline);
-                let work = async move { pipeline.answer(&text, &history, deadline).await };
+                let work = async move {
+                    match asked {
+                        Some(c) => pipeline.resume(c, &text, &history, deadline).await,
+                        None => pipeline.answer(&text, &history, deadline).await,
+                    }
+                };
                 Ok(self.launch(s, generation, id, work))
             }
             "interrupt" => {
                 let _: Empty = parse(body)?;
                 let mut s = self.state.lock().unwrap();
-                // Barge-in mid-readback happens while settled, so this is not
-                // tied to a running request.
-                if s.slot.clear() {
-                    s.view.version += 1;
-                }
+                // A pending confirmation or question survives an interrupt:
+                // only a new request, a no, or expiry cancels it.
                 if s.view.phase == "running" {
                     self.abort_task();
+                    if let Some(line) = s.sending.take() {
+                        s.message(
+                            &json!({"role":ASSISTANT_ROLE,"content":line,"stopReason":"stop"}),
+                        );
+                    }
                     s.view.phase = "interrupted";
                     s.view.notice = None;
                     s.view.version += 1;
@@ -526,6 +554,7 @@ impl Manager {
                     return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
                 }
                 let confirmed = s.slot.confirm(&request.id, now).ok_or_else(unknown)?;
+                s.sending = Some(sending(&confirmed));
                 let (id, generation) = s.begin();
                 Ok(self.launch(s, generation, id, execute(confirmed, Arc::clone(pipeline))))
             }
@@ -1025,6 +1054,7 @@ async fn read_event(
     }
 }
 
+const NEVER_MIND: &str = "Okay, never mind.";
 const WONT_SEND: &str = "Okay, I won't do it.";
 const NOTHING_WAITING: &str = "There's nothing waiting for a yes or no, so I didn't do anything.";
 
@@ -1086,6 +1116,23 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
         reply,
         trace: Trace::default(),
         proposal: None,
+        clarify: None,
+    }
+}
+/// What to say if `confirmed` is cut off in flight.
+fn sending(confirmed: &Confirmed) -> String {
+    match confirmed.write() {
+        Write::Tell { to, .. } => unsure(to, "the send was interrupted"),
+        Write::Move { key, .. } => format!(
+            "I'm not sure {key} moved: it was interrupted. I won't retry it; check the board."
+        ),
+        Write::Capture { .. } => "I'm not sure the ticket was made: it was interrupted. I won't retry it; check the board.".to_string(),
+        Write::BlogIdea { .. } => {
+            "I'm not sure the idea was saved: it was interrupted. I won't retry it.".to_string()
+        }
+        Write::Notify { .. } | Write::Push { .. } => {
+            "I'm not sure that reached your phone: it was interrupted. I won't retry it.".to_string()
+        }
     }
 }
 
@@ -1151,9 +1198,11 @@ async fn settle_route(
         }
     };
     let mut proposal = None;
+    let mut clarify = None;
     let reply = match tokio::time::timeout(limits.route + OVERRUN, work).await {
         Ok(Ok(done)) => {
             proposal = done.proposal;
+            clarify = done.clarify;
             json!({"role":ASSISTANT_ROLE,"content":done.reply,"stopReason":"stop"})
         }
         Ok(Err(())) => json!({
@@ -1170,12 +1219,16 @@ async fn settle_route(
     };
     let mut s = state.lock().unwrap();
     if current(&s) {
+        s.sending = None;
         s.message(&reply);
+        let expires = now_ms() + (limits.confirmation.as_millis() as u64).min(TTL_MS);
         if let Some(write) = proposal {
             let id = s.id();
-            let wait = (limits.confirmation.as_millis() as u64).min(TTL_MS);
             s.slot
-                .hold(confirm::Pending::Confirm { id, write }, now_ms() + wait);
+                .hold(confirm::Pending::Confirm { id, write }, expires);
+        }
+        if let Some(c) = clarify {
+            s.slot.hold(confirm::Pending::Clarify(c), expires);
         }
         s.view.phase = "settled";
         s.view.notice = None;
@@ -1416,6 +1469,7 @@ fn consume(s: &mut State, event: Value, limits: Limits) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::verbs::App;
 
     #[test]
     fn a_board_write_that_timed_out_is_unsure_not_refused() {
@@ -1450,6 +1504,74 @@ mod tests {
         let manager = Manager::route(pipeline, Limits::default());
         manager.configure_app("http://127.0.0.1:9".into(), "t".into());
         assert!(manager.route.as_ref().unwrap().app().is_none());
+    }
+
+    fn held(manager: &Manager, id: &str) {
+        let write = Write::Tell {
+            pane: "p".into(),
+            to: "work pane".into(),
+            text: "hi".into(),
+            relay: false,
+        };
+        let mut s = manager.state.lock().unwrap();
+        let expires = now_ms() + 60_000;
+        s.slot.hold(
+            confirm::Pending::Confirm {
+                id: id.into(),
+                write,
+            },
+            expires,
+        );
+    }
+
+    #[test]
+    fn fail_clears_the_pending_slot() {
+        let manager = Manager::build(Err(String::new()), None, Limits::default());
+        held(&manager, "c1");
+        let mut s = manager.state.lock().unwrap();
+        s.fail("gone");
+        assert!(s.slot.current(now_ms()).is_none());
+    }
+
+    #[tokio::test]
+    async fn interrupting_a_confirmed_send_says_it_may_not_have_arrived() {
+        // Accepts the connection and never answers.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok(conn) = listener.accept().await {
+                held.push(conn);
+            }
+        });
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline = Pipeline::from_settings(&settings, "cliban".into())
+            .unwrap()
+            .with_app(Some(App::new(base, Some("token".into()))));
+        let manager = Manager::route(pipeline, Limits::default());
+        let route = Arc::clone(manager.route.as_ref().unwrap());
+        manager.apply_route(&route, "start", b"{}").await.unwrap();
+        held(&manager, "c1");
+        manager
+            .apply_route(&route, "confirm", br#"{"id":"c1","confirmed":true}"#)
+            .await
+            .unwrap();
+        assert_eq!(manager.snapshot().phase, "running");
+        manager
+            .apply_route(&route, "interrupt", b"{}")
+            .await
+            .unwrap();
+        let v = manager.snapshot();
+        assert_eq!(v.phase, "interrupted");
+        assert!(
+            v.messages
+                .back()
+                .unwrap()
+                .text
+                .starts_with("I'm not sure that reached the work pane"),
+            "{:?}",
+            v.messages.back().map(|m| &m.text)
+        );
     }
 
     fn panics() -> Answer {

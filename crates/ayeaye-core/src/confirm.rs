@@ -11,6 +11,8 @@
 //! Times are milliseconds since the UNIX epoch, handed in by the caller; this
 //! crate reads no clock.
 
+use crate::route::{self, Target};
+
 /// How long a confirmation waits before it lapses.
 pub const TTL_MS: u64 = 60_000;
 
@@ -136,13 +138,38 @@ impl Write {
 
 /// What Butler is waiting on.
 ///
-/// A new variant needs one match arm wherever `Pending::Confirm` is
-/// destructured (the compiler lists them). [`Slot`]'s hold, clear, current and
-/// every cancellation are variant-agnostic; [`Slot::confirm`] only ever yields
-/// a `Confirm`.
+/// A new variant needs one match arm wherever `Pending` is destructured (the
+/// compiler lists them). [`Slot`]'s hold, clear, current and every
+/// cancellation are variant-agnostic; [`Slot::confirm`] only ever yields a
+/// `Confirm`, and a `Clarify` is answered by [`route::choose`], never by
+/// [`reply`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pending {
     Confirm { id: String, write: Write },
+    Clarify(Clarification),
+}
+
+/// The question Butler asked, and the request it will finish once answered:
+/// `intent` and the user's original `text`. `options` are the two targets
+/// offered, best first; `heard` is the misheard name, when there was one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clarification {
+    pub intent: String,
+    pub text: String,
+    pub options: Vec<Target>,
+    pub heard: Option<String>,
+}
+
+impl Clarification {
+    /// "Did you mean A, or B?", prefixed with what was heard when it was a name.
+    pub fn question(&self) -> String {
+        let said = self.options.iter().map(route::spoken).collect::<Vec<_>>();
+        let ask = format!("Did you mean {}?", said.join(", or "));
+        match &self.heard {
+            Some(h) => format!("I heard \"{h}\". {ask}"),
+            None => ask,
+        }
+    }
 }
 
 /// A write the user said yes to. Only [`Slot::confirm`] makes one.
@@ -189,6 +216,7 @@ impl Slot {
         }
         match self.held.take()? {
             (Pending::Confirm { write, .. }, _) => Some(Confirmed(write)),
+            (Pending::Clarify(_), _) => None,
         }
     }
 }
@@ -267,10 +295,43 @@ mod tests {
 
     #[test]
     fn the_card_shows_the_recipient_and_the_exact_text() {
-        let write = match tell() {
-            Pending::Confirm { write, .. } => write,
+        let Pending::Confirm { write, .. } = tell() else {
+            unreachable!()
         };
         assert_eq!(write.title(), "Send to the codex agent");
         assert_eq!(write.body(), "run the tests");
+    }
+
+    fn clarify(heard: Option<&str>) -> Clarification {
+        Clarification {
+            intent: "status".into(),
+            text: "how's sdf kid".into(),
+            options: vec![
+                Target::project("SDFKIT", "SDF Kit"),
+                Target::service("immich"),
+            ],
+            heard: heard.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn the_question_offers_both_and_says_what_was_heard() {
+        assert_eq!(clarify(None).question(), "Did you mean SDF Kit, or immich?");
+        assert_eq!(
+            clarify(Some("sdf kid")).question(),
+            "I heard \"sdf kid\". Did you mean SDF Kit, or immich?"
+        );
+    }
+
+    #[test]
+    fn a_clarification_is_never_confirmed_and_lapses() {
+        let mut slot = Slot::default();
+        slot.hold(Pending::Clarify(clarify(None)), 1_000);
+        assert!(slot.confirm("c1", 5).is_none());
+        assert!(matches!(
+            slot.current(5),
+            Some((Pending::Clarify(_), 1_000))
+        ));
+        assert!(slot.current(1_000).is_none());
     }
 }

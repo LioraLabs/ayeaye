@@ -8,7 +8,7 @@
 //! `tests/fixtures` keeps this port and that script saying the same thing.
 
 /// Something an utterance can name, as the enumerator describes it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     /// `kind:tail`, e.g. `project:AYEAYE`.
     pub id: String,
@@ -423,24 +423,33 @@ fn grams(toks: &[String]) -> Vec<(String, String)> {
     out
 }
 
-fn name_sim(grams: &[(String, String)], name: &str) -> f64 {
+/// The n-gram most like `name` (its raw similarity and spaced form), 0 for a name with no letters.
+fn best_gram<'a>(grams: &'a [(String, String)], name: &str) -> (f64, &'a str) {
     let nt = normalise(name);
     let (sp, ds) = (nt.join(" "), nt.concat());
+    let mut best = (0.0f64, "");
     if ds.is_empty() {
-        return 0.0;
+        return best;
     }
     let ph = phonetic(&ds);
-    let len = ds.chars().count();
-    let mut best = 0.0f64;
+    let phonetic_ok = ds.chars().count() >= 3;
     for (gs, gd) in grams {
-        let sound = if len >= 3 && phonetic(gd) == ph {
+        let sound = if phonetic_ok && phonetic(gd) == ph {
             0.9
         } else {
             0.0
         };
-        best = best.max(ratio(gs, &sp).max(ratio(gd, &ds)).max(sound));
+        let sim = ratio(gs, &sp).max(ratio(gd, &ds)).max(sound);
+        if sim > best.0 {
+            best = (sim, gs);
+        }
     }
-    best * (0.9 + 0.1 * len.min(12) as f64 / 12.0)
+    best
+}
+
+fn name_sim(grams: &[(String, String)], name: &str) -> f64 {
+    let len = normalise(name).concat().chars().count();
+    best_gram(grams, name).0 * (0.9 + 0.1 * len.min(12) as f64 / 12.0)
 }
 
 fn score_one(toks: &[String], t: &Target) -> f64 {
@@ -573,6 +582,139 @@ pub fn spoken(target: &Target) -> String {
         "pane" => target.label.clone(),
         _ => tail.to_string(),
     }
+}
+
+/// Which of `options` an answer to "A, or B?" means: the one whose name more of
+/// the answer's content words match, else an ordinal ("the first one", "the
+/// other"). `None` when it matches neither, or both equally.
+pub fn choose(answer: &str, options: &[Target]) -> Option<usize> {
+    const FIRST: &[&str] = &["first", "former", "1st"];
+    const SECOND: &[&str] = &["second", "latter", "other", "last", "2nd"];
+    // Words that never make an answer a new request: fillers and kind nouns.
+    const NEUTRAL: &[&str] = &[
+        "yeah",
+        "yes",
+        "yep",
+        "okay",
+        "ok",
+        "sure",
+        "thanks",
+        "thank",
+        "guess",
+        "think",
+        "mean",
+        "um",
+        "uh",
+        "hmm",
+        "go",
+        "with",
+        "pick",
+        "take",
+        "option",
+        "choice",
+        "issue",
+        "ticket",
+        "project",
+        "milestone",
+        "checkout",
+        "pane",
+        "agent",
+        "session",
+        "window",
+        "service",
+        "host",
+        "machine",
+        "server",
+        "box",
+    ];
+    let lower = answer.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    // "the claude one": the pronoun goes, "one twenty" stays a number.
+    let kept: Vec<&str> = words
+        .iter()
+        .enumerate()
+        .filter(|(i, w)| {
+            let near = |j: Option<usize>| {
+                j.and_then(|j| words.get(j))
+                    .is_some_and(|n| num_word(n).is_some())
+            };
+            **w != "one" || near(i.checked_sub(1)) || near(Some(i + 1))
+        })
+        .map(|(_, w)| *w)
+        .collect();
+    let content: Vec<String> = normalise(&kept.join(" "))
+        .into_iter()
+        .filter(|t| {
+            t.starts_with(|c: char| c.is_ascii_digit())
+                || (t.chars().count() >= 3
+                    && !STOP.contains(&t.as_str())
+                    && !FIRST.contains(&t.as_str())
+                    && !SECOND.contains(&t.as_str())
+                    && !NEUTRAL.contains(&t.as_str())
+                    && t != "number")
+        })
+        .collect();
+    let names: Vec<Vec<String>> = options
+        .iter()
+        .map(|o| normalise(&format!("{} {}", o.label, o.tail())))
+        .collect();
+    let hit = |t: &String, names: &[String]| {
+        let digit = t.starts_with(|c: char| c.is_ascii_digit());
+        names
+            .iter()
+            .any(|n| n == t || (!digit && (ratio(t, n) >= 0.8 || phonetic(t) == phonetic(n))))
+    };
+    let hits: Vec<usize> = names
+        .iter()
+        .map(|n| content.iter().filter(|t| hit(t, n)).count())
+        .collect();
+    if hits.len() == 2 && hits[0] != hits[1] {
+        return Some(usize::from(hits[1] > hits[0]));
+    }
+    // An ordinal answers only a bare answer: a fresh request ("tell the other agent to stop")
+    // has words no option explains and is not one.
+    if content
+        .iter()
+        .any(|t| t != "1" && t != "2" && !names.iter().any(|n| hit(t, n)))
+    {
+        return None;
+    }
+    let said = |w: &[&str]| words.iter().any(|x| w.contains(x));
+    // "number two", "option 2": a label word then the ordinal.
+    let labelled = |n: &str| {
+        words
+            .windows(2)
+            .any(|p| ["number", "option", "choice"].contains(&p[0]) && p[1] == n)
+    };
+    let index = if said(FIRST)
+        || labelled("one")
+        || labelled("1")
+        || words == ["one"]
+        || words == ["1"]
+    {
+        0
+    } else if said(SECOND) || labelled("two") || labelled("2") || words == ["two"] || words == ["2"]
+    {
+        1
+    } else {
+        return None;
+    };
+    (index < options.len()).then_some(index)
+}
+
+/// The words of `text` that were probably a misheard name of one of `options`:
+/// the n-gram most like one of their names, when it is close but not exact.
+pub fn heard(text: &str, options: &[Target]) -> Option<String> {
+    let grams = grams(&normalise(text));
+    let (sim, gram) = options
+        .iter()
+        .flat_map(candidate_names)
+        .map(|name| best_gram(&grams, &name))
+        .fold((0.0, ""), |b, c| if c.0 > b.0 { c } else { b });
+    (0.6..0.95).contains(&sim).then(|| gram.to_string())
 }
 
 /// Whether every number in `reply` (spoken ones read as digits) is one the
@@ -855,5 +997,92 @@ mod tests {
         assert_eq!(checkout.tail(), "loom");
         assert_eq!(candidate_names(&checkout), ["loom"]);
         assert_eq!(spoken(&checkout), "loom");
+    }
+
+    fn deadwood() -> Vec<Target> {
+        vec![
+            Target::checkout("deadwood"),
+            Target::checkout("deadwood-spike"),
+        ]
+    }
+
+    fn panes() -> Vec<Target> {
+        vec![
+            Target::pane(None, "ayeaye", "1", "%1", "codex agent"),
+            Target::pane(None, "ayeaye", "2", "%1", "claude agent"),
+        ]
+    }
+
+    fn sdf() -> Vec<Target> {
+        vec![
+            Target::project("SDFKIT", "SDF Kit"),
+            Target::project("SDFV", "sdf viewer"),
+        ]
+    }
+
+    #[test]
+    fn an_answer_picks_the_option_it_names() {
+        let services = [Target::service("immich"), Target::service("paperless")];
+        let hosts = [Target::host("cachy"), Target::host("mini")];
+        let issues = [
+            Target::issue("AYEAYE-119", "Done", "Something"),
+            Target::issue("AYEAYE-120", "Done", "Else"),
+        ];
+        let cases: [(&str, &[Target], Option<usize>); 31] = [
+            ("the claude one", &panes(), Some(1)),
+            ("clod", &panes(), Some(1)),
+            ("the window", &panes(), None),
+            ("the first one", &services, Some(0)),
+            ("on mini please", &hosts, Some(1)),
+            ("one twenty", &issues, Some(1)),
+            ("the spike one", &deadwood(), Some(1)),
+            ("sdf kit", &sdf(), Some(0)),
+            ("the viewer", &sdf(), Some(1)),
+            ("how's loom going", &sdf(), None),
+            ("the other one", &sdf(), Some(1)),
+            ("number two", &sdf(), Some(1)),
+            ("one", &sdf(), Some(0)),
+            ("the second one", &sdf()[..1], None),
+            ("what needs me first", &sdf(), None),
+            ("tell the other agent to stop", &panes(), None),
+            ("restart the other service", &services, None),
+            ("the other agent", &panes(), Some(1)),
+            ("yeah the first one", &services, Some(0)),
+            ("okay the first one", &services, Some(0)),
+            ("yes the second", &services, Some(1)),
+            ("first one thanks", &services, Some(0)),
+            ("the first one I guess", &services, Some(0)),
+            ("the first issue", &issues, Some(0)),
+            ("the first machine", &hosts, Some(0)),
+            ("option two", &sdf(), Some(1)),
+            ("the second option", &sdf(), Some(1)),
+            ("number 1", &sdf(), Some(0)),
+            ("number 2", &sdf(), Some(1)),
+            ("check the last build", &sdf(), None),
+            ("what's next on the board", &sdf(), None),
+        ];
+        for (answer, options, want) in cases {
+            assert_eq!(choose(answer, options), want, "{answer}");
+        }
+    }
+
+    #[test]
+    fn heard_names_a_near_miss_and_nothing_else() {
+        let sdfkit = Target {
+            id: "project:SDFKIT".into(),
+            kind: "project".into(),
+            label: "sdfkit (project SDFKIT)".into(),
+        };
+        let loom = Target::project("LOOM", "Loom");
+        let kit = Target::project("SDFKIT", "SDF Kit");
+        let services = [Target::service("immich"), Target::service("paperless")];
+        let pair = [sdfkit, loom.clone()];
+        assert_eq!(
+            heard("how's sdf kid looking", &pair).as_deref(),
+            Some("sdf kid")
+        );
+        assert_eq!(heard("is imitch ok", &services).as_deref(), Some("imitch"));
+        assert_eq!(heard("How's it going?", &[kit.clone(), loom]), None);
+        assert_eq!(heard("how's sdf kit going", &[kit]), None);
     }
 }

@@ -245,6 +245,39 @@ fn ask_eval_speaks_the_exec_protocol() {
         );
         assert_eq!(reply["agent"], Value::Null);
     }
+    // An answer to "A, or B?" is chosen without Kev; one that names neither is routed.
+    let before = kev.requests().len();
+    let mut ask = |stdin: &mut std::process::ChildStdin, text: &str, asked: [&str; 2]| {
+        writeln!(
+            stdin,
+            "{}",
+            json!({"text": text, "context": [], "asked": asked})
+        )
+        .unwrap();
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        serde_json::from_str::<Value>(&line).unwrap()
+    };
+    let reply = ask(
+        &mut stdin,
+        "the immich one",
+        ["project:SDFKIT", "service:immich"],
+    );
+    assert_eq!(
+        (reply["intent"].clone(), reply["target"].clone()),
+        (json!("choose"), json!("service:immich"))
+    );
+    assert_eq!(kev.requests().len(), before, "choose must not reach Kev");
+    let reply = ask(
+        &mut stdin,
+        "what needs me",
+        ["project:SDFKIT", "service:immich"],
+    );
+    assert_eq!(reply["intent"], "status");
+    assert!(
+        kev.requests().len() > before,
+        "no match falls through to Kev"
+    );
     drop(stdin);
     assert!(child.wait().unwrap().success());
     let _ = std::fs::remove_file(&dir);

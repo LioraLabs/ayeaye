@@ -10,7 +10,12 @@
 //!
 //! A writer is the same shape for a write: it exports `WRITER`, goes in
 //! [`WRITERS`], and adds its arms in [`readback`], `Write::title` and
-//! `Write::body` (ayeaye-core `confirm.rs`) and `butler_rpc::execute`.
+//! `Write::body` (ayeaye-core `confirm.rs`), `butler_rpc::execute` and
+//! `butler_rpc::sending`.
+//!
+//! A writer or verb that cannot tell which of two targets was meant returns
+//! `Err(which(a, b))` and the pipeline asks "A, or B?" like any target ask,
+//! the answer finishing the original request.
 //!
 //! A verb's free-text arguments come from the transcript, never from a model,
 //! and whatever it reads off the board or a pane is untrusted data.
@@ -20,12 +25,13 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
-use ayeaye_core::confirm::{Confirmed, Write};
+use ayeaye_core::confirm::{Clarification, Confirmed, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
     ASK_BELOW, CHECKOUT, HOST, MILESTONE, OUT_OF_SCOPE, PANE, SCHEDULE, SERVICE, Target, asked,
-    intent, should_ask, spoken,
+    choose, heard, intent, should_ask,
 };
+use ayeaye_core::turns::follow_up;
 use serde_json::Value;
 
 use crate::butler::Settings;
@@ -550,6 +556,8 @@ pub struct Answer {
     pub trace: Trace,
     /// The write awaiting the user's yes, if this reply asks for one.
     pub proposal: Option<Write>,
+    /// The "A, or B?" this reply asks; the next answer finishes the request.
+    pub clarify: Option<Clarification>,
 }
 
 /// Route, act, phrase: one request, no agent loop.
@@ -659,28 +667,50 @@ impl Pipeline {
     /// One answer, finished by `deadline`: every model call is clamped to
     /// the time left, and a brief already read is spoken from rather than lost.
     pub async fn answer(&self, text: &str, history: &[String], deadline: Instant) -> Answer {
-        let begun = Instant::now();
-        let mut trace = Trace::default();
-        let turns = &history[history.len().saturating_sub(TURN_LINES)..];
-        let mut proposal = None;
-        let reply = self
-            .run(text, turns, deadline, &mut trace, &mut proposal)
-            .await;
-        trace.total_ms = ms(begun);
-        Answer {
-            reply,
-            trace,
-            proposal,
-        }
+        self.run(text, history, deadline, None).await
+    }
+
+    /// The answer to the "A, or B?" in `asked`: it completes the original
+    /// request when it picks one, and is routed afresh when it picks neither.
+    pub async fn resume(
+        &self,
+        asked: Clarification,
+        text: &str,
+        history: &[String],
+        deadline: Instant,
+    ) -> Answer {
+        self.run(text, history, deadline, Some(asked)).await
     }
 
     async fn run(
         &self,
         text: &str,
+        history: &[String],
+        deadline: Instant,
+        asked: Option<Clarification>,
+    ) -> Answer {
+        let begun = Instant::now();
+        let turns = &history[history.len().saturating_sub(TURN_LINES)..];
+        let mut out = Answer {
+            reply: String::new(),
+            trace: Trace::default(),
+            proposal: None,
+            clarify: None,
+        };
+        out.reply = self
+            .route_and_act(text, turns, deadline, asked, &mut out)
+            .await;
+        out.trace.total_ms = ms(begun);
+        out
+    }
+
+    async fn route_and_act(
+        &self,
+        text: &str,
         turns: &[String],
         deadline: Instant,
-        trace: &mut Trace,
-        proposal: &mut Option<Write>,
+        asked: Option<Clarification>,
+        out: &mut Answer,
     ) -> String {
         let begun = Instant::now();
         let (targets, failed) = candidates(
@@ -691,40 +721,84 @@ impl Pipeline {
             &kinds(),
         )
         .await;
+        if let Some(asked) = asked
+            && let Some(i) = choose(text, &asked.options)
+        {
+            out.trace.intent = Some(asked.intent.clone());
+            out.trace.target = Some(asked.options[i].id.clone());
+            out.trace.intent_p = Some(1.0);
+            out.trace.target_p = Some(1.0);
+            let (intent, target) = (asked.intent.clone(), asked.options[i].clone());
+            let ctx = self.ctx(&asked.text, turns, targets);
+            return self
+                .act(&intent, Some(target), &ctx, &failed, deadline, out)
+                .await;
+        }
         let routed = self.router.route(text, turns, &targets, deadline).await;
-        trace.route_ms = ms(begun);
+        out.trace.route_ms = ms(begun);
         let Ok(routed) = routed else {
             if Instant::now() >= deadline {
                 return TOO_LONG.into();
             }
             return "I can't reach my router right now, so I can't answer that.".into();
         };
-        trace.intent = Some(routed.intent.clone());
-        trace.target = routed.target.clone();
-        trace.intent_p = Some(routed.intent_p);
-        trace.target_p = Some(routed.target_p);
+        out.trace.intent = Some(routed.intent.clone());
+        out.trace.target = routed.target.clone();
+        out.trace.intent_p = Some(routed.intent_p);
+        out.trace.target_p = Some(routed.target_p);
 
-        let writer = WRITERS.iter().find(|w| w.intent == routed.intent);
-        let verb = VERBS.iter().find(|v| v.intent == routed.intent);
         let kinds = intent(&routed.intent).map_or(&[][..], |i| i.target_kinds);
-        let targetless =
-            kinds.is_empty() || kinds.contains(&"none") || (verb.is_none() && writer.is_none());
-        if should_ask(routed.intent_p, routed.target_p, targetless) {
-            return ask(&routed, &targets, targetless).unwrap_or_else(|| {
-                if failed.is_empty() {
-                    "Sorry, I didn't catch what you meant.".into()
-                } else {
-                    format!(
-                        "I couldn't list the {}, so I'm not sure what you mean.",
-                        failed.join(" or the ")
-                    )
+        let targetless = kinds.is_empty()
+            || kinds.contains(&"none")
+            || (!VERBS.iter().any(|v| v.intent == routed.intent)
+                && !WRITERS.iter().any(|w| w.intent == routed.intent));
+        let unsure = routed.target_p < ASK_BELOW;
+        let followed = if targetless {
+            None
+        } else {
+            follow_up(
+                text,
+                turns,
+                &targets,
+                kinds,
+                routed.target.as_deref(),
+                unsure,
+            )
+        };
+        let target_p = if followed.is_some() {
+            1.0
+        } else {
+            routed.target_p
+        };
+        if let Some(id) = &followed {
+            out.trace.target = Some(id.clone());
+        }
+        if should_ask(routed.intent_p, target_p, targetless) {
+            return match ask(&routed, &targets, targetless, text) {
+                Some((said, clarify)) => {
+                    out.clarify = clarify;
+                    said
                 }
-            });
+                None if failed.is_empty() => "Sorry, I didn't catch what you meant.".into(),
+                None => format!(
+                    "I couldn't list the {}, so I'm not sure what you mean.",
+                    failed.join(" or the ")
+                ),
+            };
         }
         if routed.intent == OUT_OF_SCOPE {
             return "That's not something I can do directly.".into();
         }
-        let ctx = Ctx {
+        let target = followed
+            .or(routed.target)
+            .and_then(|id| targets.iter().find(|t| t.id == id).cloned());
+        let ctx = self.ctx(text, turns, targets);
+        self.act(&routed.intent, target, &ctx, &failed, deadline, out)
+            .await
+    }
+
+    fn ctx(&self, text: &str, turns: &[String], targets: Vec<Target>) -> Ctx {
+        Ctx {
             cliban: self.cliban.clone(),
             app: self.app.get().cloned().flatten(),
             homelab: self.homelab.clone(),
@@ -732,39 +806,60 @@ impl Pipeline {
             text: text.to_string(),
             turns: turns.to_vec(),
             devices: self.devices.clone(),
-        };
-        let target = routed
-            .target
-            .as_ref()
-            .and_then(|id| ctx.targets.iter().find(|t| &t.id == id));
+        }
+    }
+
+    /// Everything after the routing decision: propose the write or read the
+    /// brief, and phrase it. `ctx.text` is the request being served.
+    async fn act(
+        &self,
+        intent: &str,
+        target: Option<Target>,
+        ctx: &Ctx,
+        failed: &[String],
+        deadline: Instant,
+        out: &mut Answer,
+    ) -> String {
+        let (text, turns) = (ctx.text.as_str(), ctx.turns.as_slice());
+        let target = target.as_ref();
         let begun = Instant::now();
-        if let Some(writer) = writer {
-            let proposed = (writer.propose)(&ctx, target).await;
-            trace.act_ms = ms(begun);
+        if let Some(writer) = WRITERS.iter().find(|w| w.intent == intent) {
+            let proposed = (writer.propose)(ctx, target).await;
+            out.trace.act_ms = ms(begun);
             let mut said = match proposed {
                 Ok(write) => {
                     let said = readback(&write);
-                    *proposal = Some(write);
+                    out.proposal = Some(write);
                     said
                 }
-                Err(why) => format!("I can't do that: {}.", why.trim_end_matches('.')),
+                Err(why) => match which_of(&why, &ctx.targets) {
+                    Some(options) => return self.ask_which(intent, text, options, out),
+                    None if why.starts_with(WHICH) => STALE_WHICH.into(),
+                    None => format!("I can't do that: {}.", why.trim_end_matches('.')),
+                },
             };
-            said.push_str(&incomplete(&failed));
+            said.push_str(&incomplete(failed));
             return said;
         }
-        let Some(verb) = verb else {
-            return if routed.intent == SCHEDULE {
+        let Some(verb) = VERBS.iter().find(|v| v.intent == intent) else {
+            return if intent == SCHEDULE {
                 SCHEDULE_UNAVAILABLE.into()
             } else {
                 "I can't do that from here yet.".into()
             };
         };
 
-        let brief = brief_of(verb, &ctx, target).await;
-        trace.act_ms = ms(begun);
+        let brief = brief_of(verb, ctx, target).await;
+        out.trace.act_ms = ms(begun);
         let brief = match brief {
             Ok(brief) => brief,
             Err(why) => {
+                if let Some(options) = which_of(&why, &ctx.targets) {
+                    return self.ask_which(intent, text, options, out);
+                }
+                if why.starts_with(WHICH) {
+                    return STALE_WHICH.into();
+                }
                 let why = why.lines().next().unwrap_or_default();
                 let mut said = format!(
                     "I couldn't answer that: {}.",
@@ -785,25 +880,39 @@ impl Pipeline {
 
         let left = deadline.saturating_duration_since(Instant::now());
         let drafted = if left < PHRASE_FLOOR {
-            trace.phrase_error = Some(format!("skipped with {left:?} left"));
+            out.trace.phrase_error = Some(format!("skipped with {left:?} left"));
             None
         } else {
             let begun = Instant::now();
             let drafted = self.phraser.phrase(text, turns, &brief, left).await;
-            trace.phrase_ms = ms(begun);
+            out.trace.phrase_ms = ms(begun);
             match drafted {
                 Ok((said, tokens)) => {
-                    trace.prompt_tokens = tokens;
+                    out.trace.prompt_tokens = tokens;
                     Some(said)
                 }
                 Err(why) => {
-                    trace.phrase_error = Some(why.to_string());
+                    out.trace.phrase_error = Some(why.to_string());
                     None
                 }
             }
         };
         let mut said = finish(&brief, drafted);
-        said.push_str(&incomplete(&failed));
+        said.push_str(&incomplete(failed));
+        said
+    }
+
+    /// Ask "A, or B?" on behalf of a writer or verb that returned [`which`].
+    fn ask_which(
+        &self,
+        intent: &str,
+        text: &str,
+        options: Vec<Target>,
+        out: &mut Answer,
+    ) -> String {
+        let clarify = clarification(intent, text, options, None);
+        let said = clarify.question();
+        out.clarify = Some(clarify);
         said
     }
 }
@@ -820,30 +929,74 @@ fn incomplete(failed: &[String]) -> String {
     }
 }
 
+fn clarification(
+    intent: &str,
+    text: &str,
+    options: Vec<Target>,
+    heard: Option<String>,
+) -> Clarification {
+    Clarification {
+        intent: intent.to_string(),
+        text: text.to_string(),
+        options,
+        heard,
+    }
+}
+
 /// "Did you mean X, or Y?" about whichever of the intent and the target the
-/// router was unsure of.
-fn ask(routed: &Routed, targets: &[Target], targetless: bool) -> Option<String> {
-    let options: Vec<String> = if !targetless && routed.target_p < ASK_BELOW {
-        routed
+/// router was unsure of; a target ask also carries the [`Clarification`] its
+/// answer completes.
+fn ask(
+    routed: &Routed,
+    targets: &[Target],
+    targetless: bool,
+    text: &str,
+) -> Option<(String, Option<Clarification>)> {
+    if !targetless && routed.target_p < ASK_BELOW {
+        let options: Vec<Target> = routed
             .targets
             .iter()
-            .filter_map(|(id, _)| targets.iter().find(|t| &t.id == id))
-            .map(spoken)
+            .filter_map(|(id, _)| targets.iter().find(|t| &t.id == id).cloned())
             .take(2)
-            .collect()
-    } else {
-        routed
-            .intents
-            .iter()
-            .filter_map(|(name, _)| asked(name))
-            .map(str::to_string)
-            .take(2)
-            .collect()
-    };
+            .collect();
+        if options.len() < 2 {
+            return None;
+        }
+        let heard = heard(text, &options);
+        let clarify = clarification(&routed.intent, text, options, heard);
+        return Some((clarify.question(), Some(clarify)));
+    }
+    // ponytail: an intent ask is re-routed from its answer, not completed; a
+    // Clarification would need to carry the intents.
+    let options: Vec<String> = routed
+        .intents
+        .iter()
+        .filter_map(|(name, _)| asked(name))
+        .map(str::to_string)
+        .take(2)
+        .collect();
     match options.as_slice() {
-        [a, b] => Some(format!("Did you mean {a}, or {b}?")),
+        [a, b] => Some((format!("Did you mean {a}, or {b}?"), None)),
         _ => None,
     }
+}
+
+const WHICH: &str = "\u{0}which\u{0}";
+const STALE_WHICH: &str = "Which one did you mean?";
+
+/// The error a writer or verb returns when it cannot tell `a` from `b`; the
+/// pipeline asks "A, or B?" instead of speaking it. Both must be among the
+/// request's candidates, else it is spoken as a plain "which one".
+// ponytail: a stringly-typed channel; a typed Propose result if more writers need it.
+pub fn which(a: &Target, b: &Target) -> String {
+    format!("{WHICH}{}\u{0}{}", a.id, b.id)
+}
+
+/// The two targets a [`which`] error names, when both are live.
+fn which_of(why: &str, targets: &[Target]) -> Option<Vec<Target>> {
+    let (a, b) = why.strip_prefix(WHICH)?.split_once('\u{0}')?;
+    let find = |id| targets.iter().find(|t| t.id == id).cloned();
+    Some(vec![find(a)?, find(b)?])
 }
 
 /// A daemon stand-in for verb tests: answers each GET whose path starts with
@@ -896,6 +1049,23 @@ mod tests {
 
     fn ids(targets: &[Target]) -> Vec<&str> {
         targets.iter().map(|t| t.id.as_str()).collect()
+    }
+
+    #[test]
+    fn which_names_two_live_targets_and_nothing_else() {
+        let (a, b) = (Target::project("A", "Ay"), Target::project("B", "Bee"));
+        let live = [a.clone(), b.clone()];
+        assert_eq!(
+            which_of(&which(&a, &b), &live),
+            Some(vec![a.clone(), b.clone()])
+        );
+        assert_eq!(
+            which_of(&which(&a, &Target::project("C", "Sea")), &live),
+            None
+        );
+        assert_eq!(which_of("no pane was named", &live), None);
+        let stale = which(&a, &Target::project("C", "Sea"));
+        assert!(stale.starts_with(WHICH) && which_of(&stale, &live).is_none());
     }
 
     #[tokio::test]

@@ -63,7 +63,7 @@ usage: ayeaye [serve [--bind ADDR] [--port N]]
   dictate    toggle dictation for one pane; bind it to a key in tmux
   butler     talk to a constrained local-model agent that manages this machine
   ask        answer one question the way the route path does, trace on stderr;
-             --eval routes {text, context} lines on stdin, one JSON reply per line
+             --eval routes {text, context[, asked]} lines on stdin, one JSON reply per line
   --version  print the version
   --help     this
 
@@ -156,6 +156,29 @@ fn ask_verb(args: &[String]) -> ExitCode {
                     .collect()
             })
             .unwrap_or_default();
+        // An answer to Butler's "A, or B?" is resolved the way Butler does: not by Kev.
+        let asked: Vec<&ayeaye_core::route::Target> = row["asked"]
+            .as_array()
+            .map(|ids| {
+                ids.iter()
+                    .filter_map(|id| targets.iter().find(|t| Some(t.id.as_str()) == id.as_str()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let picked = match asked.as_slice() {
+            [a, b] => ayeaye_core::route::choose(text, &[(*a).clone(), (*b).clone()]),
+            _ => None,
+        };
+        if let Some(i) = picked {
+            let reply = serde_json::json!({
+                "intent": "choose", "target": asked[i].id, "agent": null,
+                "intent_p": 1.0, "target_p": 1.0, "shortlist": [],
+            });
+            if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() {
+                return ExitCode::FAILURE;
+            }
+            continue;
+        }
         let routed = match runtime.block_on(router.route(
             text,
             &context,

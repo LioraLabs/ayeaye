@@ -43,6 +43,7 @@ pub mod sha1;
 pub mod summary;
 pub mod tmux;
 pub mod transcript;
+pub mod turns;
 pub mod vocab;
 pub mod web_push;
 
