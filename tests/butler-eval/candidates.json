@@ -348,6 +348,16 @@
     "the latter",
     "that one"
    ]
+  },
+  "last_answer": {
+   "description": "a question about Butler's own previous answer: which file, service or command it meant, which one, why it failed, what the error or logs said, or that answer again in more detail",
+   "uc": [],
+   "target_kinds": [],
+   "examples": [
+    "what was the file",
+    "why did it fail",
+    "say that again in more detail"
+   ]
   }
  },
  "targets": {

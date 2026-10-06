@@ -599,6 +599,7 @@ async fn the_pipeline_traces_what_it_did() {
         .answer(
             "how is sdf kit going",
             &[],
+            None,
             std::time::Instant::now() + std::time::Duration::from_secs(60),
         )
         .await;
@@ -621,6 +622,7 @@ async fn a_ticket_number_said_aloud_is_offered_whatever_its_status() {
         .answer(
             "where does forty two stand",
             &[],
+            None,
             std::time::Instant::now() + std::time::Duration::from_secs(60),
         )
         .await;
@@ -643,7 +645,7 @@ async fn an_unsure_optional_target_is_read_untargeted_and_asked_before_a_write()
     }));
     let answer = fakes
         .pipeline(fakes.port)
-        .answer("what changed on sdf kit", &[], soon())
+        .answer("what changed on sdf kit", &[], None, soon())
         .await;
     assert_eq!(answer.trace.target, None);
     let brief = fakes.phrased().last().unwrap()["messages"][1]["content"].to_string();
@@ -662,7 +664,7 @@ async fn an_unsure_optional_target_is_read_untargeted_and_asked_before_a_write()
     let answer = fakes
         .pipeline(fakes.port)
         .with_homelab(Some(homelab))
-        .answer("run the backup runbook", &[], soon())
+        .answer("run the backup runbook", &[], None, soon())
         .await;
     assert_eq!(answer.reply, "Did you mean backup, or caddy?");
     assert!(answer.clarify.is_some() && answer.proposal.is_none());
@@ -690,6 +692,7 @@ async fn a_rejected_draft_is_traced_with_the_brief_and_the_number() {
         .answer(
             "how is sdf kit going",
             &[],
+            None,
             std::time::Instant::now() + std::time::Duration::from_secs(60),
         )
         .await;
@@ -709,6 +712,7 @@ async fn a_blank_draft_is_traced_with_the_brief_it_fell_back_to() {
         .answer(
             "how is sdf kit going",
             &[],
+            None,
             std::time::Instant::now() + std::time::Duration::from_secs(60),
         )
         .await;
@@ -820,6 +824,68 @@ async fn a_board_that_fails_is_reported_not_invented() {
     let text = last(&v)["text"].as_str().unwrap().to_string();
     assert!(text.starts_with("I couldn't list the projects"), "{text}");
     assert!(fakes.phrased().is_empty());
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_follow_up_is_answered_from_what_the_last_answer_saw() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("show-fails"), "").unwrap();
+    let v = say(&f, "How's SDF kit going?").await;
+    assert_eq!(
+        last(&v)["text"],
+        "I couldn't answer that: database is locked."
+    );
+    assert!(fakes.phrased().is_empty());
+    let brief_of = |fakes: &Fakes| {
+        fakes.phrased().last().unwrap()["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    fakes.script(json!({
+        "intent": {"last_answer": 0.95, "status": 0.05},
+        "reply": "The second line said second line.",
+    }));
+    let v = say_again(&f, "what did the error say?").await;
+    assert_eq!(last(&v)["text"], "The second line said second line.");
+    let sent = brief_of(&fakes);
+    assert!(
+        sent.contains("Brief:\ndatabase is locked\nsecond line"),
+        "{sent}"
+    );
+    assert!(
+        sent.contains("Question:\nwhat did the error say?"),
+        "{sent}"
+    );
+    say_again(&f, "and the first line?").await;
+    assert!(brief_of(&fakes).contains("second line"));
+    assert_eq!(f.post("reset", json!({"confirmed": true})).await.0, 202);
+    say(&f, "what did the error say?").await;
+    let sent = brief_of(&fakes);
+    assert!(sent.contains("Nothing more was kept"), "{sent}");
+    assert!(!sent.contains("second line"), "{sent}");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn an_ask_keeps_the_material_it_asks_about() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("show-fails"), "").unwrap();
+    say(&f, "How's SDF kit going?").await;
+    fakes.script(json!({"intent": {"last_answer": 0.6, "needs_me": 0.4}}));
+    let v = say_again(&f, "say that again in more detail").await;
+    assert!(last(&v)["text"].as_str().unwrap().contains('?'), "{v}");
+    fakes.script(json!({
+        "intent": {"last_answer": 0.95, "status": 0.05},
+        "reply": "It said second line.",
+    }));
+    say_again(&f, "what did the error say?").await;
+    let sent = fakes.phrased().last().unwrap()["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(sent.contains("second line"), "{sent}");
     f.close().await;
 }
 
@@ -946,6 +1012,7 @@ async fn too_little_time_left_skips_the_phraser_for_the_brief() {
         .answer(
             "how is sdf kit going",
             &[],
+            None,
             std::time::Instant::now() + Duration::from_secs(5),
         )
         .await;

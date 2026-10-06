@@ -1,0 +1,41 @@
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what was the file", "context": ["user: check the fleet", "butler: The cook command failed because it couldn't find a file."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "which file", "context": ["user: how is {service}", "butler: The cook command failed because a file was missing."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "uh which file was that", "context": ["user: how is {host}", "butler: The cook command failed, it couldn't find a file."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "wait what file", "context": ["user: how is the fleet", "butler: The cook command failed because it couldn't find a file."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "which one", "context": ["user: how is {host}", "butler: One of the services on {host} is down."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "which one was it", "context": ["user: how is {host}", "butler: One of them is unhealthy."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "which service was it", "context": ["user: is everything ok on {host}", "butler: One service is down on {host}."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "uh which service", "context": ["user: check the fleet", "butler: Two services are down."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what command", "context": ["user: how is {service}", "butler: The cook command failed with exit code 1."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "which command failed", "context": ["user: check the fleet", "butler: The cook command failed."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what command was that", "context": ["user: how is {host}", "butler: The cook command timed out."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "why did it fail", "context": ["user: how is {project}", "butler: I couldn't answer that: database is locked."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "why", "context": ["user: what needs me", "butler: I couldn't answer that: database is locked."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "but why", "context": ["user: start the agent on {project}", "butler: The agent didn't start."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "why did that fail", "context": ["user: move {issue} to done", "butler: I didn't move it: database is locked."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what did the error say exactly", "context": ["user: what's blocked", "butler: I couldn't answer that: connection refused."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what's the full error", "context": ["user: what needs me", "butler: I couldn't answer that: database is locked."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "read me the error", "context": ["user: move {issue} to done", "butler: I didn't move it: ticket not found."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what did the logs say", "context": ["user: check on {service}", "butler: {service} logged a few errors."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what did the logs say about it", "context": ["user: why is {service} slow", "butler: {service} logged a few warnings, nothing serious."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "say that again in more detail", "context": ["user: how is {project}", "butler: Mostly fine, a couple of things need you."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "say that again but in more detail", "context": ["user: what's the state of {host}", "butler: It's up, with some issues."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "can you be more specific", "context": ["user: how are the agents", "butler: A few of them are stuck."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "be more specific", "context": ["user: check {service}", "butler: There's a problem with it."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what do you mean", "context": ["user: is {host} ok", "butler: It's mostly ok, apart from one thing."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what do you mean by that", "context": ["user: how are the agents", "butler: I checked the agents and skipped the closed ones."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "which ones", "context": ["user: what needs me", "butler: Three tickets need you."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what were they", "context": ["user: what's blocked", "butler: Four tickets are blocked."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "which ones were they", "context": ["user: what's idle", "butler: Two agents are idle."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "how do you know that", "context": ["user: is {service} down", "butler: Yes, {service} is down."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "how do you know", "context": ["user: is {project} done", "butler: It looks done."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "go on", "context": ["user: how's {project}", "butler: There's good news and some bad news. The bad news is the build."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "tell me more about that", "context": ["user: what happened on {host}", "butler: A service restarted overnight."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "tell me more", "context": ["user: anything on fire", "butler: One thing is failing on {host}."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what was the name of that", "context": ["user: what did you start", "butler: I started an agent."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "sorry what was that", "context": ["user: stop the agent on {project}", "butler: I stopped one of the agents."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "uh what was the problem exactly", "context": ["user: how is the fleet", "butler: Something is wrong on the fleet."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what exactly failed", "context": ["user: check the fleet", "butler: Some checks failed."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "which test failed", "context": ["user: check the fleet", "butler: A check failed."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "what did it say", "context": ["user: what's {pane} doing", "butler: It's working on a migration."]}
+{"goal": 114, "intent": "last_answer", "target": "none", "text": "can you read that out again", "context": ["user: what's the error on {service}", "butler: It's got an error about a connection."]}

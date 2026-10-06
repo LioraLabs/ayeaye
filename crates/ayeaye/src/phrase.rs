@@ -80,7 +80,7 @@ pub fn prompt(question: &str, turns: &[String], brief: &str) -> (String, String)
         "Conversation so far:\n{}\n\nQuestion:\n{}\n\nBrief:\n{}",
         turns.join("\n"),
         clip(question, QUESTION),
-        clip(brief, crate::verbs::BRIEF_CHARS)
+        clip(brief, crate::verbs::MATERIAL)
     );
     (SYSTEM.to_string(), user)
 }
@@ -321,7 +321,7 @@ mod tests {
         let (system, user) = prompt(&"q".repeat(5000), &turns, &"b".repeat(100_000));
         // About four characters a token: 4k tokens is far above this.
         assert!(
-            system.len() + user.len() < 9000,
+            system.len() + user.len() < 15_000,
             "{}",
             system.len() + user.len()
         );

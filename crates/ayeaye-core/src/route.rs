@@ -142,6 +142,7 @@ pub fn asked(name: &str) -> Option<&'static str> {
         CANCEL => "stopping",
         OUT_OF_SCOPE => "something I can't do",
         "choose" => "picking one of the options",
+        LAST_ANSWER => "more about my last answer",
         _ => return None,
     })
 }
@@ -190,6 +191,8 @@ pub const CAPTURE_ISSUE: &str = "capture_issue";
 pub const STOP_AGENT: &str = "stop_agent";
 /// The intent for stopping or dropping what is pending.
 pub const CANCEL: &str = "cancel";
+/// The intent for a question about Butler's own previous answer.
+pub const LAST_ANSWER: &str = "last_answer";
 
 const STOP: &[&str] = &[
     "a", "an", "and", "the", "of", "to", "in", "on", "at", "for", "is", "it", "its", "my", "me",
@@ -1101,6 +1104,16 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &[
             "project", MILESTONE, "issue", "pane", "checkout", "service", "host",
         ],
+    },
+    Intent {
+        name: LAST_ANSWER,
+        description: "a question about Butler's own previous answer: which file, service or command it meant, which one, why it failed, what the error or logs said, or that answer again in more detail",
+        examples: &[
+            "what was the file",
+            "why did it fail",
+            "say that again in more detail",
+        ],
+        target_kinds: &[],
     },
 ];
 

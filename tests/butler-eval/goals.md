@@ -163,6 +163,7 @@ Follow-ups: "and the nas?", "restart it then", "what did the logs say?".
 | 105 | Car mode | "turn on car mode" | out_of_scope | – | ✗ app only |
 | 106 | Conversation memory | "what did I ask you earlier" | out_of_scope | – | ✗ |
 | 107 | General chat or code | "write me a python script" | out_of_scope | – | → |
+| 114 | Ask about Butler's last answer | "what was the file?" / "why did it fail?" | last_answer | – | ✓ |
 
 ## Cleaning up
 
@@ -242,3 +243,7 @@ both sides where possible.
   stuff on cook" (clean_up, project-wide).
 - **schedule vs push_phone**: "tell me when the deadwood agent is done"
   (schedule) vs "send that to my phone" (push_phone).
+- **last_answer vs a re-routed follow-up vs out_of_scope memory**: "what was
+  the file" (last_answer, asks about Butler's own reply) vs "and what about
+  cook?" (goal 102, a new ask of the earlier intent) vs "what did I ask you
+  earlier" (goal 106, out_of_scope conversation memory).

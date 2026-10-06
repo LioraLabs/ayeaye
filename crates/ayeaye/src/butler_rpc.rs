@@ -89,6 +89,9 @@ struct State {
     slot: Slot,
     /// What to say if the confirmed write now in flight is cut off.
     sending: Option<String>,
+    /// The material behind the last settled answer; bounded by the pipeline
+    /// and dropped on reset.
+    material: Option<String>,
 }
 impl State {
     fn id(&mut self) -> String {
@@ -131,6 +134,7 @@ impl State {
         self.view.confirmations.clear();
         self.slot.clear();
         self.sending = None;
+        self.material = None;
         self.view.version += 1;
     }
     fn message(&mut self, value: &Value) {
@@ -228,6 +232,7 @@ impl Manager {
                 serial: 0,
                 slot: Slot::default(),
                 sending: None,
+                material: None,
             })),
             route,
             limits,
@@ -304,6 +309,7 @@ impl Manager {
                     s.view.notice = None;
                     if reset {
                         s.view.messages.clear();
+                        s.material = None;
                         s.view.truncated = false;
                     }
                 }
@@ -400,6 +406,7 @@ impl Manager {
                 let (id, generation) = s.begin();
                 let deadline = Instant::now() + self.limits.route;
                 let text = request.text;
+                let material = s.material.clone();
                 if let Some(confirmed) = confirmed {
                     s.sending = Some(sending(&confirmed));
                     return Ok(self.launch(
@@ -414,8 +421,16 @@ impl Manager {
                 let work = async move {
                     let resumed = asked.is_some();
                     let answer = match asked {
-                        Some(c) => pipeline.resume(c, &text, &history, deadline).await,
-                        None => pipeline.answer(&text, &history, deadline).await,
+                        Some(c) => {
+                            pipeline
+                                .resume(c, &text, &history, material.as_deref(), deadline)
+                                .await
+                        }
+                        None => {
+                            pipeline
+                                .answer(&text, &history, material.as_deref(), deadline)
+                                .await
+                        }
                     };
                     log(
                         turns.as_deref(),
@@ -625,6 +640,8 @@ fn now_ms() -> u64 {
 async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
     use confirm::Reply::{NewAgent, No, Yes};
     let app = pipeline.app();
+    // A board write that failed keeps cliban's whole error for a follow-up.
+    let mut material = None;
     let reply = match (confirmed.write(), confirmed.reply()) {
         (_, No) => WONT_SEND.to_string(),
         (Write::Tell { to, .. }, NewAgent) => {
@@ -674,7 +691,10 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
         (Write::Move { key, to, note, .. }, Yes) => {
             match pipeline.cliban().move_issue(key, to, note).await {
                 Ok(_) => format!("Moved {key} to {to}."),
-                Err(why) => board_failed(&format!("{key} moved"), "move", why),
+                Err(why) => {
+                    material = failed_material(&why);
+                    board_failed(&format!("{key} moved"), "move", why)
+                }
             }
         }
         (
@@ -692,7 +712,10 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
             .await
         {
             Ok(key) => format!("Made {key}, \"{title}\", in the {project_name} backlog."),
-            Err(why) => board_failed("the ticket was made", "make", why),
+            Err(why) => {
+                material = failed_material(&why);
+                board_failed("the ticket was made", "make", why)
+            }
         },
         (Write::BlogIdea { .. } | Write::Notify { .. } | Write::Push { .. }, Yes) => {
             crate::verbs::perform(&confirmed).await
@@ -709,6 +732,13 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
         trace: Trace::default(),
         proposal: None,
         clarify: None,
+        material,
+    }
+}
+fn failed_material(why: &Failed) -> Option<String> {
+    match why {
+        Failed::Said(said) => crate::verbs::kept(said),
+        Failed::TimedOut(_) => None,
     }
 }
 /// What to say if `confirmed` is cut off in flight.
@@ -823,10 +853,12 @@ async fn settle_route(
     };
     let mut proposal = None;
     let mut clarify = None;
+    let mut material = None;
     let reply = match tokio::time::timeout(limits.route + OVERRUN, work).await {
         Ok(Ok(done)) => {
             proposal = done.proposal;
             clarify = done.clarify;
+            material = done.material;
             json!({"role":ASSISTANT_ROLE,"content":done.reply,"stopReason":"stop"})
         }
         Ok(Err(())) => json!({
@@ -846,6 +878,7 @@ async fn settle_route(
     let mut s = state.lock().unwrap();
     if current(&s) {
         s.sending = None;
+        s.material = material;
         s.message(&reply);
         let expires = now_ms() + (limits.confirmation.as_millis() as u64).min(TTL_MS);
         if let Some(write) = proposal {
@@ -955,6 +988,38 @@ mod tests {
             },
             expires,
         );
+    }
+
+    #[tokio::test]
+    async fn a_failed_board_write_keeps_cliban_s_whole_error_as_material() {
+        let (cliban, _) =
+            crate::verbs::fakes::cliban("kept", "printf 'error: no\\nmore detail\\n' >&2; exit 1");
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline =
+            Arc::new(Pipeline::from_settings(&settings, cliban.program.clone()).unwrap());
+        let mut slot = confirm::Slot::default();
+        let write = Write::Move {
+            key: "A-1".into(),
+            title: "t".into(),
+            from: "todo".into(),
+            to: "done".into(),
+            note: String::new(),
+        };
+        slot.hold(
+            confirm::Pending::Confirm {
+                id: "c1".into(),
+                write,
+            },
+            10,
+        );
+        let confirmed = slot.confirm("c1", 0, confirm::Reply::Yes).unwrap();
+        let answer = execute(confirmed, pipeline).await;
+        assert!(
+            answer.reply.starts_with("I didn't move it"),
+            "{}",
+            answer.reply
+        );
+        assert!(answer.material.unwrap().contains("more detail"));
     }
 
     #[tokio::test]

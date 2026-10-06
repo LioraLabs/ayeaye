@@ -493,6 +493,16 @@ pub(super) async fn capture(
     }
     let done = match tokio::time::timeout(limit, command.output()).await {
         Ok(Ok(done)) => done,
+        // "No such file or directory" alone never says which file was missing.
+        Ok(Err(why)) if why.kind() == std::io::ErrorKind::NotFound => {
+            return Err(match cwd.filter(|dir| !dir.is_dir()) {
+                Some(dir) => format!(
+                    "{program} could not run: the directory {} does not exist.",
+                    dir.display()
+                ),
+                None => format!("{program} could not run: there is no program {program} here."),
+            });
+        }
         Ok(Err(why)) => return Err(format!("{program} could not run: {why}.")),
         Err(_) => {
             return Err(format!(
@@ -517,6 +527,14 @@ async fn cook_lines(ctx: &Ctx, cook: &str, args: &[&str]) -> Vec<String> {
             let mut out = condense(&text);
             if let Some(code) = code {
                 out.push(format!("cook exited {code}."));
+                // The condensed lines keep problem words only; a failure's own
+                // words (which file, which path) are kept whole behind them.
+                out.extend(
+                    text.lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty())
+                        .map(String::from),
+                );
             }
             out
         }
@@ -680,6 +698,22 @@ mod tests {
     use crate::verbs::fake_daemon;
     use crate::verbs::fakes;
 
+    #[tokio::test]
+    async fn a_program_that_cannot_run_names_what_was_missing() {
+        let gone = Path::new("/nonexistent/homelab");
+        let why = capture("/bin/true", &[], Some(gone), COOK_TIMEOUT)
+            .await
+            .unwrap_err();
+        assert!(why.contains("/nonexistent/homelab"), "{why}");
+        let why = capture("/nonexistent/bin/cook", &[], None, COOK_TIMEOUT)
+            .await
+            .unwrap_err();
+        assert!(
+            why.contains("there is no program /nonexistent/bin/cook"),
+            "{why}"
+        );
+    }
+
     const FLEET: &str = "  fleet   queued  (10 nodes)
 ─── fleet ───
 NAMES           STATUS
@@ -789,6 +823,15 @@ cook done in 1.2s
         let out = health(&c, None, &cook).await.unwrap();
         assert!(out.contains("All 2 ayeaye hosts answering."), "{out}");
         assert!(out.contains("cook exited 3."), "{out}");
+    }
+
+    #[tokio::test]
+    async fn a_failing_cook_keeps_its_own_words_behind_the_code() {
+        let body = "echo 'stat services/x/compose.yaml: no such file' >&2; exit 1";
+        let (c, cook, _) = ctx("fleet-stderr", body, OVERVIEW).await;
+        let t = Target::service("immich");
+        let out = health(&c, Some(&t), &cook).await.unwrap();
+        assert!(out.contains("services/x/compose.yaml"), "{out}");
     }
 
     #[tokio::test]

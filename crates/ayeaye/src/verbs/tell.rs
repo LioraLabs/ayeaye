@@ -201,6 +201,7 @@ mod tests {
             phraser: None,
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
             devices: Default::default(),
+            material: None,
         };
         (ctx, pane)
     }

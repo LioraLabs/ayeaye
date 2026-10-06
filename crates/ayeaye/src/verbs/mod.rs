@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 use ayeaye_core::confirm::{Clarification, Confirmed, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
-    ASK_BELOW, CANCEL, CHECKOUT, HOST, MILESTONE, PANE, SCHEDULE, SERVICE, Target, UNREAD, asked,
-    choose, heard, intent, normalise, should_ask,
+    ASK_BELOW, CANCEL, CHECKOUT, HOST, LAST_ANSWER, MILESTONE, PANE, SCHEDULE, SERVICE, Target,
+    UNREAD, asked, choose, heard, intent, normalise, should_ask,
 };
 use ayeaye_core::turns::follow_up;
 use serde_json::Value;
@@ -53,6 +53,7 @@ pub mod drops;
 pub mod find_issues;
 pub mod fleet;
 pub mod handoff;
+pub mod last_answer;
 pub mod move_issue;
 pub mod needs_me;
 pub mod push;
@@ -171,6 +172,8 @@ pub struct Ctx {
     /// When the request must be finished by.
     pub deadline: Instant,
     pub devices: Devices,
+    /// What Butler's previous answer was made from, if anything was kept.
+    pub material: Option<String>,
 }
 
 /// A verb's run: the brief to speak from, or the reason it could not be had.
@@ -196,6 +199,7 @@ pub const VERBS: &[Verb] = &[
     agents::VERB,
     find_issues::VERB,
     handoff::READ,
+    last_answer::VERB,
 ];
 
 /// A writer's proposal: the write to confirm, or the reason there is none.
@@ -666,6 +670,8 @@ pub struct Answer {
     pub proposal: Option<Write>,
     /// The "A, or B?" this reply asks; the next answer finishes the request.
     pub clarify: Option<Clarification>,
+    /// What this answer was made from, kept for a follow-up question about it.
+    pub material: Option<String>,
 }
 
 /// Route, act, phrase: one request, no agent loop.
@@ -698,14 +704,23 @@ fn ms(since: Instant) -> u64 {
 }
 
 /// A verb's brief, capped once here so no verb has to cap its own.
-async fn brief_of(verb: &Verb, ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
-    let brief = (verb.run)(ctx, target).await?;
+fn cap(brief: &str) -> String {
     let brief = brief
         .lines()
         .take(BRIEF_LINES)
         .collect::<Vec<_>>()
         .join("\n");
-    Ok(brief.chars().take(BRIEF_CHARS).collect())
+    brief.chars().take(BRIEF_CHARS).collect()
+}
+
+/// The most characters of what an answer was made from that are kept for a
+/// follow-up: a verb's whole brief, or a failure's whole error text.
+// ponytail: keeps the head; a tail-keeping cut if logs need their newest lines past it.
+pub(crate) const MATERIAL: usize = 12_000;
+
+/// `text` bounded to MATERIAL characters, as an answer's kept material.
+pub(crate) fn kept(text: &str) -> Option<String> {
+    Some(text.chars().take(MATERIAL).collect())
 }
 
 impl Pipeline {
@@ -776,8 +791,14 @@ impl Pipeline {
 
     /// One answer, finished by `deadline`: every model call is clamped to
     /// the time left, and a brief already read is spoken from rather than lost.
-    pub async fn answer(&self, text: &str, history: &[String], deadline: Instant) -> Answer {
-        self.run(text, history, deadline, None).await
+    pub async fn answer(
+        &self,
+        text: &str,
+        history: &[String],
+        material: Option<&str>,
+        deadline: Instant,
+    ) -> Answer {
+        self.run(text, history, material, deadline, None).await
     }
 
     /// The answer to the "A, or B?" in `asked`: it completes the original
@@ -787,15 +808,18 @@ impl Pipeline {
         asked: Clarification,
         text: &str,
         history: &[String],
+        material: Option<&str>,
         deadline: Instant,
     ) -> Answer {
-        self.run(text, history, deadline, Some(asked)).await
+        self.run(text, history, material, deadline, Some(asked))
+            .await
     }
 
     async fn run(
         &self,
         text: &str,
         history: &[String],
+        material: Option<&str>,
         deadline: Instant,
         asked: Option<Clarification>,
     ) -> Answer {
@@ -806,9 +830,11 @@ impl Pipeline {
             trace: Trace::default(),
             proposal: None,
             clarify: None,
+            // An ask or a failed route keeps what the last answer was made from.
+            material: material.map(str::to_string),
         };
         out.reply = self
-            .route_and_act(text, turns, deadline, asked, &mut out)
+            .route_and_act(text, turns, material, deadline, asked, &mut out)
             .await;
         out.trace.total_ms = ms(begun);
         out
@@ -818,6 +844,7 @@ impl Pipeline {
         &self,
         text: &str,
         turns: &[String],
+        material: Option<&str>,
         deadline: Instant,
         asked: Option<Clarification>,
         out: &mut Answer,
@@ -841,7 +868,7 @@ impl Pipeline {
             out.trace.intent_p = Some(1.0);
             out.trace.target_p = Some(1.0);
             let (intent, target) = (asked.intent.clone(), asked.options[i].clone());
-            let ctx = self.ctx(&asked.text, turns, targets, deadline);
+            let ctx = self.ctx(&asked.text, turns, targets, material, deadline);
             return self
                 .act(&intent, Some(target), &ctx, &failed, deadline, out)
                 .await;
@@ -914,12 +941,19 @@ impl Pipeline {
             .or(routed.target)
             .filter(|_| !untargeted)
             .and_then(|id| targets.iter().find(|t| t.id == id).cloned());
-        let ctx = self.ctx(text, turns, targets, deadline);
+        let ctx = self.ctx(text, turns, targets, material, deadline);
         self.act(&routed.intent, target, &ctx, &failed, deadline, out)
             .await
     }
 
-    fn ctx(&self, text: &str, turns: &[String], targets: Vec<Target>, deadline: Instant) -> Ctx {
+    fn ctx(
+        &self,
+        text: &str,
+        turns: &[String],
+        targets: Vec<Target>,
+        material: Option<&str>,
+        deadline: Instant,
+    ) -> Ctx {
         Ctx {
             cliban: self.cliban.clone(),
             app: self.app.get().cloned().flatten(),
@@ -931,6 +965,7 @@ impl Pipeline {
             phraser: Some(self.phraser.clone()),
             deadline,
             devices: self.devices.clone(),
+            material: material.map(str::to_string),
         }
     }
 
@@ -949,6 +984,8 @@ impl Pipeline {
         let (text, turns) = (ctx.text.as_str(), ctx.turns.as_slice());
         let target = target.as_ref();
         let begun = Instant::now();
+        // A new answer: it replaces the material it was asked after.
+        out.material = None;
         if let Some(writer) = writer_for(intent, text) {
             let proposed = (writer.propose)(ctx, target).await;
             out.trace.act_ms = ms(begun);
@@ -963,8 +1000,14 @@ impl Pipeline {
                     Some(options) => return self.ask_which(intent, text, options, out),
                     None if why.starts_with(WHICH) => STALE_WHICH.into(),
                     // A question or a full sentence is spoken as it is.
-                    None if why.ends_with(['?', '.']) => why,
-                    None => format!("I can't do that: {why}."),
+                    None => {
+                        out.material = kept(&why);
+                        if why.ends_with(['?', '.']) {
+                            why
+                        } else {
+                            format!("I can't do that: {why}.")
+                        }
+                    }
                 },
             };
             said.push_str(&warning);
@@ -981,10 +1024,17 @@ impl Pipeline {
             };
         };
 
-        let brief = brief_of(verb, ctx, target).await;
+        let brief = (verb.run)(ctx, target).await;
         out.trace.act_ms = ms(begun);
         let brief = match brief {
-            Ok(brief) => brief,
+            Ok(full) => {
+                out.material = kept(&full);
+                if intent == LAST_ANSWER {
+                    out.material.clone().unwrap_or_default()
+                } else {
+                    cap(&full)
+                }
+            }
             Err(why) => {
                 if let Some(options) = which_of(&why, &ctx.targets) {
                     return self.ask_which(intent, text, options, out);
@@ -992,6 +1042,7 @@ impl Pipeline {
                 if why.starts_with(WHICH) {
                     return STALE_WHICH.into();
                 }
+                out.material = kept(&why);
                 let why = why.lines().next().unwrap_or_default();
                 let mut said = format!(
                     "I couldn't answer that: {}.",
@@ -1005,7 +1056,11 @@ impl Pipeline {
             }
         };
 
-        let (brief, lifted) = lift_hosts(&brief);
+        let (brief, lifted) = if intent == LAST_ANSWER {
+            (brief, Vec::new())
+        } else {
+            lift_hosts(&brief)
+        };
         let mut failed = failed.clone();
         for h in lifted {
             if !failed.contains(&h) {
@@ -1310,14 +1365,34 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
             Box::pin(async { Ok((1..=100).map(|i| format!("line {i}\n")).collect()) })
         }
-        let verb = Verb {
-            intent: "long",
-            run: long,
-        };
         let ctx = fakes::ctx(Cliban::new("/nonexistent/cliban".into()), None, "");
-        let brief = brief_of(&verb, &ctx, None).await.unwrap();
+        let brief = cap(&long(&ctx, None).await.unwrap());
         assert_eq!(brief.lines().count(), BRIEF_LINES);
         assert!(brief.ends_with(&format!("line {BRIEF_LINES}")));
+    }
+
+    #[tokio::test]
+    async fn a_brief_is_kept_past_the_cap_it_is_spoken_from_as_material() {
+        let (cliban, _) = fakes::script(
+            "material",
+            "cliban",
+            r#"case "$*" in "project show KITE --brief") printf 'x%.0s' $(seq 1 8000); echo ' END';; esac"#,
+        );
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline = Pipeline::from_settings(&settings, cliban.display().to_string())
+            .unwrap()
+            .with_checkouts(None);
+        let asked = clarification(
+            "status",
+            "how is kite going",
+            vec![Target::project("KITE", "kite")],
+            None,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let done = pipeline.resume(asked, "kite", &[], None, deadline).await;
+        let material = done.material.unwrap();
+        assert!(material.contains(" END"));
+        assert!(!cap(&material).contains("END"));
     }
 
     #[tokio::test]
@@ -1328,12 +1403,8 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
             Box::pin(async { Ok("é".repeat(100_000)) })
         }
-        let verb = Verb {
-            intent: "wide",
-            run: wide,
-        };
         let ctx = fakes::ctx(Cliban::new("/nonexistent/cliban".into()), None, "");
-        let brief = brief_of(&verb, &ctx, None).await.unwrap();
+        let brief = cap(&wide(&ctx, None).await.unwrap());
         assert_eq!(brief.chars().count(), BRIEF_CHARS);
     }
 
@@ -1429,7 +1500,10 @@ mod tests {
             .with_checkouts(None);
         let asked = clarification(intent, text, options, None);
         let deadline = Instant::now() + Duration::from_secs(5);
-        pipeline.resume(asked, choice, &[], deadline).await.reply
+        pipeline
+            .resume(asked, choice, &[], None, deadline)
+            .await
+            .reply
     }
 
     #[tokio::test]
@@ -1553,6 +1627,7 @@ pub(crate) mod fakes {
             phraser: None,
             deadline: Instant::now() + Duration::from_secs(60),
             devices: Devices::default(),
+            material: None,
         }
     }
 }

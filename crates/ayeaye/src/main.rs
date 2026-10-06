@@ -205,6 +205,7 @@ fn ask_once(text: &str) -> ExitCode {
     let answer = runtime.block_on(pipeline.answer(
         text,
         &[],
+        None,
         std::time::Instant::now() + ayeaye::butler_rpc::Limits::default().route,
     ));
     println!("{}", answer.reply);
