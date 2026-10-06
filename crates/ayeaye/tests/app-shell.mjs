@@ -162,6 +162,14 @@ try{
         await page.getByRole('button',{name:'Compact',exact:true}).click();
         await page.locator('#compactKeys [data-k="enter"]').click();
         await page.getByRole('button',{name:'hide terminal keys'}).click();
+        if(viewport.height<500){
+          // A composer tap keeps the draft focused, so the layout (and the phone keyboard) holds still under the finger.
+          await page.locator('#draft').focus();await page.locator('header').waitFor({state:'hidden'});
+          await page.getByRole('button',{name:'Keys',exact:true}).click();
+          assert.equal(await page.evaluate(()=>document.activeElement.id),'draft','tapping a composer button keeps the draft focused');
+          assert.equal(await page.locator('header').isVisible(),false,'the header does not jump back mid-tap');
+          await page.getByRole('button',{name:'hide terminal keys'}).click();await page.locator('#draft').blur();
+        }
       }
     }
     if(shots)await page.screenshot({path:shots+`/drops-${viewport.width}.png`});

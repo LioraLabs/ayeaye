@@ -171,6 +171,19 @@ async fn a_targetless_intent_makes_no_second_call() {
 }
 
 #[tokio::test]
+async fn brief_me_is_the_briefing_without_asking_kev() {
+    let kev = Kev::start("brief", "status");
+    let got = route(&kev, "Brief me on everything").await;
+    assert_eq!(kev.requests().len(), 0);
+    assert_eq!((got.intent.as_str(), got.intent_p), ("needs_me", 1.0));
+    route(&kev, "can you brief the team").await;
+    assert!(
+        !kev.requests().is_empty(),
+        "only a leading \"brief me\" skips Kev"
+    );
+}
+
+#[tokio::test]
 async fn context_is_folded_into_the_state() {
     let kev = Kev::start("context", "needs_me");
     let router = Router::new(Swap::at(&kev.url).unwrap());

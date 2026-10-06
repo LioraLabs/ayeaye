@@ -267,22 +267,14 @@ try{
   assert.equal(await page.locator('#homeSessions [data-pane="desk/one"]').count(),0);
   const briefing=new Promise(resolve=>{heldSendReady=resolve;});
   await page.locator('#briefWork').click();await briefing;
+  // Brief me asks Butler, which reads tmux and the board itself: a short request, never pasted evidence.
   const brief=JSON.parse(requests.filter(r=>r.path==='/api/butler/chat/send').at(-1).body).text;
-  assert.match(brief,/"scope":"laptop"/);assert.match(brief,/"id":"laptop\/one"/);assert.doesNotMatch(brief,/"id":"desk\/one"/);assert.match(brief,/"source_host":"desk"/);assert.match(brief,/partial read/);
-  assert.equal(await input.inputValue(),'Brief me · laptop');
-  change({phase:'settled',messages:[{role:'user',text:brief},{role:'assistant',text:'One waiting on laptop. Board source is desk; its issue list is partial.'}],submissions:[{id:'brief',status:'accepted'}]});
+  assert.match(brief,/^Brief me: what are my agents doing/);
+  change({phase:'settled',messages:[{role:'user',text:brief},{role:'assistant',text:'One waiting on laptop.'}],submissions:[{id:'brief',status:'accepted'}]});
   await heldSend.fulfill({status:202,contentType:'application/json',body:JSON.stringify({snapshot,request_id:'brief'})});
   await page.waitForFunction(()=>document.querySelector('#chatDraft').value==='');
-  await page.locator('#chatHistory').getByText('Brief me · laptop',{exact:true}).waitFor();
-  assert.equal(await page.locator('#chatHistory details').evaluate(el=>el.open),false);
+  await page.locator('#chatHistory').getByText(/^Brief me:/).waitFor();
   if(shots)await page.screenshot({path:shots+'/briefing-375.png'});
-  boardFailure=true;
-  const failedBoardBrief=new Promise(resolve=>{heldSendReady=resolve;});
-  await page.locator('#briefWork').click();await failedBoardBrief;
-  assert.match(JSON.parse(requests.filter(r=>r.path==='/api/butler/chat/send').at(-1).body).text,/Board source unavailable/);
-  change({phase:'settled',submissions:[{id:'brief-failure',status:'accepted'}]});
-  await heldSend.fulfill({status:202,contentType:'application/json',body:JSON.stringify({snapshot,request_id:'brief-failure'})});
-  await page.waitForFunction(()=>document.querySelector('#chatDraft').value==='');boardFailure=false;
   await page.locator('#homeSessions [data-pane="laptop/one"]').click();
   await page.locator('#crewPanel summary').first().click();
   await page.getByText('worker-canonical-full-id',{exact:true}).waitFor();
@@ -307,6 +299,17 @@ try{
   for(const width of [375,320]){await page.setViewportSize({width,height:812});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);if(shots)await page.screenshot({path:shots+`/work-${width}.png`});}
   await page.locator('#spaceButler').click();
   for(const width of [375,320]){await page.setViewportSize({width,height:812});if(shots)await page.screenshot({path:shots+`/sources-${width}.png`});}
+  // Voice mode: one tap opens the mic; finishing the utterance sends it with no Send tap.
+  await input.fill('');const voiceSends=requests.filter(r=>r.path==='/api/butler/chat/send').length;
+  await page.locator('#voiceStart').click();await page.locator('#voiceStart.voice[data-state=listening]').waitFor();
+  await page.getByRole('button',{name:'Tap when done',exact:true}).click(); // the avatar sends the turn
+  for(let i=0;i<50 && requests.filter(r=>r.path==='/api/butler/chat/send').length===voiceSends;i++)await page.waitForTimeout(20);
+  assert.equal(JSON.parse(requests.filter(r=>r.path==='/api/butler/chat/send').at(-1).body).text,'captured words','voice turn sends itself');
+  await page.locator('#voiceEnd').click();
+  // Tapping Send keeps the draft focused, so a phone keyboard stays open.
+  assert.deepEqual(await page.evaluate(()=>['#chatSend','#sendEnter'].map(id=>{
+    const e=new MouseEvent('mousedown',{bubbles:true,cancelable:true});document.querySelector(id).dispatchEvent(e);return e.defaultPrevented;
+  })),[true,true]);
   assert.deepEqual(errors,[]);
   console.log('PASS: structured chat, receipts, confirmations, recovery, capture, visibility and responsive seams.');
 

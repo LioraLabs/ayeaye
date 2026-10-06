@@ -13,8 +13,8 @@ let mode='ok',held=[],calls=[],requests=[],offline=false;const errors=[];
 const change=patch=>Object.assign(snapshot,patch,{version:snapshot.version+1});
 const reply=text=>change({phase:'settled',messages:[{role:'assistant',text,stop_reason:'stop',error:false,truncated:false}]});
 await page.addInitScript(()=>{
-  window.media={created:[],revoked:[],audios:[],deny:false};
-  Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:()=>new Promise((resolve,reject)=>media.rejectMic=reject)}});
+  window.media={created:[],revoked:[],audios:[],deny:false,holdMic:false};
+  Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:()=>media.holdMic?new Promise((resolve,reject)=>media.rejectMic=reject):Promise.reject(new Error('No microphone'))}});
   const make=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL),NativeAudio=window.Audio;
   URL.createObjectURL=b=>{const u=make(b);media.created.push(u);return u;};URL.revokeObjectURL=u=>{media.revoked.push(u);revoke(u);};
   window.Audio=function(){const a=new NativeAudio();media.audios.push(a);const play=a.play.bind(a);a.play=()=>media.deny?Promise.reject(new DOMException('Gesture required','NotAllowedError')):play();return a;};
@@ -94,7 +94,7 @@ try{
   await page.locator('#chatDraft').fill('next turn');await page.locator('#chatSend').click();await state('Stopped');assert.equal(await page.evaluate(()=>media.audios.at(-1).paused),true);
   mode='error';reply('Text remains available');await state('Unavailable');assert.match(await page.locator('#speechError').innerText(),/Speech is not configured/);assert.match(await page.locator('#chatHistory').innerText(),/Text remains available/);
   mode='ok';await page.locator('#speechReplay').click();await state('Speaking');
-  await page.locator('#chatMic').click();await state('Stopped');
+  await page.evaluate(()=>media.holdMic=true);await page.locator('#chatMic').click();await state('Stopped');
   const micCalls=calls.length;reply('Arrived while microphone opens');await page.locator('#chatHistory').getByText('Arrived while microphone opens',{exact:true}).waitFor();assert.equal(calls.length,micCalls,'new reply cannot speak into microphone');
   await page.evaluate(()=>media.rejectMic(new Error('Microphone denied')));await page.waitForTimeout(1100);assert.equal(calls.length,micCalls,'suppressed reply requires manual replay');
   offline=true;await page.locator('#voiceControls').waitFor({state:'hidden'});offline=false;

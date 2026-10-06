@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use ayeaye_core::chat::neutralise;
-use ayeaye_core::route::{AGENTS, INTENTS, Target, intent, shortlist};
+use ayeaye_core::route::{AGENTS, INTENTS, NEEDS_ME, Target, intent, normalise, shortlist};
 
 use crate::swap::{Swap, Unreachable, within};
 
@@ -51,6 +51,19 @@ impl Router {
         targets: &[Target],
         deadline: Instant,
     ) -> Result<Routed, Unreachable> {
+        // "Brief me" (the app's button, or said aloud) is the briefing, every time.
+        if normalise(text).starts_with(&["brief".into(), "me".into()]) {
+            return Ok(Routed {
+                intent: NEEDS_ME.into(),
+                target: None,
+                agent: None,
+                intent_p: 1.0,
+                target_p: 0.0,
+                shortlist: vec![],
+                intents: vec![(NEEDS_ME.into(), 1.0)],
+                targets: vec![],
+            });
+        }
         let state = if context.is_empty() {
             text.to_string()
         } else {

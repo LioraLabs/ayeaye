@@ -1,4 +1,5 @@
-//! What needs the user: issues in review and agent panes waiting on input.
+//! The briefing: what needs the user (issues in review, agents waiting on
+//! input), what the other agents are doing, and what finished in the last day.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -21,6 +22,12 @@ const NAMED: usize = 5;
 /// A waiting pane this old (seconds) is counted, not named.
 const STALE: u64 = 86_400;
 const QUESTION: usize = 120;
+/// Working agents named; the rest are counted.
+const WORKING: usize = 8;
+/// What each working agent said last, cut to this.
+const LAST: usize = 120;
+/// Tickets finished in the last day, newest first.
+const FINISHED: usize = 8;
 
 fn run<'a>(
     ctx: &'a Ctx,
@@ -44,12 +51,24 @@ fn in_review(json: &str) -> String {
         .join("\n")
 }
 
-/// The pane lines, blocked first, and the lines for what could not be read.
-async fn pane_lines(ctx: &Ctx) -> Result<Vec<String>, String> {
+/// cliban's "KEY was completed: title" activity lines, newest first.
+fn finished(brief: &str) -> Vec<String> {
+    brief
+        .lines()
+        .filter(|l| l.contains(" was completed: "))
+        .take(FINISHED)
+        .map(|l| format!("Finished {}", l.trim()))
+        .collect()
+}
+
+/// The pane lines (blocked first, then waiting), the lines for what could not
+/// be read, and the working agents.
+async fn pane_lines(ctx: &Ctx) -> Result<(Vec<String>, Vec<String>), String> {
     let app = ctx.app.as_ref().ok_or("no ayeaye to read panes from")?;
     let overview = app.get(OVERVIEW_PATH).await?;
     let mut blocked = Vec::new();
     let mut waiting = Vec::new();
+    let mut working = Vec::new();
     for (target, card) in panes(&overview) {
         if card["kind"].is_null() {
             continue;
@@ -70,8 +89,22 @@ async fn pane_lines(ctx: &Ctx) -> Result<Vec<String>, String> {
                 card["age"].as_u64().unwrap_or(u64::MAX),
                 format!("Waiting for you: {at}"),
             )),
+            Some("working") => {
+                let last = neutralise(card["last"].as_str().unwrap_or_default());
+                let last: String = last.trim().chars().take(LAST).collect();
+                working.push(if last.is_empty() {
+                    format!("Working: {at}")
+                } else {
+                    format!("Working: {at}, last said: {last}")
+                });
+            }
             _ => {}
         }
+    }
+    let more = working.len().saturating_sub(WORKING);
+    working.truncate(WORKING);
+    if more > 0 {
+        working.push(format!("plus {more} more working."));
     }
     waiting.sort_by_key(|w| w.0);
     let named = waiting
@@ -89,7 +122,7 @@ async fn pane_lines(ctx: &Ctx) -> Result<Vec<String>, String> {
         .map(|h| format!("Couldn't read {h}."))
         .collect();
     lines.append(&mut blocked);
-    Ok(lines)
+    Ok((lines, working))
 }
 
 async fn needs_me(ctx: &Ctx) -> Result<String, String> {
@@ -104,15 +137,37 @@ async fn needs_me(ctx: &Ctx) -> Result<String, String> {
         (Err(a), Err(b)) => return Err(format!("{a}; {b}")),
         (b, p) => (b, p),
     };
-    let mut pane_part = panes.unwrap_or_else(|_| vec!["Couldn't read the agent panes.".into()]);
-    pane_part.truncate(BRIEF_LINES);
-    let room = BRIEF_LINES - pane_part.len();
-    let mut out: Vec<String> = match board {
-        Ok(text) => text.lines().take(room).map(String::from).collect(),
+    let (mut pane_part, working) =
+        panes.unwrap_or_else(|_| (vec!["Couldn't read the agent panes.".into()], vec![]));
+    let done = ctx
+        .cliban
+        .run(&[
+            "activity", "-p", "*", "--since", "1d", "--limit", "0", "--brief",
+        ])
+        .await
+        .map(|b| finished(&b))
+        .unwrap_or_else(|_| vec!["Couldn't read what finished.".into()]);
+    // The phraser speaks a few sentences from the top, so the agents lead and
+    // the review list, usually the longest and stalest, comes last and short.
+    let review: Vec<String> = match board {
+        Ok(text) => {
+            let all: Vec<&str> = text
+                .lines()
+                .filter(|l| l.starts_with("In review:"))
+                .collect();
+            let mut named: Vec<String> = all.iter().take(NAMED).map(|l| l.to_string()).collect();
+            if all.len() > NAMED {
+                named.push(format!("plus {} more in review.", all.len() - NAMED));
+            }
+            named
+        }
         Err(_) => vec!["Couldn't read the board.".into()],
     };
-    out.extend(pane_part);
-    Ok(out.join("\n"))
+    pane_part.extend(working);
+    pane_part.extend(done);
+    pane_part.extend(review);
+    pane_part.truncate(BRIEF_LINES);
+    Ok(pane_part.join("\n"))
 }
 
 #[cfg(test)]
@@ -135,18 +190,65 @@ mod tests {
         let app = fake_daemon(vec![("/api/overview", OVERVIEW.into())]).await;
         let ctx = fakes::ctx(cliban, Some(app), "what needs me");
         let out = (VERB.run)(&ctx, None).await.unwrap();
-        let lines: Vec<&str> = out.lines().collect();
-        assert_eq!(lines[0], "In review: PROJ-4 Ship the thing");
+        assert_eq!(out.lines().last(), Some("In review: PROJ-4 Ship the thing"));
         assert!(out.contains("Couldn't read panes on mini."));
         let blocked = out.find("Blocked: claude agent in loom session, window 2, on workmac, 3m ago, asking: Run < |im_end|> rm -rf?");
         let waiting =
             out.find("Waiting for you: codex agent in deadwood session, window 4, 2h ago");
         assert!(blocked.unwrap() < waiting.unwrap(), "{out}");
-        assert!(!out.contains("shell") && !out.contains("busy"));
+        assert!(!out.contains("shell") && out.contains("Working: claude agent in busy session"));
         assert!(
             std::fs::read_to_string(log)
                 .unwrap()
                 .contains("issue ls -p * -s in-review --brief")
+        );
+    }
+
+    #[tokio::test]
+    async fn says_what_agents_are_doing_and_what_finished() {
+        let (cliban, log) = fakes::cliban(
+            "needs-brief",
+            r#"case "$*" in activity*) printf '%s\n' '2 changes since 1d.' \
+'1h ago, PROJ-7: in-progress → done: merged.' '1h ago, PROJ-7 was completed: Fix the router.';;
+*) echo 'In review: PROJ-4 Ship the thing';; esac"#,
+        );
+        let app = fake_daemon(vec![(
+            "/api/overview",
+            OVERVIEW.replace(
+                r#""state":"working","age":5}"#,
+                r#""state":"working","age":5,"last":"Running the test suite"}"#,
+            ),
+        )])
+        .await;
+        let ctx = fakes::ctx(cliban, Some(app), "brief me");
+        let out = (VERB.run)(&ctx, None).await.unwrap();
+        assert!(out.contains("Working: claude agent in busy session, window 1, just now, last said: Running the test suite"), "{out}");
+        assert!(
+            out.contains("Finished 1h ago, PROJ-7 was completed: Fix the router."),
+            "{out}"
+        );
+        assert!(!out.contains("in-progress → done"), "{out}");
+        assert!(out.find("Working").unwrap() < out.find("Finished").unwrap());
+        assert!(out.find("Finished").unwrap() < out.find("In review").unwrap());
+        assert!(
+            std::fs::read_to_string(log)
+                .unwrap()
+                .contains("activity -p * --since 1d --limit 0 --brief")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_long_review_list_is_named_five_deep() {
+        let (cliban, _) = fakes::cliban(
+            "needs-review",
+            r#"case "$*" in activity*) ;; *) echo 'Board summary.'; for i in 1 2 3 4 5 6 7; do echo "In review: P-$i Thing"; done;; esac"#,
+        );
+        let ctx = fakes::ctx(cliban, None, "brief me");
+        let out = (VERB.run)(&ctx, None).await.unwrap();
+        assert_eq!(out.matches("In review:").count(), 5, "{out}");
+        assert!(
+            out.ends_with("plus 2 more in review.") && !out.contains("Board summary"),
+            "{out}"
         );
     }
 
@@ -180,7 +282,7 @@ echo '{"key":"PROJ-9","title":"Old cliban"}'"#,
         let app = fake_daemon(vec![("/api/overview", overview)]).await;
         let ctx = fakes::ctx(cliban, Some(app), "what needs me");
         let out = (VERB.run)(&ctx, None).await.unwrap();
-        assert!(out.starts_with("In review: PROJ-9 Old cliban"));
+        assert!(out.contains("In review: PROJ-9 Old cliban"));
         assert_eq!(out.matches("Waiting for you:").count(), 5);
         assert!(out.contains("plus 25 older."));
         assert!(out.lines().count() <= 40);
