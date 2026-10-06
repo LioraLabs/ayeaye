@@ -27,7 +27,7 @@ pub fn valid_name(name: &str) -> bool {
         && name.bytes().any(|c| c.is_ascii_alphanumeric())
 }
 
-fn valid_link(link: &str) -> bool {
+pub(crate) fn valid_link(link: &str) -> bool {
     link.strip_prefix(SERVER).is_some_and(|path| {
         !path.is_empty()
             && path.len() <= 1024
@@ -48,7 +48,7 @@ pub async fn upload(
     upload_with("curl", token_file, name, bytes).await
 }
 
-async fn upload_with(
+pub(crate) async fn upload_with(
     curl: &str,
     token_file: Option<&Path>,
     name: &str,

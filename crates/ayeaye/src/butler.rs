@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use serde_json::json;
@@ -33,6 +33,12 @@ pub struct Settings {
     pub pi: String,
     /// The cook-managed homelab checkout; empty means no homelab tools.
     pub homelab: String,
+    /// Where blog ideas are appended; `None` means they are not set up.
+    pub ideas: Option<String>,
+    /// The ntfy topic URL notifications are pushed to.
+    pub ntfy: Option<String>,
+    /// The file holding the paste service's token.
+    pub paste_token: Option<PathBuf>,
 }
 
 impl Settings {
@@ -55,6 +61,9 @@ impl Settings {
             homelab: value("BUTLER_HOMELAB")
                 .or_else(|| (!home.is_empty()).then(|| format!("{home}/dev/nas-management")))
                 .unwrap_or_default(),
+            ideas: value("BUTLER_IDEAS"),
+            ntfy: value("BUTLER_NTFY"),
+            paste_token: crate::drops::token_file(value),
         }
     }
 }
@@ -98,8 +107,6 @@ pub struct Launch {
     pub settings: Settings,
     pub root: std::path::PathBuf,
     pub executable: std::path::PathBuf,
-    pub ntfy: Option<String>,
-    pub ideas: Option<String>,
 }
 
 impl Launch {
@@ -117,8 +124,6 @@ impl Launch {
                 .ok_or(Error::NoStateDirectory)?
                 .join("butler"),
             executable: std::env::current_exe().map_err(io)?,
-            ntfy: lookup("BUTLER_NTFY"),
-            ideas: lookup("BUTLER_IDEAS"),
         })
     }
 
@@ -164,10 +169,10 @@ There is no shell: answer only from the named tools. A question gets an answer, 
             .env("AYEAYE_HOMELAB", &self.settings.homelab)
             .env_remove("AYEAYE_BUTLER_APP")
             .env_remove("AYEAYE_BUTLER_TOKEN");
-        if let Some(ntfy) = &self.ntfy {
+        if let Some(ntfy) = &self.settings.ntfy {
             command.env("AYEAYE_BUTLER_NTFY", ntfy);
         }
-        if let Some(ideas) = &self.ideas {
+        if let Some(ideas) = &self.settings.ideas {
             command.env("AYEAYE_BUTLER_IDEAS", ideas);
         }
         if rpc {

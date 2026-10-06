@@ -80,6 +80,17 @@ pub enum Write {
         text: String,
         relay: bool,
     },
+    /// Append `idea` as a dated line to the blog ideas file `file`.
+    BlogIdea { file: String, idea: String },
+    /// Post `text` to the ntfy topic at `url`.
+    Notify { url: String, text: String },
+    /// Upload `text` as a note and push its link to the user's devices; the
+    /// fields are the token files.
+    Push {
+        text: String,
+        paste_token: String,
+        ntfy_token: String,
+    },
     /// Move the issue `key` (titled `title`, now at status `from`) to status
     /// `to`, recording `note` on the move.
     Move {
@@ -105,6 +116,8 @@ impl Write {
     pub fn title(&self) -> String {
         match self {
             Write::Tell { to, .. } => format!("Send to the {to}"),
+            Write::BlogIdea { .. } => "Save a blog idea".to_string(),
+            Write::Notify { .. } | Write::Push { .. } => "Push to your phone".to_string(),
             Write::Move { key, to, .. } => format!("Move {key} to {to}"),
             Write::Capture { project_name, .. } => format!("New ticket in {project_name}"),
         }
@@ -114,6 +127,8 @@ impl Write {
     pub fn body(&self) -> &str {
         match self {
             Write::Tell { text, .. } => text,
+            Write::BlogIdea { idea, .. } => idea,
+            Write::Notify { text, .. } | Write::Push { text, .. } => text,
             Write::Move { title, .. } | Write::Capture { title, .. } => title,
         }
     }

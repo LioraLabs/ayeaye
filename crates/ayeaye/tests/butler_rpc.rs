@@ -109,11 +109,12 @@ impl Fixture {
                     phraser: "unused".into(),
                     pi: pi.display().to_string(),
                     homelab: String::new(),
+                    ideas: None,
+                    ntfy: None,
+                    paste_token: None,
                 },
                 root: butler,
                 executable: "/isolated/ayeaye".into(),
-                ntfy: None,
-                ideas: None,
             },
             Limits {
                 reply: Duration::from_secs(2),
@@ -745,8 +746,12 @@ impl Fakes {
         std::fs::write(self.root.join("route.json"), value.to_string()).unwrap();
     }
     fn pipeline(&self, router_port: u16) -> ayeaye::verbs::Pipeline {
+        self.pipeline_with(router_port, None)
+    }
+    fn pipeline_with(&self, router_port: u16, ideas: Option<&str>) -> ayeaye::verbs::Pipeline {
         let settings = ButlerSettings::resolve(
             |name| match name {
+                "BUTLER_IDEAS" => ideas.map(String::from),
                 "BUTLER_BACKEND" => Some(format!("http://127.0.0.1:{}", self.port)),
                 "BUTLER_ROUTER" => Some(format!("http://127.0.0.1:{router_port}/upstream/kev-4b")),
                 _ => None,
@@ -1026,11 +1031,52 @@ async fn out_of_scope_and_unbuilt_intents_get_a_polite_line() {
     fakes.script(json!({"intent": {"out_of_scope": 0.9, "status": 0.1}}));
     let v = say(&f, "What's the capital of France?").await;
     assert_eq!(last(&v)["text"], "That's not something I can do directly.");
-    fakes.script(json!({"intent": {"blog_idea": 0.9, "status": 0.1}}));
-    let v = say(&f, "Idea for a post about kanban.").await;
-    assert_eq!(last(&v)["text"], "I can't do that from here yet.");
+    fakes.script(json!({"intent": {"schedule": 0.9, "status": 0.1}}));
+    let v = say(&f, "Remind me to stretch in an hour.").await;
+    assert_eq!(last(&v)["text"], "Scheduling isn't available yet.");
     assert!(fakes.phrased().is_empty());
     f.close().await;
+}
+
+#[tokio::test]
+async fn a_blog_idea_is_read_back_and_appended_only_after_a_yes() {
+    let root = std::env::temp_dir().join(format!("ayeaye-idea-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let ideas = root.join("ideas.md");
+    let _ = std::fs::remove_file(&ideas);
+    let fakes = Fakes::new(&root);
+    let pipeline = fakes
+        .pipeline_with(fakes.port, Some(&ideas.display().to_string()))
+        .with_app(None);
+    let limits = Limits {
+        reply: Duration::from_secs(2),
+        turn: Duration::from_secs(20),
+        confirmation: Duration::from_secs(30),
+        route: Duration::from_secs(20),
+        notice: Duration::from_secs(60),
+    };
+    let f = Fixture::serve(root.clone(), Manager::route(pipeline, limits)).await;
+    fakes.script(json!({"intent": {"blog_idea": 0.9, "status": 0.1}}));
+    let v = say(&f, "Idea for a post, kanban for agents").await;
+    assert_eq!(
+        last(&v)["text"],
+        "Save \"kanban for agents\" to your blog ideas? Say yes to save it, or no to cancel."
+    );
+    assert!(!ideas.exists(), "written before the yes");
+    let v = say(&f, "yes").await;
+    assert_eq!(last(&v)["text"], "Saved to your blog ideas.");
+    let text = std::fs::read_to_string(&ideas).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 1, "{text}");
+    let (day, said) = lines[0]
+        .strip_prefix("- ")
+        .unwrap()
+        .split_once(' ')
+        .unwrap();
+    assert_eq!(said, "kanban for agents");
+    assert!(day.len() == 10 && day.matches('-').count() == 2, "{day}");
+    f.close().await;
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 #[tokio::test]

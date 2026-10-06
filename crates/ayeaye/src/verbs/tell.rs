@@ -122,6 +122,7 @@ mod tests {
             targets: vec![pane.clone()],
             text: text.into(),
             turns: vec![],
+            devices: Default::default(),
         };
         (ctx, pane)
     }

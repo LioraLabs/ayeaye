@@ -20,11 +20,11 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
-use ayeaye_core::confirm::Write;
+use ayeaye_core::confirm::{Confirmed, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
-    ASK_BELOW, CHECKOUT, HOST, MILESTONE, OUT_OF_SCOPE, PANE, SERVICE, Target, asked, intent,
-    should_ask, spoken,
+    ASK_BELOW, CHECKOUT, HOST, MILESTONE, OUT_OF_SCOPE, PANE, SCHEDULE, SERVICE, Target, asked,
+    intent, should_ask, spoken,
 };
 use serde_json::Value;
 
@@ -34,12 +34,15 @@ use crate::phrase::{Phraser, finish};
 use crate::router::{Routed, Router};
 use crate::swap::Swap;
 
+pub mod blog_idea;
 pub mod capture_issue;
 pub mod changes;
 pub mod crew;
+pub mod drops;
 pub mod fleet;
 pub mod move_issue;
 pub mod needs_me;
+pub mod push;
 pub mod recap;
 pub mod status;
 pub mod tell;
@@ -89,6 +92,46 @@ impl App {
     }
 }
 
+/// Where capture and device writes go, and the programs they run.
+#[derive(Clone, Default)]
+pub struct Devices {
+    pub ideas: Option<PathBuf>, // BUTLER_IDEAS
+    pub ntfy: Option<String>,   // BUTLER_NTFY
+    pub paste_token: Option<PathBuf>,
+    /// The Butler backend, for image reads.
+    pub vision: Option<Swap>,
+    /// Tests only: look external programs up here; `None` means `PATH`.
+    pub bin: Option<PathBuf>,
+}
+
+fn program_in(bin: Option<&Path>, name: &str) -> String {
+    match bin {
+        Some(dir) => dir.join(name).display().to_string(),
+        None => name.to_string(),
+    }
+}
+
+/// Perform a confirmed write and say what happened.
+pub async fn perform(confirmed: &Confirmed) -> String {
+    perform_in(confirmed, None).await
+}
+
+pub(crate) async fn perform_in(confirmed: &Confirmed, bin: Option<&Path>) -> String {
+    match confirmed.write() {
+        Write::BlogIdea { file, idea } => blog_idea::append(file, idea).await,
+        Write::Notify { url, text } => push::notify(&program_in(bin, "curl"), url, text).await,
+        Write::Push {
+            text,
+            paste_token,
+            ntfy_token,
+        } => push::push(&program_in(bin, "curl"), text, paste_token, ntfy_token).await,
+        // butler_rpc executes these itself, with the pipeline's app and board.
+        Write::Tell { .. } | Write::Move { .. } | Write::Capture { .. } => {
+            "I can't do that from here.".into()
+        }
+    }
+}
+
 /// What a verb runs against.
 pub struct Ctx {
     pub cliban: Cliban,
@@ -102,6 +145,7 @@ pub struct Ctx {
     pub text: String,
     /// The last three exchanges, as user and butler lines.
     pub turns: Vec<String>,
+    pub devices: Devices,
 }
 
 /// A verb's run: the brief to speak from, or the reason it could not be had.
@@ -123,6 +167,7 @@ pub const VERBS: &[Verb] = &[
     recap::VERB,
     crew::VERB,
     fleet::VERB,
+    drops::VERB,
 ];
 
 /// A writer's proposal: the write to confirm, or the reason there is none.
@@ -140,7 +185,13 @@ pub struct Writer {
 
 /// Every write the route path can propose. One line per writer; a writer only
 /// proposes, and nothing writes until the user confirms.
-pub const WRITERS: &[Writer] = &[tell::WRITER, move_issue::WRITER, capture_issue::WRITER];
+pub const WRITERS: &[Writer] = &[
+    tell::WRITER,
+    move_issue::WRITER,
+    capture_issue::WRITER,
+    blog_idea::WRITER,
+    push::WRITER,
+];
 
 /// The transcript as lowercase words, padded with spaces so whole-word phrases
 /// can be found by substring (see [`has`]).
@@ -171,6 +222,10 @@ pub fn readback(write: &Write) -> String {
         ),
         Write::Tell { to, text, .. } => {
             format!("Send \"{text}\" to the {to}? Say yes to send it, or no to cancel.")
+        }
+        Write::Notify { text, .. } | Write::Push { text, .. } => push::readback(text),
+        Write::BlogIdea { idea, .. } => {
+            format!("Save \"{idea}\" to your blog ideas? Say yes to save it, or no to cancel.")
         }
         Write::Move {
             key,
@@ -505,6 +560,7 @@ pub struct Pipeline {
     checkouts: Option<PathBuf>,
     app: std::sync::OnceLock<Option<App>>,
     homelab: Option<PathBuf>,
+    devices: Devices,
 }
 
 /// Exchanges of history that ride along: three, as user and butler lines.
@@ -512,8 +568,11 @@ const TURN_LINES: usize = 6;
 const REASON: usize = 200;
 /// The most lines of a verb's brief the phraser ever sees.
 const BRIEF_LINES: usize = 40;
+/// The most characters of a brief, matching what the phraser reads.
+const BRIEF_CHARS: usize = 6000;
 /// Under this much time left, the phraser is skipped for the brief's lead.
 const PHRASE_FLOOR: Duration = Duration::from_secs(10);
+const SCHEDULE_UNAVAILABLE: &str = "Scheduling isn't available yet.";
 const TOO_LONG: &str = "That took too long, so I gave up on it.";
 
 fn ms(since: Instant) -> u64 {
@@ -523,11 +582,12 @@ fn ms(since: Instant) -> u64 {
 /// A verb's brief, capped once here so no verb has to cap its own.
 async fn brief_of(verb: &Verb, ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
     let brief = (verb.run)(ctx, target).await?;
-    Ok(brief
+    let brief = brief
         .lines()
         .take(BRIEF_LINES)
         .collect::<Vec<_>>()
-        .join("\n"))
+        .join("\n");
+    Ok(brief.chars().take(BRIEF_CHARS).collect())
 }
 
 impl Pipeline {
@@ -545,6 +605,13 @@ impl Pipeline {
                 .map(|h| PathBuf::from(h).join("dev")),
             app: std::sync::OnceLock::new(),
             homelab: Some(PathBuf::from(&settings.homelab)).filter(|p| !p.as_os_str().is_empty()),
+            devices: Devices {
+                ideas: settings.ideas.as_ref().map(PathBuf::from),
+                ntfy: settings.ntfy.clone(),
+                paste_token: settings.paste_token.clone(),
+                vision: Swap::at(&settings.backend).ok(),
+                bin: None,
+            },
         })
     }
 
@@ -570,6 +637,12 @@ impl Pipeline {
     /// The homelab checkout services are listed from; `None` lists none.
     pub fn with_homelab(mut self, root: Option<PathBuf>) -> Pipeline {
         self.homelab = root;
+        self
+    }
+
+    /// Where capture and device writes go; tests point these at fakes.
+    pub fn with_devices(mut self, devices: Devices) -> Pipeline {
+        self.devices = devices;
         self
     }
 
@@ -658,6 +731,7 @@ impl Pipeline {
             targets,
             text: text.to_string(),
             turns: turns.to_vec(),
+            devices: self.devices.clone(),
         };
         let target = routed
             .target
@@ -679,7 +753,11 @@ impl Pipeline {
             return said;
         }
         let Some(verb) = verb else {
-            return "I can't do that from here yet.".into();
+            return if routed.intent == SCHEDULE {
+                SCHEDULE_UNAVAILABLE.into()
+            } else {
+                "I can't do that from here yet.".into()
+            };
         };
 
         let brief = brief_of(verb, &ctx, target).await;
@@ -839,6 +917,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_single_overlong_line_is_capped_in_characters() {
+        fn wide<'a>(
+            _: &'a Ctx,
+            _: Option<&'a Target>,
+        ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+            Box::pin(async { Ok("é".repeat(100_000)) })
+        }
+        let verb = Verb {
+            intent: "wide",
+            run: wide,
+        };
+        let ctx = fakes::ctx(Cliban::new("/nonexistent/cliban".into()), None, "");
+        let brief = brief_of(&verb, &ctx, None).await.unwrap();
+        assert_eq!(brief.chars().count(), BRIEF_CHARS);
+    }
+
+    #[tokio::test]
     async fn panes_and_hosts_come_from_every_host_and_a_down_one_is_named() {
         let app = fake_daemon(vec![("/api/overview", OVERVIEW.to_string())]).await;
         let cliban = Cliban::new("/nonexistent/cliban".into());
@@ -950,6 +1045,7 @@ pub(crate) mod fakes {
             targets: vec![],
             text: text.into(),
             turns: vec![],
+            devices: Devices::default(),
         }
     }
 }

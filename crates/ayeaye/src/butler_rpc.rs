@@ -1078,6 +1078,9 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
             Ok(key) => format!("Made {key}, \"{title}\", in the {project_name} backlog."),
             Err(why) => board_failed("the ticket was made", "make", why),
         },
+        Write::BlogIdea { .. } | Write::Notify { .. } | Write::Push { .. } => {
+            crate::verbs::perform(&confirmed).await
+        }
     };
     Answer {
         reply,

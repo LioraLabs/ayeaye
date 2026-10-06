@@ -127,10 +127,10 @@ pub fn asked(name: &str) -> Option<&'static str> {
         MOVE_ISSUE => "moving a ticket",
         CAPTURE_ISSUE => "a new ticket",
         "spawn_agent" => "starting an agent",
-        "blog_idea" => "a blog idea",
-        "drop" => "your clipboard or a drop",
-        "push_phone" => "sending to your phone",
-        "schedule" => "a reminder",
+        BLOG_IDEA => "a blog idea",
+        DROP => "your clipboard or a drop",
+        PUSH_PHONE => "sending to your phone",
+        SCHEDULE => "a reminder",
         FLEET_HEALTH => "whether the homelab is up",
         "homelab_action" => "a homelab action",
         "heartbeat" => "a check-in",
@@ -161,6 +161,14 @@ pub const WHAT_CHANGED: &str = "what_changed";
 pub const FLEET_HEALTH: &str = "fleet_health";
 /// The intent for what Butler has no verb for.
 pub const OUT_OF_SCOPE: &str = "out_of_scope";
+/// The intent for saving a blog idea.
+pub const BLOG_IDEA: &str = "blog_idea";
+/// The intent for reading the clipboard or a paste drop.
+pub const DROP: &str = "drop";
+/// The intent for sending a short note to the user's phone and devices.
+pub const PUSH_PHONE: &str = "push_phone";
+/// The intent for reminders and scheduled jobs.
+pub const SCHEDULE: &str = "schedule";
 /// The intent for sending a message to one agent pane.
 pub const TELL_AGENT: &str = "tell_agent";
 /// The intent for moving one issue to another status.
@@ -687,7 +695,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["checkout", "project", "issue", "service"],
     },
     Intent {
-        name: "blog_idea",
+        name: BLOG_IDEA,
         description: "save a blog idea or spoken ramble verbatim",
         examples: &[
             "idea for a post, why I stopped using agents loops",
@@ -697,7 +705,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &[],
     },
     Intent {
-        name: "drop",
+        name: DROP,
         description: "read the clipboard or a paste drop, or turn a phone photo into a note",
         examples: &[
             "peek at whatever I copied last",
@@ -707,7 +715,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &[],
     },
     Intent {
-        name: "push_phone",
+        name: PUSH_PHONE,
         description: "send text or a file to the user's phone, or notify",
         examples: &[
             "buzz my phone with this",
@@ -717,7 +725,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &[],
     },
     Intent {
-        name: "schedule",
+        name: SCHEDULE,
         description: "add, list or cancel reminders and scheduled jobs",
         examples: &[
             "remind me to stretch in an hour",
