@@ -178,6 +178,10 @@ try{
   assert.ok(requests.some(r=>r.path==='/api/stream' && new URLSearchParams(r.query).get('pane')==='desk/two'));
   await page.locator('#mTerm').click();
   await page.locator('#out').getByText('Actual terminal output').waitFor();
+  await page.evaluate(()=>{const o=document.querySelector('#out');o.textContent='line\n'.repeat(300);o.scrollTop=o.scrollHeight;});
+  await page.locator('#kNav').click();
+  await page.waitForFunction(()=>{const o=document.querySelector('#out');return o.scrollTop+o.clientHeight>=o.scrollHeight-2;});
+  await page.locator('#kNav').click();
   await page.locator('#mOv').click();
   await page.getByRole('link',{name:'Open board ↗'}).click();
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),'#181616');

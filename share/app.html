@@ -3773,6 +3773,13 @@ function fitViewport(){
 window.visualViewport?.addEventListener('resize', fitViewport);
 window.visualViewport?.addEventListener('scroll', fitViewport);
 window.addEventListener('resize', fitViewport);
+// Both keyboards -- the phone's and the Keys pad -- shrink these panes from
+// the bottom. A pane that was showing its last line keeps showing it.
+for(const el of [$('#out'), $('#tx')]){
+  let bottom = true;
+  el.addEventListener('scroll', ()=>{ bottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 30; }, {passive:true});
+  new ResizeObserver(()=>{ if(bottom) el.scrollTop = el.scrollHeight; }).observe(el);
+}
 fitViewport();
 
 if(location.pathname==='/message'){
