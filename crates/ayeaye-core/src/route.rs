@@ -139,7 +139,7 @@ pub fn asked(name: &str) -> Option<&'static str> {
         "answer_prompt" => "answering an agent's prompt",
         STOP_AGENT => "closing an agent",
         "clean_up" => "a clean-up",
-        "cancel" => "stopping",
+        CANCEL => "stopping",
         OUT_OF_SCOPE => "something I can't do",
         "choose" => "picking one of the options",
         _ => return None,
@@ -188,6 +188,8 @@ pub const MOVE_ISSUE: &str = "move_issue";
 pub const CAPTURE_ISSUE: &str = "capture_issue";
 /// The intent for closing one agent pane.
 pub const STOP_AGENT: &str = "stop_agent";
+/// The intent for stopping or dropping what is pending.
+pub const CANCEL: &str = "cancel";
 
 const STOP: &[&str] = &[
     "a", "an", "and", "the", "of", "to", "in", "on", "at", "for", "is", "it", "its", "my", "me",
@@ -994,7 +996,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["project", "checkout", "host", "none"],
     },
     Intent {
-        name: "cancel",
+        name: CANCEL,
         description: "stop speaking or drop a pending confirmation",
         examples: &["abort", "forget it", "hold on, don't do that"],
         target_kinds: &[],

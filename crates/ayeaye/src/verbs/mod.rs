@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 use ayeaye_core::confirm::{Clarification, Confirmed, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
-    ASK_BELOW, CHECKOUT, HOST, MILESTONE, PANE, SCHEDULE, SERVICE, Target, asked, choose, heard,
-    intent, should_ask,
+    ASK_BELOW, CANCEL, CHECKOUT, HOST, MILESTONE, PANE, SCHEDULE, SERVICE, Target, asked, choose,
+    heard, intent, should_ask,
 };
 use ayeaye_core::turns::follow_up;
 use serde_json::Value;
@@ -643,6 +643,8 @@ const BRIEF_LINES: usize = 40;
 pub(crate) const BRIEF_CHARS: usize = 6000;
 /// Under this much time left, the phraser is skipped for the brief's lead.
 const PHRASE_FLOOR: Duration = Duration::from_secs(10);
+/// What a cancel with nothing pending answers.
+pub const OKAY: &str = "Okay.";
 const SCHEDULE_UNAVAILABLE: &str = "Scheduling isn't available yet.";
 const TOO_LONG: &str = "That took too long, so I gave up on it.";
 
@@ -912,6 +914,9 @@ impl Pipeline {
         let Some(verb) = VERBS.iter().find(|v| v.intent == intent) else {
             return if intent == SCHEDULE {
                 SCHEDULE_UNAVAILABLE.into()
+            } else if intent == CANCEL {
+                // A pending confirmation is cancelled before routing; here there is nothing to drop.
+                OKAY.into()
             } else {
                 "I can't do that from here yet.".into()
             };

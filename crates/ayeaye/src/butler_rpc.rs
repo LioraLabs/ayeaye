@@ -17,7 +17,7 @@ use tokio::task::JoinHandle;
 
 use crate::agent::Answered;
 use crate::cliban::Failed;
-use crate::verbs::{Answer, Pipeline, Trace};
+use crate::verbs::{Answer, OKAY, Pipeline, Trace};
 
 pub const MAX_TEXT: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 128;
@@ -368,6 +368,12 @@ impl Manager {
                     (Some(confirm::Pending::Clarify(c)), None) => {
                         s.slot.clear();
                         asked = Some(c);
+                    }
+                    // A no with nothing pending is a cancel; just acknowledge it.
+                    (None, Some(confirm::Reply::No)) => {
+                        s.answer_aside(&request.text, OKAY);
+                        drop(s);
+                        return Ok(json!({"request_id":null,"snapshot":self.snapshot()}));
                     }
                     (None, Some(_)) => {
                         s.answer_aside(&request.text, NOTHING_WAITING);

@@ -658,6 +658,12 @@ async fn out_of_scope_and_unbuilt_intents_get_a_polite_line() {
     fakes.script(json!({"intent": {"schedule": 0.9, "status": 0.1}}));
     let v = say(&f, "Remind me to stretch in an hour.").await;
     assert_eq!(last(&v)["text"], "Scheduling isn't available yet.");
+    // A cancel with nothing pending, whether the yes/no words catch it or the router does.
+    let v = say(&f, "Never mind.").await;
+    assert_eq!(last(&v)["text"], "Okay.");
+    fakes.script(json!({"intent": {"cancel": 0.9, "status": 0.1}}));
+    let v = say(&f, "Hold on, don't do that.").await;
+    assert_eq!(last(&v)["text"], "Okay.");
     assert!(fakes.phrased().is_empty());
     f.close().await;
 }

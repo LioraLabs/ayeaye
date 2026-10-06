@@ -13,7 +13,7 @@ use ayeaye_core::route::{
     self, CHECKOUT, HOMELAB_ACTION, HOST, SERVICE, Target, shortlist, spoken,
 };
 
-use super::{Ctx, Writer, panes, spawn, tell};
+use super::{Ctx, Writer, has, panes, spawn, tell, words};
 
 pub const OUT_OF_SCOPE: Writer = Writer {
     intent: route::OUT_OF_SCOPE,
@@ -27,11 +27,22 @@ pub const HOMELAB: Writer = Writer {
 
 const NO_PLACE: &str = "That's not something I can do directly, and I couldn't tell which project to hand it to. Say it again with the project's name and I'll offer it to an agent there.";
 
+const CHAT: &str = "I don't do general chat; I can check your agents, your board and the homelab.";
+
+/// Words that make a request chat rather than work for an agent.
+// ponytail: a fixed word list; widen it when a chat request is offered a handoff.
+// "poetry" and "sonnet" are left out on purpose: a Python tool and a model.
+const CHAT_WORDS: &[&str] = &["haiku", "poem", "limerick", "joke", "riddle"];
+
 fn out_of_scope<'a>(
     ctx: &'a Ctx,
     target: Option<&'a Target>,
 ) -> Pin<Box<dyn Future<Output = Result<Write, String>> + Send + 'a>> {
     Box::pin(async move {
+        let said = words(&ctx.text);
+        if CHAT_WORDS.iter().any(|w| has(&said, w)) {
+            return Err(CHAT.into());
+        }
         const KINDS: [&str; 5] = [CHECKOUT, "project", "issue", SERVICE, HOST];
         let named = target.filter(|t| KINDS.contains(&t.kind.as_str()));
         // ponytail: fixed threshold measured on the eval rows; a router target
@@ -178,10 +189,21 @@ mod tests {
     #[tokio::test]
     async fn out_of_scope_with_no_place_says_so() {
         let mut c = ctx(&[AGENT]).await;
-        c.text = "write me a haiku about tmux".into();
+        c.text = "install ripgrep on this machine".into();
         assert_eq!(
             (OUT_OF_SCOPE.propose)(&c, None).await,
             Err(NO_PLACE.to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn chat_is_never_handed_off() {
+        let mut c = ctx(&[AGENT]).await;
+        let t = Target::checkout("work");
+        c.text = "write me a haiku about tmux".into();
+        assert_eq!(
+            (OUT_OF_SCOPE.propose)(&c, Some(&t)).await,
+            Err(CHAT.to_string())
         );
     }
 
@@ -243,15 +265,16 @@ mod tests {
         Ask,
         Refuse,
         NoPlace,
+        Chat,
     }
     use Outcome::*;
 
     /// Written from the rules, not from the code's output: a checkout the
     /// user named that has `-` siblings asks which one, a project or issue means
     /// its main checkout, homelab work (and a service or host) goes to the
-    /// homelab checkout, pi is refused for a spawn, and out of scope names a
+    /// homelab checkout, pi is refused for a spawn, out of scope names a
     /// place only when an utterance carries a project, service or host's exact
-    /// name.
+    /// name, and chat is never handed off.
     const EXPECTED: &[(&str, Outcome)] = &[
         ("uc9-01", Ask),
         // The label says unambiguous, but sdfkit has `-` siblings in the candidates, so it asks.
@@ -273,7 +296,7 @@ mod tests {
         ("uc19-02", Propose("nas-management")),
         ("uc19-03", NoPlace),
         ("uc19-04", Ask),
-        ("uc19-05", NoPlace),
+        ("uc19-05", Chat),
         ("uc19-06", Ask),
         ("uc19-07", NoPlace),
     ];
@@ -335,6 +358,7 @@ mod tests {
                 Err(why) if why.starts_with(crate::verbs::WHICH) => Ask,
                 Err(why) if why.contains("not pi") => Refuse,
                 Err(why) if why == NO_PLACE => NoPlace,
+                Err(why) if why == CHAT => Chat,
                 Err(why) => panic!("{id}: {why}"),
             };
             assert_eq!(&got, want, "{id}");
