@@ -52,6 +52,7 @@ import urllib.error
 import urllib.request
 
 KINDS = {"none", "project", "milestone", "issue", "pane", "checkout", "service", "host"}
+EXAMPLES = False  # --intent-examples: ask with each intent's examples, as the zero-shot router did
 KEYS = ("intent", "target", "agent", "intent_p", "target_p", "shortlist")
 EMBED_TASK = "Given a spoken request to a voice assistant, retrieve the matching intent or target"
 
@@ -255,10 +256,11 @@ def shortlist(text, context, cands, kinds=None, k=5):
 
 # ---------------------------------------------------------------- routers
 
-def kev_questions(cands):
+def kev_questions(cands, examples=False):
+    """As router.rs asks them. examples=True is the zero-shot shape, kept to score the released Kev as it was served."""
     return {
         "intent": {"type": "choice", "instructions": "What does the user want Butler to do?",
-                   "criteria": {k: v["description"] + " For example: " + "; ".join(v["examples"])
+                   "criteria": {k: v["description"] + (" For example: " + "; ".join(v["examples"]) if examples else "")
                                 for k, v in cands["intents"].items()}},
         "target": target_question(cands, list(cands["targets"])),
         "agent": {"type": "choice", "instructions": "If the user wants to start a coding agent, which one?",
@@ -284,7 +286,7 @@ def kev_state(text, context):
 
 def kev_router(cands, url, model):
     endpoint = url.rstrip("/") + "/v1/systemone"
-    questions = kev_questions(cands)
+    questions = kev_questions(cands, EXAMPLES)
 
     def route(text, context, asked=None):
         state = kev_state(text, context)
@@ -307,7 +309,7 @@ def kev_ask(endpoint, model, state, questions):
 
 def kev_shortlist_router(cands, url, model, calls=2, k=5):
     endpoint = url.rstrip("/") + "/v1/systemone"
-    qs = kev_questions(cands)
+    qs = kev_questions(cands, EXAMPLES)
     ask = lambda state, questions: kev_ask(endpoint, model, state, questions)
 
     def route(text, context, asked=None):
@@ -877,8 +879,12 @@ def main(argv=None):
     ap.add_argument("--max-p50-ms", type=float)
     ap.add_argument("--fixtures", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "butler-eval"))
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--intent-examples", action="store_true",
+                    help="put each intent's examples in its criterion (the released, zero-shot router's shape)")
     ap.add_argument("--golden", metavar="OUT")
     a = ap.parse_args(argv)
+    global EXAMPLES
+    EXAMPLES = a.intent_examples
     if a.golden:
         cands, rows = load(a.fixtures)
         with open(a.golden, "w") as f:

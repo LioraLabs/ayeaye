@@ -137,13 +137,12 @@ impl Router {
     }
 }
 
+/// Descriptions only: the fine-tuned Kev learnt the intents from thousands of
+/// labelled utterances, and the examples would double the question's tokens.
 fn intent_question() -> Value {
     let criteria: serde_json::Map<String, Value> = INTENTS
         .iter()
-        .map(|i| {
-            let text = format!("{} For example: {}", i.description, i.examples.join("; "));
-            (i.name.to_string(), Value::String(text))
-        })
+        .map(|i| (i.name.to_string(), Value::String(i.description.to_string())))
         .collect();
     json!({"type": "choice", "instructions": "What does the user want Butler to do?", "criteria": criteria})
 }
