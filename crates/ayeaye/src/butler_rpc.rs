@@ -19,7 +19,8 @@ use tokio::task::JoinHandle;
 
 use crate::agent::Answered;
 use crate::butler::{Launch, ROUTE};
-use crate::verbs::{Answer, App, Pipeline, Trace};
+use crate::cliban::Failed;
+use crate::verbs::{Answer, Pipeline, Trace};
 
 // ponytail: Pi returns all history in one record; oversized sessions fail closed
 // until its protocol offers paginated recovery. The visible snapshot stays much smaller.
@@ -467,7 +468,12 @@ impl Manager {
                 let deadline = Instant::now() + self.limits.route;
                 let text = request.text;
                 if let Some(confirmed) = confirmed {
-                    return Ok(self.launch(s, generation, id, execute(confirmed, pipeline.app())));
+                    return Ok(self.launch(
+                        s,
+                        generation,
+                        id,
+                        execute(confirmed, Arc::clone(pipeline)),
+                    ));
                 }
                 let pipeline = Arc::clone(pipeline);
                 let work = async move { pipeline.answer(&text, &history, deadline).await };
@@ -521,7 +527,7 @@ impl Manager {
                 }
                 let confirmed = s.slot.confirm(&request.id, now).ok_or_else(unknown)?;
                 let (id, generation) = s.begin();
-                Ok(self.launch(s, generation, id, execute(confirmed, pipeline.app())))
+                Ok(self.launch(s, generation, id, execute(confirmed, Arc::clone(pipeline))))
             }
             _ => Err((404, "Unknown Butler action".into())),
         }
@@ -1019,7 +1025,7 @@ async fn read_event(
     }
 }
 
-const WONT_SEND: &str = "Okay, I won't send it.";
+const WONT_SEND: &str = "Okay, I won't do it.";
 const NOTHING_WAITING: &str = "There's nothing waiting for a yes or no, so I didn't do anything.";
 
 fn now_ms() -> u64 {
@@ -1029,28 +1035,49 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// Perform a confirmed write through this daemon's own `/api/send`, once, and
-/// say only what is known: never "done" past what the app answered.
-async fn execute(confirmed: Confirmed, app: Option<App>) -> Answer {
-    let Write::Tell { pane, to, text, .. } = confirmed.write();
-    let reply = match app {
-        None => "I can't reach the app to send that.".to_string(),
-        Some(app) => {
-            let body = json!({"pane":pane,"text":text,"enter":true,"origin":"voice"});
-            match app.post(ayeaye_core::http::route::SEND, &body).await {
-                Ok((status, said)) => {
-                    if status == 200 && said["ok"] == true {
-                        format!("Sent to the {to}.")
-                    } else if (400..500).contains(&status) {
-                        let why = said["error"].as_str().unwrap_or("the app refused it");
-                        format!("I didn't send it: {}.", why.trim_end_matches('.'))
-                    } else {
-                        unsure(to, &format!("the app answered {status}"))
+/// Perform a confirmed write once, and say only what is known: never "done"
+/// past what the app or the board answered.
+async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
+    let reply = match confirmed.write() {
+        Write::Tell { pane, to, text, .. } => match pipeline.app() {
+            None => "I can't reach the app to send that.".to_string(),
+            Some(app) => {
+                let body = json!({"pane":pane,"text":text,"enter":true,"origin":"voice"});
+                match app.post(ayeaye_core::http::route::SEND, &body).await {
+                    Ok((status, said)) => {
+                        if status == 200 && said["ok"] == true {
+                            format!("Sent to the {to}.")
+                        } else if (400..500).contains(&status) {
+                            let why = said["error"].as_str().unwrap_or("the app refused it");
+                            format!("I didn't send it: {}.", why.trim_end_matches('.'))
+                        } else {
+                            unsure(to, &format!("the app answered {status}"))
+                        }
                     }
+                    Err(why) => unsure(to, &why),
                 }
-                Err(why) => unsure(to, &why),
+            }
+        },
+        Write::Move { key, to, note, .. } => {
+            match pipeline.cliban().move_issue(key, to, note).await {
+                Ok(_) => format!("Moved {key} to {to}."),
+                Err(why) => board_failed(&format!("{key} moved"), "move", why),
             }
         }
+        Write::Capture {
+            project,
+            project_name,
+            title,
+            label,
+            spec,
+        } => match pipeline
+            .cliban()
+            .add_issue(project, title, label, spec)
+            .await
+        {
+            Ok(key) => format!("Made {key}, \"{title}\", in the {project_name} backlog."),
+            Err(why) => board_failed("the ticket was made", "make", why),
+        },
     };
     Answer {
         reply,
@@ -1058,6 +1085,21 @@ async fn execute(confirmed: Confirmed, app: Option<App>) -> Answer {
         proposal: None,
     }
 }
+
+/// What to say when a board write failed: unsure if cliban never answered,
+/// otherwise cliban's own first line. `happened` completes "I'm not sure ...".
+fn board_failed(happened: &str, verb: &str, why: Failed) -> String {
+    match why {
+        Failed::TimedOut(_) => format!(
+            "I'm not sure {happened}, because cliban didn't answer in time. I won't retry it; check the board."
+        ),
+        Failed::Said(why) => format!(
+            "I didn't {verb} it: {}.",
+            why.lines().next().unwrap_or("").trim_end_matches('.')
+        ),
+    }
+}
+
 fn unsure(to: &str, why: &str) -> String {
     format!(
         "I'm not sure that reached the {to}: {why}. I won't retry it; check the pane before sending again."
@@ -1371,6 +1413,19 @@ fn consume(s: &mut State, event: Value, limits: Limits) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_board_write_that_timed_out_is_unsure_not_refused() {
+        let unsure = board_failed(
+            "it moved",
+            "move",
+            Failed::TimedOut(Duration::from_secs(15)),
+        );
+        assert!(unsure.starts_with("I'm not sure it moved"), "{unsure}");
+        assert!(unsure.contains("won't retry"), "{unsure}");
+        let refused = board_failed("it moved", "move", Failed::Said("error: no\nmore".into()));
+        assert_eq!(refused, "I didn't move it: error: no.");
+    }
 
     #[tokio::test]
     async fn the_route_pipeline_reads_the_daemon_it_was_configured_with() {

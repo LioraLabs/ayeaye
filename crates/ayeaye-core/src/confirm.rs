@@ -80,6 +80,24 @@ pub enum Write {
         text: String,
         relay: bool,
     },
+    /// Move the issue `key` (titled `title`, now at status `from`) to status
+    /// `to`, recording `note` on the move.
+    Move {
+        key: String,
+        title: String,
+        from: String,
+        to: String,
+        note: String,
+    },
+    /// Make a backlog ticket titled `title` in project `project` (named
+    /// `project_name` aloud), labelled `label`, with `spec` as its body.
+    Capture {
+        project: String,
+        project_name: String,
+        title: String,
+        label: String,
+        spec: String,
+    },
 }
 
 impl Write {
@@ -87,6 +105,8 @@ impl Write {
     pub fn title(&self) -> String {
         match self {
             Write::Tell { to, .. } => format!("Send to the {to}"),
+            Write::Move { key, to, .. } => format!("Move {key} to {to}"),
+            Write::Capture { project_name, .. } => format!("New ticket in {project_name}"),
         }
     }
 
@@ -94,6 +114,7 @@ impl Write {
     pub fn body(&self) -> &str {
         match self {
             Write::Tell { text, .. } => text,
+            Write::Move { title, .. } | Write::Capture { title, .. } => title,
         }
     }
 }

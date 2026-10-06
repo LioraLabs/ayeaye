@@ -8,6 +8,10 @@
 //! `pub mod name;` and putting `name::VERB` in [`VERBS`]; nothing else in the
 //! request path changes. Later verb work starts here.
 //!
+//! A writer is the same shape for a write: it exports `WRITER`, goes in
+//! [`WRITERS`], and adds its arms in [`readback`], `Write::title` and
+//! `Write::body` (ayeaye-core `confirm.rs`) and `butler_rpc::execute`.
+//!
 //! A verb's free-text arguments come from the transcript, never from a model,
 //! and whatever it reads off the board or a pane is untrusted data.
 
@@ -30,9 +34,11 @@ use crate::phrase::{Phraser, finish};
 use crate::router::{Routed, Router};
 use crate::swap::Swap;
 
+pub mod capture_issue;
 pub mod changes;
 pub mod crew;
 pub mod fleet;
+pub mod move_issue;
 pub mod needs_me;
 pub mod recap;
 pub mod status;
@@ -134,7 +140,26 @@ pub struct Writer {
 
 /// Every write the route path can propose. One line per writer; a writer only
 /// proposes, and nothing writes until the user confirms.
-pub const WRITERS: &[Writer] = &[tell::WRITER];
+pub const WRITERS: &[Writer] = &[tell::WRITER, move_issue::WRITER, capture_issue::WRITER];
+
+/// The transcript as lowercase words, padded with spaces so whole-word phrases
+/// can be found by substring (see [`has`]).
+pub(super) fn words(text: &str) -> String {
+    let lower = text.to_lowercase().replace(['\'', '\u{2019}'], "");
+    let spaced: String = lower
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    format!(
+        " {} ",
+        spaced.split_whitespace().collect::<Vec<_>>().join(" ")
+    )
+}
+
+/// Whether `phrase` is said as whole words in the output of [`words`].
+pub(super) fn has(words: &str, phrase: &str) -> bool {
+    words.contains(&format!(" {phrase} "))
+}
 
 /// What Butler says back before a write, so the user hears exactly what will happen.
 pub fn readback(write: &Write) -> String {
@@ -147,6 +172,22 @@ pub fn readback(write: &Write) -> String {
         Write::Tell { to, text, .. } => {
             format!("Send \"{text}\" to the {to}? Say yes to send it, or no to cancel.")
         }
+        Write::Move {
+            key,
+            title,
+            from,
+            to,
+            ..
+        } => format!(
+            "Move {key}, \"{title}\", from {from} to {to}? Say yes to move it, or no to cancel."
+        ),
+        Write::Capture {
+            project_name,
+            title,
+            ..
+        } => format!(
+            "Make a backlog ticket in {project_name}: \"{title}\"? Say yes to make it, or no to cancel."
+        ),
     }
 }
 
@@ -518,6 +559,10 @@ impl Pipeline {
         let _ = self.app.set(Some(App::new(base, Some(token))));
     }
 
+    pub(crate) fn cliban(&self) -> Cliban {
+        self.cliban.clone()
+    }
+
     pub(crate) fn app(&self) -> Option<App> {
         self.app.get().cloned().flatten()
     }
@@ -628,7 +673,7 @@ impl Pipeline {
                     *proposal = Some(write);
                     said
                 }
-                Err(why) => format!("I can't send that: {}.", why.trim_end_matches('.')),
+                Err(why) => format!("I can't do that: {}.", why.trim_end_matches('.')),
             };
             said.push_str(&incomplete(&failed));
             return said;
@@ -866,7 +911,11 @@ pub(crate) mod fakes {
     /// An executable `dir/program` that logs its argv to `dir/argv` and then
     /// runs `body`; returns the program and the log.
     pub fn script(name: &str, program: &str, body: &str) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("ayeaye-fake-{name}-{}", std::process::id()));
+        // Unique per call: tests run in parallel and may share a name.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("ayeaye-fake-{name}-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let log = dir.join("argv");
         let program = dir.join(program);

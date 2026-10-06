@@ -124,8 +124,8 @@ pub fn asked(name: &str) -> Option<&'static str> {
         "crew" => "an agent's helpers",
         TELL_AGENT => "a message to an agent",
         WHAT_CHANGED => "what changed lately",
-        "move_issue" => "moving a ticket",
-        "capture_issue" => "a new ticket",
+        MOVE_ISSUE => "moving a ticket",
+        CAPTURE_ISSUE => "a new ticket",
         "spawn_agent" => "starting an agent",
         "blog_idea" => "a blog idea",
         "drop" => "your clipboard or a drop",
@@ -163,6 +163,10 @@ pub const FLEET_HEALTH: &str = "fleet_health";
 pub const OUT_OF_SCOPE: &str = "out_of_scope";
 /// The intent for sending a message to one agent pane.
 pub const TELL_AGENT: &str = "tell_agent";
+/// The intent for moving one issue to another status.
+pub const MOVE_ISSUE: &str = "move_issue";
+/// The intent for making a backlog ticket from what was said.
+pub const CAPTURE_ISSUE: &str = "capture_issue";
 
 const STOP: &[&str] = &[
     "a", "an", "and", "the", "of", "to", "in", "on", "at", "for", "is", "it", "its", "my", "me",
@@ -653,7 +657,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["project", MILESTONE, "issue", "none"],
     },
     Intent {
-        name: "move_issue",
+        name: MOVE_ISSUE,
         description: "move or approve an issue to a new status",
         examples: &[
             "close out issue 119",
@@ -663,7 +667,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["issue"],
     },
     Intent {
-        name: "capture_issue",
+        name: CAPTURE_ISSUE,
         description: "create a backlog ticket from what was said",
         examples: &[
             "file a bug for the sync button not responding",

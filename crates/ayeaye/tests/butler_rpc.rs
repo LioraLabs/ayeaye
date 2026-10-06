@@ -684,6 +684,13 @@ elif a[:2]==['issue','ls']:
  if (root/'issues-fail').exists():fail('issues are broken')
  if (root/'issues-garbled').exists():print('{"key":"PROJ-7"');sys.exit(0)
  if 'in-progress' in a and a[a.index('-p')+1]=='*':print('{"key":"PROJ-7","status":"in-progress","title":"Pan the canvas"}')
+ if 'in-review' in a and a[a.index('-p')+1]=='*' and (root/'review-issue').exists():print('{"key":"PROJ-9","status":"in-review","title":"Launch post"}')
+elif a[:3]==['issue','show','PROJ-9']:print('{"key":"PROJ-9","title":"Launch post","status":"in-review"}')
+elif a[:3]==['issue','mv','PROJ-9']:
+ with open(root/'mv.log','a') as f:f.write(json.dumps(a)+'\n')
+elif a[:2]==['issue','add']:
+ with open(root/'add.log','a') as f:f.write(json.dumps({'argv':a,'stdin':sys.stdin.read()})+'\n')
+ print('{"key":"LOOM-4"}')
 elif a[:3]==['project','show','SDFKIT']:
  if (root/'show-fails').exists():fail('database is locked\nsecond line')
  if '--brief' not in a:fail('unknown flag')
@@ -802,6 +809,10 @@ async fn routed_with(router_port: Option<u16>, limits: Limits) -> (Fixture, Fake
 
 async fn say(f: &Fixture, text: &str) -> Value {
     assert_eq!(f.post("start", json!({})).await.0, 202);
+    say_again(f, text).await
+}
+/// [`say`] on a chat that is already started.
+async fn say_again(f: &Fixture, text: &str) -> Value {
     let before = f.get().await["messages"].as_array().unwrap().len();
     assert_eq!(f.post("send", json!({"text": text})).await.0, 202);
     f.wait(|v| v["phase"] == "settled" && v["messages"].as_array().unwrap().len() > before)
@@ -848,6 +859,106 @@ async fn a_status_question_is_routed_read_and_phrased_with_three_exchanges_of_co
     for dropped in ["ask-1", "ask-2"] {
         assert!(!state.contains(dropped), "{state}");
     }
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_move_is_read_back_and_written_only_after_a_yes() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("review-issue"), "").unwrap();
+    fakes.script(json!({"intent": {"move_issue": 0.9, "out_of_scope": 0.1}, "target": {"issue:PROJ-9": 0.9}}));
+    let mvs = || std::fs::read_to_string(fakes.root.join("mv.log")).unwrap_or_default();
+    assert_eq!(f.post("start", json!({})).await.0, 202);
+    let say = |text: &'static str| say_again(&f, text);
+
+    let v = say("approve the launch post").await;
+    assert_eq!(
+        last(&v)["text"],
+        "Move PROJ-9, \"Launch post\", from in-review to done? Say yes to move it, or no to cancel."
+    );
+    assert_eq!(v["confirmations"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(mvs(), "", "moved before the yes");
+
+    let v = say("yes").await;
+    assert_eq!(last(&v)["text"], "Moved PROJ-9 to done.");
+    let logged: Vec<Value> = mvs()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    let argv: Vec<&str> = logged[0]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap())
+        .collect();
+    assert_eq!(&argv[..4], ["issue", "mv", "PROJ-9", "done"]);
+    assert_eq!(argv[4], "--note");
+    assert!(argv[5].starts_with("from Butler:"), "{argv:?}");
+    // The write ran once: another yes has nothing to do.
+    let v = say("yes").await;
+    assert_eq!(last(&v)["text"], NOTHING_WAITING);
+    assert_eq!(mvs().lines().count(), 1);
+
+    say("approve the launch post").await;
+    let v = say("no").await;
+    assert_eq!(last(&v)["text"], "Okay, I won't do it.");
+    assert_eq!(mvs().lines().count(), 1, "a no moved something");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_ticket_is_read_back_and_made_only_after_a_yes() {
+    let (f, fakes) = routed(None).await;
+    fakes.script(json!({"intent": {"capture_issue": 0.9, "out_of_scope": 0.1}, "target": {"project:LOOM": 0.9}}));
+    let adds = || std::fs::read_to_string(fakes.root.join("add.log")).unwrap_or_default();
+    assert_eq!(f.post("start", json!({})).await.0, 202);
+    let say = |text: &'static str| say_again(&f, text);
+
+    let v = say("make a ticket for loom: add a retry to the sender").await;
+    assert_eq!(
+        last(&v)["text"],
+        "Make a backlog ticket in Loom: \"Add a retry to the sender\"? Say yes to make it, or no to cancel."
+    );
+    assert_eq!(v["confirmations"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(adds(), "", "made before the yes");
+
+    let v = say("yes").await;
+    assert_eq!(
+        last(&v)["text"],
+        "Made LOOM-4, \"Add a retry to the sender\", in the Loom backlog."
+    );
+    let logged: Vec<Value> = adds()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(logged.len(), 1, "{logged:?}");
+    assert_eq!(
+        logged[0]["argv"],
+        json!([
+            "issue",
+            "add",
+            "Add a retry to the sender",
+            "--project",
+            "LOOM",
+            "--label",
+            "feature",
+            "--priority",
+            "medium",
+            "--description-file",
+            "-",
+            "--json"
+        ])
+    );
+    assert_eq!(
+        logged[0]["stdin"],
+        "## Spec\n\nSaid to Butler: \"make a ticket for loom: add a retry to the sender\"\n"
+    );
+
+    say("make a ticket for loom: add a retry to the sender").await;
+    let v = say("no").await;
+    assert_eq!(last(&v)["text"], "Okay, I won't do it.");
+    assert_eq!(adds().lines().count(), 1, "a no made something");
     f.close().await;
 }
 
@@ -1321,7 +1432,7 @@ async fn a_no_types_nothing_and_skips_the_router() {
     t.propose().await;
     let asked = t.fakes.kev().len();
     let v = t.say("no").await;
-    assert_eq!(last(&v)["text"], "Okay, I won't send it.");
+    assert_eq!(last(&v)["text"], "Okay, I won't do it.");
     assert!(v["confirmations"].as_array().unwrap().is_empty());
     assert_eq!(t.fakes.kev().len(), asked);
     assert!(!t.typed_soon().await);
@@ -1430,7 +1541,7 @@ async fn tapping_decline_clears_it_without_typing() {
         200
     );
     let v = t.f.get().await;
-    assert_eq!(last(&v)["text"], "Okay, I won't send it.");
+    assert_eq!(last(&v)["text"], "Okay, I won't do it.");
     assert!(v["confirmations"].as_array().unwrap().is_empty());
     assert!(!t.typed_soon().await);
     t.f.close().await;
@@ -1464,7 +1575,7 @@ async fn a_pane_the_daemon_does_not_list_fails_closed() {
         last(&v)["text"]
             .as_str()
             .unwrap()
-            .starts_with("I can't send that:"),
+            .starts_with("I can't do that:"),
         "{v}"
     );
     assert!(v["confirmations"].as_array().unwrap().is_empty());
@@ -1542,15 +1653,7 @@ async fn a_satellite_pane_is_typed_into_through_the_hub() {
     let label = format!("{label}, on sat");
     fakes.script(json!({"intent": {"tell_agent": 0.9, "out_of_scope": 0.1}, "target": {format!("{id}@sat"): 0.9}}));
     assert_eq!(f.post("start", json!({})).await.0, 202);
-    let say = |text: &'static str| {
-        let f = &f;
-        async move {
-            let before = f.get().await["messages"].as_array().unwrap().len();
-            assert_eq!(f.post("send", json!({"text": text})).await.0, 202);
-            f.wait(|v| v["phase"] == "settled" && v["messages"].as_array().unwrap().len() > before)
-                .await
-        }
-    };
+    let say = |text: &'static str| say_again(&f, text);
     let v = say(PROPOSE).await;
     assert_eq!(last(&v)["text"], readback(&label), "{v}");
     let v = say("yes").await;
