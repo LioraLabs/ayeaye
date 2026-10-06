@@ -2,7 +2,9 @@
 """Generate Kev training rows for Butler's router from utterance templates.
 
   butler-gen.py --lint [FILE ...]                 check templates (default: every templates/*.jsonl)
-  butler-gen.py --out DIR [--per 2] [--seed 1]    write DIR/train.jsonl, DIR/dev.jsonl, DIR/stats.json
+  butler-gen.py --out DIR [--per 2] [--seed 1] [--asr HEARD.jsonl]
+                                                  write DIR/train.jsonl, DIR/dev.jsonl, DIR/stats.json
+                                                  and DIR/asr-todo.jsonl
 
 A template is one JSON line:
   {"goal": 111, "intent": "clean_up", "target": "project", "agent": "none",
@@ -24,6 +26,11 @@ to the targets it is offered, not to our names. Each rendering yields the router
 requests exactly as router.rs sends them: intent+agent over the state, then target over
 the deterministic shortlist (butler-eval.py's, golden-tested against the Rust one). A
 target row is dropped when the shortlist misses the answer; stats.json counts those.
+
+Speech: --asr-share of renderings (default 0.2) are meant to be heard through speech-to-text.
+Each run lists them in DIR/asr-todo.jsonl; butler-asr.py speaks and hears them into a file
+that --asr reads on the next run, replacing the text with what was heard. Renderings are
+seeded, so both runs render the same text.
 
 The split is by template, so dev.jsonl holds phrasings train never saw. The hand-written
 eval (utterances.jsonl) is read only to refuse templates that come too close to it.
@@ -305,9 +312,10 @@ def rows_for(t, rendered, cands, intents):
     return out, miss
 
 
-def generate(templates, pools, cands, per, seed):
+def generate(templates, pools, cands, per, seed, heard=None, asr_share=0.2):
     intents = cands["intents"]
-    train, dev, stats = [], [], Counter()
+    heard = heard or {}
+    train, dev, todo, stats = [], [], [], Counter()
     for where, t in templates:
         group = "dev" if int(hashlib.sha1(t["text"].encode()).hexdigest(), 16) % 10 == 0 else "train"
         for k in range(per):
@@ -317,12 +325,20 @@ def generate(templates, pools, cands, per, seed):
             if rendered is None:
                 stats["no entity in world"] += 1
                 continue
+            if rng.random() < asr_share:
+                text = rendered[0]
+                if text in heard:
+                    rendered = (heard[text], *rendered[1:])
+                    stats["heard through speech"] += 1
+                else:
+                    todo.append(text)
+                    stats["waiting for speech"] += 1
             rows, miss = rows_for(t, rendered, world | {"agents": cands["agents"]}, intents)
             stats["shortlist missed the answer"] += miss
             stats[f"intent:{t['intent']}"] += 1
             (dev if group == "dev" else train).extend(rows)
     stats["train rows"], stats["dev rows"] = len(train), len(dev)
-    return train, dev, stats
+    return train, dev, todo, stats
 
 
 def main(argv=None):
@@ -333,6 +349,8 @@ def main(argv=None):
     ap.add_argument("--seed", default="1")
     ap.add_argument("--world", default=os.path.join(FIXTURES, "world.json"))
     ap.add_argument("--templates", default=os.path.join(FIXTURES, "templates"))
+    ap.add_argument("--asr", help="butler-asr.py output: what speech-to-text heard")
+    ap.add_argument("--asr-share", type=float, default=0.2)
     a = ap.parse_args(argv)
     with open(os.path.join(FIXTURES, "candidates.json")) as f:
         cands = json.load(f)
@@ -358,11 +376,17 @@ def main(argv=None):
         ap.error("--lint or --out")
     with open(a.world) as f:
         pools = json.load(f)
-    train, dev, stats = generate(templates, pools, cands, a.per, a.seed)
+    heard = {}
+    if a.asr:
+        with open(a.asr) as f:
+            heard = {r["text"]: r["heard"] for r in map(json.loads, filter(str.strip, f))}
+    train, dev, todo, stats = generate(templates, pools, cands, a.per, a.seed, heard, a.asr_share)
     os.makedirs(a.out, exist_ok=True)
     for name, rows in (("train", train), ("dev", dev)):
         with open(os.path.join(a.out, name + ".jsonl"), "w") as f:
             f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    with open(os.path.join(a.out, "asr-todo.jsonl"), "w") as f:
+        f.writelines(json.dumps({"text": t}, ensure_ascii=False) + "\n" for t in todo)
     with open(os.path.join(a.out, "stats.json"), "w") as f:
         json.dump(dict(sorted(stats.items())), f, indent=1)
     print(json.dumps(dict(sorted(stats.items())), indent=1))
