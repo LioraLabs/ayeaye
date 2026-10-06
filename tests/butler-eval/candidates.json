@@ -223,6 +223,86 @@
     "run the backup runbook"
    ]
   },
+  "find_issues": {
+   "description": "list board issues by status, priority, label, due date, milestone or words: what's in progress, blocked, urgent, due, open bugs, open milestones, what projects exist, find a ticket",
+   "uc": [],
+   "target_kinds": [
+    "project",
+    "milestone",
+    "none"
+   ],
+   "examples": [
+    "what's blocked right now",
+    "find the ticket about the sync button",
+    "what bugs are open on cook"
+   ]
+  },
+  "edit_issue": {
+   "description": "change one issue other than its status: add a note, set priority, due date, milestone, label, blocked-by link, title, claim, archive, tick a plan step",
+   "uc": [],
+   "target_kinds": [
+    "issue"
+   ],
+   "examples": [
+    "bump 42 to high priority",
+    "add a note to 118, the retry is still flaky",
+    "put 80 in the car mode milestone"
+   ]
+  },
+  "agents": {
+   "description": "list agent panes and their state: which agents are running, idle or done, how long one has been idle, what is running on a host",
+   "uc": [],
+   "target_kinds": [
+    "pane",
+    "host",
+    "project",
+    "none"
+   ],
+   "examples": [
+    "which agents are running right now",
+    "how long has the loom agent been idle",
+    "what's running on the gpu box"
+   ]
+  },
+  "answer_prompt": {
+   "description": "answer an agent's on-screen question or permission prompt, or press a key in its pane: yes, no, an option number, allow, enter, escape, control c",
+   "uc": [],
+   "target_kinds": [
+    "pane"
+   ],
+   "examples": [
+    "say yes to the codex prompt",
+    "pick option two on the deadwood prompt",
+    "hit enter in the sdfkit pane"
+   ]
+  },
+  "stop_agent": {
+   "description": "close or kill one named agent pane",
+   "uc": [],
+   "target_kinds": [
+    "pane"
+   ],
+   "examples": [
+    "kill the codex pane in cook",
+    "close the claude in loom, it's done",
+    "shut down that agent"
+   ]
+  },
+  "clean_up": {
+   "description": "clean up everything stale in a project, checkout, host or everywhere: idle or finished agent panes, merged branches and stale worktrees",
+   "uc": [],
+   "target_kinds": [
+    "project",
+    "checkout",
+    "host",
+    "none"
+   ],
+   "examples": [
+    "clean up sdfkit",
+    "kill every agent that hasn't said anything in a day",
+    "delete the merged branches in deadwood"
+   ]
+  },
   "cancel": {
    "description": "stop speaking or drop a pending confirmation",
    "uc": [
@@ -1132,7 +1212,6 @@
  },
  "agents": {
   "codex": "OpenAI Codex CLI agent",
-  "claude": "Claude Code agent",
-  "pi": "Pi agent running local qwen models"
+  "claude": "Claude Code agent"
  }
 }

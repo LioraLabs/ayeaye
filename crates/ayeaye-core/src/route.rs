@@ -133,6 +133,12 @@ pub fn asked(name: &str) -> Option<&'static str> {
         SCHEDULE => "a reminder",
         FLEET_HEALTH => "whether the homelab is up",
         HOMELAB_ACTION => "a homelab action",
+        "find_issues" => "a list of tickets",
+        "edit_issue" => "changing a ticket",
+        "agents" => "a list of your agents",
+        "answer_prompt" => "answering an agent's prompt",
+        "stop_agent" => "closing an agent",
+        "clean_up" => "a clean-up",
         "cancel" => "stopping",
         OUT_OF_SCOPE => "something I can't do",
         "choose" => "picking one of the options",
@@ -922,6 +928,66 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["service", "host"],
     },
     Intent {
+        name: "find_issues",
+        description: "list board issues by status, priority, label, due date, milestone or words: what's in progress, blocked, urgent, due, open bugs, open milestones, what projects exist, find a ticket",
+        examples: &[
+            "what's blocked right now",
+            "find the ticket about the sync button",
+            "what bugs are open on cook",
+        ],
+        target_kinds: &["project", MILESTONE, "none"],
+    },
+    Intent {
+        name: "edit_issue",
+        description: "change one issue other than its status: add a note, set priority, due date, milestone, label, blocked-by link, title, claim, archive, tick a plan step",
+        examples: &[
+            "bump 42 to high priority",
+            "add a note to 118, the retry is still flaky",
+            "put 80 in the car mode milestone",
+        ],
+        target_kinds: &["issue"],
+    },
+    Intent {
+        name: "agents",
+        description: "list agent panes and their state: which agents are running, idle or done, how long one has been idle, what is running on a host",
+        examples: &[
+            "which agents are running right now",
+            "how long has the loom agent been idle",
+            "what's running on the gpu box",
+        ],
+        target_kinds: &["pane", "host", "project", "none"],
+    },
+    Intent {
+        name: "answer_prompt",
+        description: "answer an agent's on-screen question or permission prompt, or press a key in its pane: yes, no, an option number, allow, enter, escape, control c",
+        examples: &[
+            "say yes to the codex prompt",
+            "pick option two on the deadwood prompt",
+            "hit enter in the sdfkit pane",
+        ],
+        target_kinds: &["pane"],
+    },
+    Intent {
+        name: "stop_agent",
+        description: "close or kill one named agent pane",
+        examples: &[
+            "kill the codex pane in cook",
+            "close the claude in loom, it's done",
+            "shut down that agent",
+        ],
+        target_kinds: &["pane"],
+    },
+    Intent {
+        name: "clean_up",
+        description: "clean up everything stale in a project, checkout, host or everywhere: idle or finished agent panes, merged branches and stale worktrees",
+        examples: &[
+            "clean up sdfkit",
+            "kill every agent that hasn't said anything in a day",
+            "delete the merged branches in deadwood",
+        ],
+        target_kinds: &["project", "checkout", "host", "none"],
+    },
+    Intent {
         name: "cancel",
         description: "stop speaking or drop a pending confirmation",
         examples: &["abort", "forget it", "hold on, don't do that"],
@@ -951,12 +1017,66 @@ pub const INTENTS: &[Intent] = &[
 pub const AGENTS: &[(&str, &str)] = &[
     ("codex", "OpenAI Codex CLI agent"),
     ("claude", "Claude Code agent"),
-    ("pi", "Pi agent running local qwen models"),
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The generator and the eval build Kev's questions from the fixture, the
+    /// router from these tables: the two must say the same thing.
+    #[test]
+    fn the_eval_fixture_describes_the_router_s_intents_and_agents() {
+        use crate::json::{self, Value};
+        let fixture =
+            json::parse(include_str!("../../../tests/butler-eval/candidates.json")).unwrap();
+        let texts = |v: &Value| -> Vec<String> {
+            match v {
+                Value::List(items) => items
+                    .iter()
+                    .map(|i| i.text().unwrap().to_string())
+                    .collect(),
+                _ => panic!("not a list"),
+            }
+        };
+        let Some(Value::Map(intents)) = fixture.get("intents") else {
+            panic!("no intents")
+        };
+        let names: Vec<&str> = intents.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, INTENTS.iter().map(|i| i.name).collect::<Vec<_>>());
+        for ((_, f), i) in intents.iter().zip(INTENTS) {
+            assert_eq!(
+                f.get("description").and_then(Value::text),
+                Some(i.description),
+                "{}",
+                i.name
+            );
+            assert_eq!(
+                texts(f.get("examples").unwrap()),
+                i.examples.to_vec(),
+                "{}",
+                i.name
+            );
+            assert_eq!(
+                texts(f.get("target_kinds").unwrap()),
+                i.target_kinds.to_vec(),
+                "{}",
+                i.name
+            );
+        }
+        let Some(Value::Map(agents)) = fixture.get("agents") else {
+            panic!("no agents")
+        };
+        let agents: Vec<(&str, &str)> = agents
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.text().unwrap()))
+            .collect();
+        let mut want = AGENTS.to_vec();
+        want.sort();
+        let mut got = agents;
+        got.sort();
+        assert_eq!(got, want);
+    }
 
     #[test]
     fn constructors_round_trip_through_names_and_speech() {
