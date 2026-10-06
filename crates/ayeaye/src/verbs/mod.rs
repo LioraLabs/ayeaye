@@ -616,7 +616,7 @@ const REASON: usize = 200;
 /// The most lines of a verb's brief the phraser ever sees.
 const BRIEF_LINES: usize = 40;
 /// The most characters of a brief, matching what the phraser reads.
-const BRIEF_CHARS: usize = 6000;
+pub(crate) const BRIEF_CHARS: usize = 6000;
 /// Under this much time left, the phraser is skipped for the brief's lead.
 const PHRASE_FLOOR: Duration = Duration::from_secs(10);
 const SCHEDULE_UNAVAILABLE: &str = "Scheduling isn't available yet.";

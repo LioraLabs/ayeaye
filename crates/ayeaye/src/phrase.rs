@@ -17,7 +17,6 @@ const LIMIT: Duration = Duration::from_secs(60);
 const MAX_TOKENS: usize = 200;
 const QUESTION: usize = 600;
 const TURN: usize = 300;
-const BRIEF: usize = 6000;
 
 const SYSTEM: &str = "You are Butler, answering a spoken question out loud. \
 Answer in one to three short spoken sentences. State only facts written in the brief; \
@@ -79,7 +78,7 @@ pub fn prompt(question: &str, turns: &[String], brief: &str) -> (String, String)
         "Conversation so far:\n{}\n\nQuestion:\n{}\n\nBrief:\n{}",
         turns.join("\n"),
         clip(question, QUESTION),
-        clip(brief, BRIEF)
+        clip(brief, crate::verbs::BRIEF_CHARS)
     );
     (SYSTEM.to_string(), user)
 }
