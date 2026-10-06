@@ -1,0 +1,276 @@
+//! Which agents there are, in what state, idle how long, on which host: the
+//! overview's agent cards (never its shells), scoped to a pane, a host, a
+//! project or checkout, or everything.
+
+use std::future::Future;
+use std::pin::Pin;
+
+use ayeaye_core::chat::neutralise;
+use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
+use ayeaye_core::route::{CHECKOUT, HOST, PANE, Target, spoken};
+use ayeaye_core::session::status::State;
+use serde_json::Value;
+
+use super::{Ctx, Verb, ago, panes, recap::known_ticket, unread_hosts};
+
+pub const VERB: Verb = Verb {
+    intent: "agents",
+    run,
+};
+
+/// The order states are read out in: the ones needing the user first.
+const STATES: &[State] = &[
+    State::Blocked,
+    State::Waiting,
+    State::Working,
+    State::Running,
+    State::Delegating,
+    State::Gone,
+];
+
+fn run<'a>(
+    ctx: &'a Ctx,
+    target: Option<&'a Target>,
+) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>> {
+    Box::pin(agents_brief(ctx, target))
+}
+
+/// One agent pane off the overview.
+pub(crate) struct Agent<'a> {
+    /// The card's pane id, `host/%N`, as the daemon addresses it.
+    #[allow(dead_code)] // read by `idle`'s callers
+    pub id: String,
+    /// How it is spoken: "the claude in loom, window 2, on workmac".
+    pub label: String,
+    /// The card's state; `None` when it has none Butler knows.
+    pub state: Option<State>,
+    /// Seconds since anything happened in it.
+    pub age: Option<u64>,
+    pub card: &'a Value,
+}
+
+/// Whether `card` falls in `scope`: that pane, that host, a project's or
+/// checkout's session (its first dash-separated word names it), or anything.
+fn in_scope(target: &Target, card: &Value, scope: Option<&Target>) -> bool {
+    let Some(scope) = scope else { return true };
+    let normal = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let session = card["session"].as_str().unwrap_or_default();
+    let head = normal(session.split('-').next().unwrap_or_default());
+    let host = card["id"].as_str().and_then(|id| id.split_once('/'));
+    match scope.kind.as_str() {
+        PANE => target.id == scope.id,
+        HOST => host.is_some_and(|(h, _)| h == scope.tail()),
+        "project" => head == normal(scope.tail()) || head == normal(&spoken(scope)),
+        CHECKOUT => head == normal(scope.tail().split('-').next().unwrap_or_default()),
+        _ => true,
+    }
+}
+
+/// "the claude in loom, window 2, on workmac", from the pane target's
+/// "claude agent in loom session, window 2, on workmac".
+fn named(target: &Target) -> String {
+    let label = target.label.replacen(" agent in ", " in ", 1).replacen(
+        " session, window ",
+        ", window ",
+        1,
+    );
+    format!("the {label}")
+}
+
+/// The overview's agent panes in `scope`, shells left out.
+pub(crate) fn agents<'a>(overview: &'a Value, scope: Option<&Target>) -> Vec<Agent<'a>> {
+    panes(overview)
+        .into_iter()
+        .filter(|(_, card)| !card["kind"].is_null())
+        .filter(|(t, card)| in_scope(t, card, scope))
+        .map(|(target, card)| Agent {
+            id: card["id"].as_str().unwrap_or_default().to_string(),
+            label: named(&target),
+            state: card["state"].as_str().and_then(State::of),
+            age: card["age"].as_u64(),
+            card,
+        })
+        .collect()
+}
+
+/// Agent panes in `scope` that are idle: waiting on the user (their turn is
+/// done) for at least `older_than` seconds, or gone. Blocked agents are left
+/// out: they stopped on a question, which is not the same as finished.
+// ponytail: unread until the clean-up writer calls it; drop the allow then.
+#[allow(dead_code)]
+pub(crate) fn idle<'a>(
+    overview: &'a Value,
+    scope: Option<&Target>,
+    older_than: u64,
+) -> Vec<Agent<'a>> {
+    agents(overview, scope)
+        .into_iter()
+        .filter(|a| match a.state {
+            Some(State::Waiting) => a.age.is_some_and(|age| age >= older_than),
+            Some(State::Gone) => a.age.is_none_or(|age| age >= older_than),
+            _ => false,
+        })
+        .collect()
+}
+
+async fn agents_brief(ctx: &Ctx, scope: Option<&Target>) -> Result<String, String> {
+    let app = ctx.app.as_ref().ok_or("no ayeaye to read panes from")?;
+    let overview = app.get(OVERVIEW_PATH).await?;
+    let mut found = agents(&overview, scope);
+    let rank = |s: Option<State>| {
+        s.and_then(|s| STATES.iter().position(|w| *w == s))
+            .unwrap_or(STATES.len())
+    };
+    let word = |s: Option<State>| s.map_or("unknown", State::as_str);
+    found.sort_by_key(|a| (rank(a.state), a.age.unwrap_or(u64::MAX)));
+
+    let mut out: Vec<String> = unread_hosts(&overview)
+        .iter()
+        .map(|h| format!("Couldn't read {h}."))
+        .collect();
+    let place = match scope {
+        Some(t) if t.kind != "none" => format!(" in {}", t.label),
+        _ => String::new(),
+    };
+    if found.is_empty() {
+        out.push(match scope {
+            Some(t) if t.kind == PANE => format!("The {} is not an agent.", t.label),
+            _ => format!("No agents{place}."),
+        });
+        return Ok(neutralise(&out.join("\n")));
+    }
+    let mut counts: Vec<String> = Vec::new();
+    for state in STATES.iter().copied().map(Some).chain([None]) {
+        let n = found
+            .iter()
+            .filter(|a| rank(a.state) == rank(state))
+            .count();
+        if n > 0 {
+            counts.push(format!("{n} {}", word(state)));
+        }
+    }
+    let total = found.len();
+    out.push(format!(
+        "{total} agent{}{place}: {}.",
+        if total == 1 { "" } else { "s" },
+        counts.join(", ")
+    ));
+    for agent in &found {
+        let s = |name: &str| agent.card[name].as_str().unwrap_or_default();
+        let state = word(agent.state);
+        let mut first = state.chars();
+        let mut line: String = first
+            .next()
+            .into_iter()
+            .flat_map(char::to_uppercase)
+            .collect();
+        line += &format!("{}: {}", first.as_str(), agent.label);
+        if let Some(age) = agent.age {
+            line += &format!(", last active {}", ago(age));
+        }
+        let haystack = [s("session"), s("name"), s("last")].join("\n");
+        if let Some(t) = known_ticket(ctx, &haystack) {
+            line += &format!(", on {}", t.label);
+        }
+        out.push(line);
+    }
+    Ok(neutralise(&out.join("\n")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{fake_daemon, fakes};
+    use super::*;
+
+    const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
+        {"id":"archbtw/%12","session":"deadwood","window":"4","name":"x","cmd":"node","kind":"codex","state":"waiting","age":7300},
+        {"id":"archbtw/%3","session":"ayeaye","window":"1","name":"x","cmd":"fish","kind":null,"state":null,"age":null},
+        {"id":"archbtw/%5","session":"ayeaye-butler","window":"2","name":"x","cmd":"node","kind":"claude","state":"working","age":5,"last":"Wiring PROJ-4 in"},
+        {"id":"archbtw/%6","session":"ayeaye","window":"3","name":"x","cmd":"node","kind":"claude","state":"gone","age":null},
+        {"id":"workmac/%7","session":"loom","window":"2","name":"x","cmd":"node","kind":"claude","state":"blocked","age":200}],
+        "hosts":[{"host":"archbtw"},{"host":"workmac"},{"host":"mini","error":"timed out"}]}"#;
+
+    async fn brief(scope: Option<Target>) -> String {
+        let (cliban, _) = fakes::cliban("agents", "true");
+        let app = fake_daemon(vec![("/api/overview", OVERVIEW.into())]).await;
+        let mut ctx = fakes::ctx(cliban, Some(app), "which agents are running");
+        ctx.targets = vec![Target::issue("PROJ-4", "in-progress", "Ship the thing")];
+        (VERB.run)(&ctx, scope.as_ref()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn groups_every_agent_by_state_with_counts_and_skips_shells() {
+        let out = brief(None).await;
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "Couldn't read panes on mini.",
+                "4 agents: 1 blocked, 1 waiting, 1 working, 1 gone.",
+                "Blocked: the claude in loom, window 2, on workmac, last active 3m ago",
+                "Waiting: the codex in deadwood, window 4, last active 2h ago",
+                "Working: the claude in ayeaye-butler, window 2, last active just now, on PROJ-4 (in-progress): Ship the thing",
+                "Gone: the claude in ayeaye, window 3",
+            ],
+            "{out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn scopes_to_a_host_a_project_or_a_pane() {
+        let host = brief(Some(Target::host("workmac"))).await;
+        assert!(
+            host.contains("1 agent in host workmac: 1 blocked."),
+            "{host}"
+        );
+        assert_eq!(host.matches(": the ").count(), 1, "{host}");
+
+        let project = brief(Some(Target::project("AYE", "Ayeaye"))).await;
+        assert!(
+            project.contains("2 agents in Ayeaye (project AYE): 1 working, 1 gone."),
+            "{project}"
+        );
+        assert!(
+            !project.contains("deadwood") && !project.contains("loom"),
+            "{project}"
+        );
+
+        let pane = Target::pane(None, "deadwood", "4", "%12", "codex agent");
+        let one = brief(Some(pane)).await;
+        assert!(
+            one.contains("1 agent in codex agent in deadwood session, window 4: 1 waiting."),
+            "{one}"
+        );
+
+        let shell = Target::pane(None, "ayeaye", "1", "%3", "fish shell");
+        assert!(
+            brief(Some(shell))
+                .await
+                .contains("The fish shell in ayeaye session, window 1 is not an agent.")
+        );
+        assert!(
+            brief(Some(Target::host("nowhere")))
+                .await
+                .contains("No agents in host nowhere.")
+        );
+    }
+
+    #[test]
+    fn idle_finds_waiting_past_the_threshold_and_gone_agents_in_scope() {
+        let overview: Value = serde_json::from_str(OVERVIEW).unwrap();
+        let ids = |v: Vec<Agent>| v.into_iter().map(|a| a.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(idle(&overview, None, 3600)),
+            ["archbtw/%12", "archbtw/%6"]
+        );
+        assert_eq!(ids(idle(&overview, None, 86_400)), ["archbtw/%6"]);
+        let project = Target::project("AYE", "Ayeaye");
+        assert_eq!(ids(idle(&overview, Some(&project), 0)), ["archbtw/%6"]);
+        assert!(idle(&overview, Some(&Target::host("workmac")), 0).is_empty());
+    }
+}

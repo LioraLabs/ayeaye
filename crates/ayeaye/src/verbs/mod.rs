@@ -41,6 +41,7 @@ use crate::phrase::{Phraser, finish};
 use crate::router::{Routed, Router};
 use crate::swap::Swap;
 
+pub mod agents;
 pub mod blog_idea;
 pub mod capture_issue;
 pub mod changes;
@@ -186,6 +187,7 @@ pub const VERBS: &[Verb] = &[
     crew::VERB,
     fleet::VERB,
     drops::VERB,
+    agents::VERB,
 ];
 
 /// A writer's proposal: the write to confirm, or the reason there is none.

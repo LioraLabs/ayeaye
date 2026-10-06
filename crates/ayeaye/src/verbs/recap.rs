@@ -65,7 +65,7 @@ fn clip(text: &str, n: usize) -> String {
 }
 
 /// The known issue named last in `haystack`, as a key-shaped word.
-fn known_ticket<'a>(ctx: &'a Ctx, haystack: &str) -> Option<&'a Target> {
+pub(super) fn known_ticket<'a>(ctx: &'a Ctx, haystack: &str) -> Option<&'a Target> {
     let key_char = |c: char| c.is_ascii_alphanumeric();
     ctx.targets
         .iter()
