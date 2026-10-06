@@ -133,7 +133,7 @@ pub fn asked(name: &str) -> Option<&'static str> {
         SCHEDULE => "a reminder",
         FLEET_HEALTH => "whether the homelab is up",
         HOMELAB_ACTION => "a homelab action",
-        "find_issues" => "a list of tickets",
+        FIND_ISSUES => "a list of tickets",
         "edit_issue" => "changing a ticket",
         "agents" => "a list of your agents",
         "answer_prompt" => "answering an agent's prompt",
@@ -162,6 +162,8 @@ pub const NEEDS_ME: &str = "needs_me";
 pub const AGENT_RECAP: &str = "agent_recap";
 /// The intent for what changed lately.
 pub const WHAT_CHANGED: &str = "what_changed";
+/// The intent for a list of tickets, projects or milestones.
+pub const FIND_ISSUES: &str = "find_issues";
 /// The intent for whether the homelab is up.
 pub const FLEET_HEALTH: &str = "fleet_health";
 /// The intent for what Butler has no verb for.
@@ -932,7 +934,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["service", "host", "none"],
     },
     Intent {
-        name: "find_issues",
+        name: FIND_ISSUES,
         description: "list board issues by status, priority, label, due date, milestone or words: what's in progress, blocked, urgent, due, open bugs, open milestones, what projects exist, find a ticket",
         examples: &[
             "what's blocked right now",

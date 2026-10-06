@@ -47,6 +47,7 @@ pub mod capture_issue;
 pub mod changes;
 pub mod crew;
 pub mod drops;
+pub mod find_issues;
 pub mod fleet;
 pub mod handoff;
 pub mod move_issue;
@@ -190,6 +191,7 @@ pub const VERBS: &[Verb] = &[
     fleet::VERB,
     drops::VERB,
     agents::VERB,
+    find_issues::VERB,
 ];
 
 /// A writer's proposal: the write to confirm, or the reason there is none.
