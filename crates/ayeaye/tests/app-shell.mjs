@@ -178,6 +178,7 @@ try{
   assert.ok(requests.some(r=>r.path==='/api/stream' && new URLSearchParams(r.query).get('pane')==='desk/two'));
   await page.locator('#mTerm').click();
   await page.locator('#out').getByText('Actual terminal output').waitFor();
+  await page.locator('#mOv').click();
   await page.getByRole('link',{name:'Open board ↗'}).click();
   assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'),'#181616');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--panel').trim()),'#282727');

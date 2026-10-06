@@ -99,7 +99,6 @@
   #notificationStatus a{color:var(--blue)}
 
   /* ---- view tabs --------------------------------------------------------- */
-  #modes{display:flex;align-items:center;gap:8px;padding:2px 14px 10px;flex:none}
   .tabs{display:flex;flex:none;background:var(--panel2);
         border:1px solid var(--line);border-radius:10px;padding:2px;gap:2px}
   .mode{
@@ -440,7 +439,6 @@
   footer{max-height:65%;min-height:0;flex-shrink:1;overflow:auto}
   body.compact header{padding-top:3px;padding-bottom:3px}
   body.compact #spaces{padding-top:2px;padding-bottom:2px}
-  body.compact #modes{padding-bottom:2px}
   body.compact footer{gap:4px;padding-top:6px;padding-bottom:6px}
   body.compact #draft{min-height:44px;max-height:80px}
   body.compact #draftHint{display:none}
@@ -488,7 +486,7 @@
      rather than merely small, so the class below hides it outright instead
      of shrinking it. */
   #car{display:none}
-  body.car header,body.car #notificationSetup,body.car #modes,
+  body.car header,body.car #notificationSetup,body.car #workHeading,
   body.car #ov,body.car #out,body.car #tx,body.car #txask,
   body.car footer{display:none}
   body.car #msg{display:none}
@@ -573,12 +571,16 @@
   #chatNotice,#chatDelivery{font-size:12px;color:var(--muted);margin:4px 0}
   #chatSource{font-size:12px;color:var(--muted)}
   #remoteArea{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
-  #workHeading{display:flex;align-items:center;justify-content:space-between;padding:4px 16px;gap:10px}
-  #workHeading h1{font-size:20px;font-weight:600;margin:0}
+  /* One bar for Work: tabs, then the pane it is pointed at. Host scope,
+     board and car only mean something on the sessions list. */
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  #workHeading{display:flex;flex-wrap:wrap;align-items:center;padding:4px 12px;gap:4px 10px;flex:none;position:relative}
   #workHeading a{color:var(--blue);font-size:13px;min-height:44px;display:flex;align-items:center}
-  #modes{padding-top:4px;gap:4px}
+  #remoteArea[data-mode=ov] :is(#target,#live),
+  #remoteArea:not([data-mode=ov]) #workHeading :is(select,a){display:none}
+  #remoteArea:not([data-mode=ov]) #target{flex:1}
+  body.compact:has(#draft:focus) :is(header,#spaces){display:none}
   .mode{min-height:44px;padding:6px 9px}
-  #target{display:none}
   #ovstatus{position:static;width:auto;height:auto;clip-path:none;color:var(--danger-text);font-size:13px}
   #spaces.app-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:none;border-top:1px solid var(--line);padding:6px 12px;background:var(--bg0)}
   #spaces.app-nav a{display:flex;align-items:center;gap:7px;justify-content:center;min-height:44px;color:var(--muted);text-decoration:none;font-size:14px;border-radius:6px}
@@ -601,12 +603,17 @@
   body.car #spaces,body.car .shell-page,body.car #remoteArea,body.car #recordingDock{display:none}
   @media(max-width:350px){.shell-page{padding-left:12px;padding-right:12px}#spaces.app-nav{padding-left:8px;padding-right:8px}}
   [data-work-scope]{max-width:145px;min-height:44px;font:13px var(--sans);color:var(--fg);background:var(--panel2);border:1px solid var(--line2);border-radius:6px;padding:0 8px}#workHeading{flex-wrap:wrap} .section-heading{flex-wrap:wrap}
-  #workBoard,#crewPanel{margin:8px 12px;border:1px solid var(--line);border-radius:8px;padding:0 10px}
+  #workBoard{margin:8px 12px;border:1px solid var(--line);border-radius:8px;padding:0 10px}
   #workBoard summary,#crewPanel summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+  #crewPanel summary{font-size:12px;color:var(--muted);list-style:none}
+  #crewPanel summary::-webkit-details-marker{display:none}
+  #crewPanel[open] summary{color:var(--fg)}
+  #crewRows{position:absolute;left:12px;right:12px;top:100%;z-index:10;padding:4px 10px;
+    background:var(--panel);border:1px solid var(--line2);border-radius:8px;box-shadow:0 8px 24px #0006}
   #crewRows article{padding:8px 0;border-top:1px solid var(--line)}
   #crewRows strong,#crewRows .source-meta{display:block;overflow-wrap:anywhere}
   #crewRows pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font-size:13px}
-  #crewPanel{flex:none;max-height:40vh;overflow:auto}#crewRows .source-meta{color:var(--muted);font-size:12px}#crewRows button{min-height:44px;margin-top:6px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;padding:0 10px;color:var(--blue)}#workSources{padding:6px 0}#workSources a{margin-right:12px;color:var(--blue)}#workSources{font-size:12px;color:var(--muted)}
+  #crewRows{max-height:60vh;overflow:auto}#crewRows .source-meta{color:var(--muted);font-size:12px}#crewRows button{min-height:44px;margin-top:6px;background:var(--panel2);border:1px solid var(--line2);border-radius:6px;padding:0 10px;color:var(--blue)}#workSources{padding:6px 0}#workSources a{margin-right:12px;color:var(--blue)}#workSources{font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -667,8 +674,7 @@
   <div id="dropsList">No uploads yet.</div>
 </main>
 <section id="remoteArea" aria-label="Conversation remote" hidden>
-<div id="workHeading"><h1 tabindex="-1">Work</h1><select data-work-scope aria-label="Work host"><option value="">All hosts</option></select><a id="boardlink" href="/board">Open board ↗</a><a id="carlink" href="/?car=1">Car</a></div>
-<div id="modes">
+<div id="workHeading"><h1 tabindex="-1" class="sr">Work</h1>
   <div class="tabs">
     <button class="mode sel" id="mOv">sessions</button>
     <button class="mode" id="mTerm">terminal</button>
@@ -676,6 +682,8 @@
   </div>
   <span id="target"></span>
   <span id="live"></span>
+  <details id="crewPanel"><summary>crew</summary><div id="crewRows"></div></details>
+  <select data-work-scope aria-label="Work host"><option value="">All hosts</option></select><a id="boardlink" href="/board">Open board ↗</a><a id="carlink" href="/?car=1">Car</a>
 </div>
 <div id="ov">
   <button id="newbtn">+ new agent</button>
@@ -697,7 +705,6 @@
     <span id="notificationStatus" role="status" aria-live="polite"></span>
   </div>
 </div>
-<details id="crewPanel"><summary>Crew</summary><div id="crewRows"></div></details>
 <pre id="out">select a pane…</pre>
 <div id="tx"><div id="txnote"></div><div id="txrows"></div></div>
 <div id="txask"></div>
@@ -727,7 +734,7 @@
 
 <div id="msg" role="status" aria-live="polite"></div>
 <footer>
-  <label id="draftLabel" for="draft">Message</label>
+  <label id="draftLabel" class="sr" for="draft">Message</label>
   <textarea id="draft" rows="2" spellcheck="true" aria-keyshortcuts="Control+Enter Meta+Enter" title="Enter: new line. Ctrl / ⌘ Enter: send." aria-describedby="draftHint draftError" placeholder="Write a message…"></textarea>
   <div id="draftHint" hidden>Enter for a new line · Ctrl / ⌘ Enter to send</div>
   <div id="draftError" role="alert" hidden></div>
@@ -1638,6 +1645,8 @@ function renderDrop(){
   if(drop.url){
     status.append(drop.kind==='attach' ? 'Link added to draft. ' : 'Text shared. Draft kept. ');
     const link = document.createElement('a'); link.href = drop.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = drop.url; link.title='Open drop'; status.append(link);
+    // An attached link already sits in the draft: say so, then get out of the way.
+    if(drop.kind==='attach'){ setTimeout(()=>{ if(drops.get(pane)===drop){ drops.delete(pane); if(sel===pane) renderDrop(); } }, 4000); return; }
     const copy = document.createElement('button'); copy.textContent = 'Copy link';
     copy.onclick = async()=>{ try{ await navigator.clipboard.writeText(drop.url); copy.textContent='Copied'; }catch{ copy.textContent='Long-press link to copy'; } }; status.append(copy);
     const dismiss = document.createElement('button'); dismiss.textContent='Dismiss'; dismiss.onclick=()=>{ drops.delete(pane); if(sel===pane) renderDrop(); }; status.append(dismiss);
@@ -1691,6 +1700,8 @@ document.addEventListener('pointerdown',event=>{ if(!$('#dropMenu').contains(eve
 function syncTarget(){
   const p = panes.find(x=>x.id===sel);
   $('#target').textContent = p ? `${paneLabel(p)} · ${paneHost(p)} · ${p.cmd}` : (sel||'');
+  $('#target').title = $('#target').textContent;
+  if(p) $('#target').textContent = paneLabel(p);
   updateFooter();
   if(crewTarget!==sel) loadCrew();
 }
@@ -1713,9 +1724,7 @@ async function loadSession(){
     if(d && d.kind){
       session = d;
       $('#mTx').disabled = false;
-      $('#mTx').textContent = 'transcript · ' + d.kind;
     }else{
-      $('#mTx').textContent = 'transcript';
       if(mode==='tx') setMode('term');
     }
   }catch(e){ /* leave the button disabled */ }
@@ -2493,6 +2502,7 @@ function setMode(m){
   renderKeyboard();
   renderComposer();
   msg('');
+  $('#remoteArea').dataset.mode = m;
   $('#mOv').classList.toggle('sel', m==='ov');
   $('#mTerm').classList.toggle('sel', m==='term');
   $('#mTx').classList.toggle('sel', m==='tx');
