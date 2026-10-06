@@ -37,6 +37,10 @@ async fn tell(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
     let relay = CHILDREN.iter().any(|w| words.contains(w));
     // The card's id is the qualified pane id `/api/send` takes.
     let card = card_for(ctx, Some(target)).await?;
+    // A null kind is a plain shell: Butler never types into one.
+    if card["kind"].is_null() {
+        return Err("that pane is a shell, not an agent".into());
+    }
     let pane = card["id"].as_str().ok_or("that pane has no id")?;
     Ok(Write::Tell {
         pane: pane.to_string(),
@@ -101,12 +105,16 @@ mod tests {
         {"id":"archbtw/%3","session":"ayeaye","window":"1","name":"x","cmd":"node","active":true,"kind":"codex","state":null}]}"#;
 
     async fn ctx(text: &str, id: &str) -> (Ctx, Target) {
+        ctx_over(text, id, OVERVIEW).await
+    }
+
+    async fn ctx_over(text: &str, id: &str, overview: &str) -> (Ctx, Target) {
         let pane = Target {
             id: id.into(),
             kind: "pane".into(),
             label: LABEL.into(),
         };
-        let app = crate::verbs::fake_daemon(vec![("/api/overview", OVERVIEW.into())]).await;
+        let app = crate::verbs::fake_daemon(vec![("/api/overview", overview.into())]).await;
         let ctx = Ctx {
             cliban: Cliban::new("/nonexistent/cliban".into()),
             app: Some(app),
@@ -213,6 +221,16 @@ mod tests {
                 "{nothing}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_shell_pane_is_refused() {
+        let shell = OVERVIEW.replace(r#""kind":"codex""#, r#""kind":null"#);
+        let (c, t) = ctx_over("tell the codex to stop", "pane:ayeaye:1.3", &shell).await;
+        assert_eq!(
+            propose(&c, Some(&t)).await,
+            Err("that pane is a shell, not an agent".into())
+        );
     }
 
     #[tokio::test]
