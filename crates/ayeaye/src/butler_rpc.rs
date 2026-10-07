@@ -340,10 +340,7 @@ impl Manager {
                     (
                         Some(confirm::Pending::Confirm { id, .. }),
                         Some(r @ (confirm::Reply::Yes | confirm::Reply::NewAgent)),
-                    ) => {
-                        log(self.turns.as_deref(), json!({"event": outcome(r)}));
-                        confirmed = s.slot.confirm(&id, now, r)
-                    }
+                    ) => confirmed = s.slot.confirm(&id, now, r).map(|c| (outcome(r), c)),
                     (Some(confirm::Pending::Confirm { .. }), Some(confirm::Reply::No)) => {
                         log(self.turns.as_deref(), json!({"event": "no"}));
                         s.slot.clear();
@@ -407,14 +404,10 @@ impl Manager {
                 let deadline = Instant::now() + self.limits.route;
                 let text = request.text;
                 let material = s.material.clone();
-                if let Some(confirmed) = confirmed {
+                if let Some((event, confirmed)) = confirmed {
                     s.sending = Some(sending(&confirmed));
-                    return Ok(self.launch(
-                        s,
-                        generation,
-                        id,
-                        execute(confirmed, Arc::clone(pipeline)),
-                    ));
+                    let work = logged_execute(self.turns.clone(), event, confirmed, pipeline);
+                    return Ok(self.launch(s, generation, id, work));
                 }
                 let pipeline = Arc::clone(pipeline);
                 let turns = self.turns.clone();
@@ -504,10 +497,10 @@ impl Manager {
                     .slot
                     .confirm(&request.id, now, confirm::Reply::Yes)
                     .ok_or_else(unknown)?;
-                log(self.turns.as_deref(), json!({"event": "yes"}));
                 s.sending = Some(sending(&confirmed));
                 let (id, generation) = s.begin();
-                Ok(self.launch(s, generation, id, execute(confirmed, Arc::clone(pipeline))))
+                let work = logged_execute(self.turns.clone(), "yes", confirmed, pipeline);
+                Ok(self.launch(s, generation, id, work))
             }
             _ => Err((404, "Unknown Butler action".into())),
         }
@@ -606,6 +599,27 @@ fn outcome(reply: confirm::Reply) -> &'static str {
         confirm::Reply::Yes => "yes",
         confirm::Reply::No => "no",
         confirm::Reply::NewAgent => "new_one",
+    }
+}
+
+/// Run a confirmed write, logging the whole write before it runs (so whatever
+/// it was about to delete can be found again) and the reply when it is done.
+fn logged_execute(
+    turns: Option<PathBuf>,
+    event: &'static str,
+    confirmed: Confirmed,
+    pipeline: &Arc<Pipeline>,
+) -> impl Future<Output = Answer> + std::marker::Send + 'static {
+    let write = format!("{:?}", confirmed.write());
+    log(turns.as_deref(), json!({"event": event, "write": write}));
+    let pipeline = Arc::clone(pipeline);
+    async move {
+        let answer = execute(confirmed, pipeline).await;
+        log(
+            turns.as_deref(),
+            json!({"event": "done", "reply": answer.reply}),
+        );
+        answer
     }
 }
 
@@ -1262,5 +1276,76 @@ mod tests {
             answer.reply,
             "Closed the codex agent in cook session, window 2."
         );
+    }
+
+    #[tokio::test]
+    async fn the_turn_log_holds_the_whole_write_at_the_yes_and_the_reply_when_it_is_done() {
+        turn_log_through("confirm", br#"{"id":"c1","confirmed":true}"#).await;
+    }
+
+    #[tokio::test]
+    async fn a_spoken_yes_logs_the_whole_write_and_the_reply_too() {
+        turn_log_through("send", br#"{"text":"yes"}"#).await;
+    }
+
+    async fn turn_log_through(action: &str, body: &[u8]) {
+        let dir =
+            std::env::temp_dir().join(format!("ayeaye-turns-{}-{action}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let turns = dir.join("turns.jsonl");
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline = Pipeline::from_settings(&settings, "cliban".into()).unwrap();
+        let manager = Manager::logged(pipeline, Limits::default(), turns.clone());
+        let route = Arc::clone(manager.route.as_ref().unwrap());
+        manager.apply_route(&route, "start", b"{}").await.unwrap();
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        manager.state.lock().unwrap().slot.hold(
+            confirm::Pending::Confirm {
+                id: "c1".into(),
+                write: Write::CleanUp {
+                    place: "everywhere".into(),
+                    root: "/checkouts".into(),
+                    agents: vec![],
+                    prunes: vec![confirm::Prune {
+                        repo: "/elsewhere/r".into(),
+                        branch: "demo-7-x".into(),
+                        sha: sha.into(),
+                        worktree: None,
+                        finished: true,
+                    }],
+                    summary: String::new(),
+                },
+            },
+            now_ms() + 60_000,
+        );
+        manager.apply_route(&route, action, body).await.unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let lines = loop {
+            let text = std::fs::read_to_string(&turns).unwrap_or_default();
+            let lines: Vec<Value> = text
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+            if lines.iter().any(|l| l["event"] == "done") {
+                break lines;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no done event in the turn log: {text}"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let events: Vec<_> = lines.iter().filter_map(|l| l["event"].as_str()).collect();
+        assert_eq!(events, ["yes", "done"]);
+        assert!(
+            lines[0]["write"].as_str().unwrap().contains(sha),
+            "{}",
+            lines[0]
+        );
+        assert_eq!(
+            lines[1]["reply"],
+            "Kept demo-7-x: /elsewhere/r is outside /checkouts."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

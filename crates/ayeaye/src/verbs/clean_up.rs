@@ -2,11 +2,16 @@
 //! worktrees holding them.
 //!
 //! Everything here is conservative on purpose. A branch is removed only when
-//! git can prove its commits are in main, nothing in its worktree is unsaved,
-//! nothing is unpushed, and no tmux pane is sitting in it. The same checks run
-//! again at removal time, because the answer to "yes, do it" can come minutes
-//! after the survey. Deletion is `git worktree remove` and `git branch -d`,
-//! never forced, so git's own refusal is a last line of defence.
+//! nothing in its worktree is unsaved, nothing is unpushed, and no tmux pane is
+//! sitting in it, plus one of: git can prove its commits are in main (deleted
+//! by `git branch -d`, never forced, and not archived: `-d` only deletes a tip
+//! reachable from HEAD or its live upstream), or its ticket is done on the
+//! board and its project owns the repo (one `git update-ref --stdin`
+//! transaction that archives the tip under `refs/archive/butler/<branch>/<sha>`
+//! and deletes the branch pinned to the surveyed sha, so a moved branch leaves
+//! no archive; `git branch <name> <sha>` restores it, even after gc). The same
+//! checks run again at removal time, because the answer to "yes, do it" can
+//! come minutes after the survey. Worktrees go by `git worktree remove`.
 
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
@@ -16,14 +21,13 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use ayeaye_core::chat::neutralise;
-use ayeaye_core::confirm::{Idle, Prune, Write};
+use ayeaye_core::confirm::{self, AGENT_ID, Idle, Prune, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
-use ayeaye_core::route::{CHECKOUT, CLEAN_UP, HOST, MILESTONE, Target, normalise, spoken, unread};
-use serde_json::Value;
+use ayeaye_core::route::{CHECKOUT, CLEAN_UP, HOST, Target, normalise, spoken, unread};
 
 use super::agents::{idle, normal, said};
 use super::stop_agent::close;
-use super::{App, Ctx, Writer, field, has, rows, unread_hosts, words};
+use super::{App, Ctx, PANES_ON, Writer, field, rows, unread_hosts};
 use crate::tmux::Tmux;
 
 pub const WRITER: Writer = Writer {
@@ -46,27 +50,36 @@ const STARTED: &str = "commit merge cherry-pick rebase pull am revert";
 
 const GIT_LIMIT: Duration = Duration::from_secs(10);
 
-/// One merged branch to delete, and the worktree holding it, if any.
+/// One branch to delete, and the worktree holding it, if any. Merged branches
+/// go by `git branch -d`; finished-ticket ones are archived and deleted in one
+/// `update-ref` transaction pinned to `sha`. Both pass the same
+/// `unsafe_because` checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Removal {
     pub branch: String,
     /// The branch tip the survey saw; removal is refused if it has moved.
     pub sha: String,
     pub worktree: Option<PathBuf>,
+    /// A squash-merged branch git cannot prove merged, whose ticket is done:
+    /// deleted by its pinned sha rather than `git branch -d`.
+    pub finished: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Survey {
     /// Merged branches git can prove, safe to remove now.
     pub removals: Vec<Removal>,
-    /// Branches git cannot prove merged (the board may still call them done);
-    /// each with the worktree holding it, if any. Only ones that pass every
-    /// safety check except "merged" are here.
-    pub unprovable: Vec<Removal>,
+    /// Branches whose ticket is done on the board, safe by every check but
+    /// possibly not provable as merged (a squash merge leaves copies); each
+    /// with the worktree holding it, if any.
+    pub finished: Vec<Removal>,
+    /// The finished branches whose tip holds work main would not take (a merge
+    /// into main changes its tree, or conflicts): said aloud, tips archived.
+    pub unmerged: Vec<String>,
     /// Branches kept for safety, as spoken sentences: "Keeping <branch>: <why>."
     pub kept: Vec<String>,
     /// Merged branches git won't delete without forcing (their work reached
-    /// main as copies, as a squash merge leaves it). Counted aloud, not named:
+    /// main as copies) whose ticket is not done. Counted aloud, not named:
     /// a squash-merging repo has dozens.
     pub forced: Vec<String>,
     /// Branches with no commits of their own, level with or behind main: not
@@ -90,11 +103,23 @@ struct Tree {
 }
 
 async fn git<S: AsRef<OsStr>>(dir: &Path, args: &[S]) -> Result<String, String> {
+    git_with(dir, args, None).await
+}
+
+async fn git_with<S: AsRef<OsStr>>(
+    dir: &Path,
+    args: &[S],
+    input: Option<&[u8]>,
+) -> Result<String, String> {
     // Paths go through as raw OS strings, never converted, so git sees exactly
     // the directory we mean.
     let mut argv: Vec<&OsStr> = vec![OsStr::new("git"), OsStr::new("-C"), dir.as_os_str()];
     argv.extend(args.iter().map(AsRef::as_ref));
-    match crate::command::run(&argv, GIT_LIMIT).await {
+    let ran = match input {
+        Some(input) => crate::command::run_with_input(&argv, input, GIT_LIMIT).await,
+        None => crate::command::run(&argv, GIT_LIMIT).await,
+    };
+    match ran {
         Ok(ran) if ran.ok => Ok(ran.stdout),
         Ok(ran) => Err(ran
             .stderr
@@ -141,18 +166,21 @@ async fn trees(repo: &Path) -> Result<Vec<Tree>, String> {
 }
 
 async fn branches(repo: &Path) -> Result<Vec<Branch>, String> {
-    let format = "%(refname:lstrip=2)%00%(upstream)%00%(upstream:track)%00%(objectname)";
+    let format =
+        "%(refname:lstrip=2)%00%(upstream)%00%(upstream:track)%00%(objectname)%00%(symref)";
     let out = git(repo, &["for-each-ref", "refs/heads", "--format", format]).await?;
     Ok(out
         .lines()
         .filter_map(|line| {
             let mut part = line.split('\0');
-            Some(Branch {
+            let branch = Branch {
                 name: part.next()?.to_string(),
                 upstream: part.next()?.to_string(),
                 track: part.next()?.to_string(),
                 sha: part.next()?.to_string(),
-            })
+            };
+            // A symbolic ref is only another name for its target's branch.
+            part.next().is_some_and(str::is_empty).then_some(branch)
         })
         .collect())
 }
@@ -338,11 +366,13 @@ async fn unsafe_because(
 /// What git says about `repo` (the path of its main checkout): `root` is the
 /// checkouts directory nothing outside of may be touched; `busy` is the working
 /// directories of tmux panes that must not be pulled out from under (None =
-/// could not tell, so every worktree is busy).
+/// could not tell, so every worktree is busy); `done` is the keys of the
+/// tickets the board calls done.
 pub(crate) async fn survey(
     repo: &Path,
     root: &Path,
     busy: Option<&[PathBuf]>,
+    done: &BTreeSet<String>,
 ) -> Result<Survey, String> {
     if !repo_inside(repo, root) {
         return Err(format!("{} is outside {}", repo.display(), root.display()));
@@ -358,6 +388,8 @@ pub(crate) async fn survey(
     let Some((trunk, _)) = trunk else {
         return Ok(Survey::default());
     };
+    // Branches another ref points at: deleting one would leave that dangling.
+    let aliased = git(repo, &["for-each-ref", "refs/heads", "--format=%(symref)"]).await?;
     let trees = trees(repo).await?;
     let protected = trees.first().and_then(|tree| tree.branch.clone());
     let mut found = Survey::default();
@@ -404,35 +436,98 @@ pub(crate) async fn survey(
             branch: branch.name.clone(),
             sha: branch.sha.clone(),
             worktree: worktree.map(|tree| tree.path.clone()),
+            finished: false,
         };
-        let cannot_delete = why.is_none() && !deletable(repo, branch).await;
-        match (merged, why) {
-            (true, None) if cannot_delete => found.forced.push(branch.name.clone()),
-            (true, None) => found.removals.push(item),
-            (true, Some(why)) => found.kept.push(format!("Keeping {}: {why}.", branch.name)),
-            (false, None) if !cannot_delete => found.unprovable.push(item),
-            (false, _) => {}
+        let holders = trees
+            .iter()
+            .filter(|tree| tree.branch.as_deref() == Some(&branch.name))
+            .count();
+        let finished = ticket_of(&branch.name).is_some_and(|key| done.contains(&key))
+            && holders < 2
+            && !aliased.lines().any(|target| target == tip);
+        match why {
+            Some(why) if merged => found.kept.push(format!("Keeping {}: {why}.", branch.name)),
+            Some(_) => {}
+            None if merged && deletable(repo, branch).await => found.removals.push(item),
+            None if finished => {
+                // Work main would not take: the merge changes its tree or conflicts.
+                let tree = format!("{trunk}^{{tree}}");
+                let same = match git(repo, &["merge-tree", "--write-tree", &trunk, &tip]).await {
+                    Ok(out) => {
+                        git(repo, &["rev-parse", &tree])
+                            .await
+                            .ok()
+                            .map(|t| t.trim().to_string())
+                            == out.lines().next().map(str::to_string)
+                    }
+                    Err(_) => false,
+                };
+                if !same {
+                    found.unmerged.push(branch.name.clone());
+                }
+                found.finished.push(Removal {
+                    finished: true,
+                    ..item
+                });
+            }
+            None if merged => found.forced.push(branch.name.clone()),
+            None => {}
         }
     }
     Ok(found)
 }
 
+/// What `remove` did: sentences for what was kept or failed, and counts of
+/// what went, so a yes over ninety branches is one sentence, not ninety.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Removed {
+    pub kept: Vec<String>,
+    pub worktree: bool,
+    /// Whether the branch went: `Some(true)` for a finished one (archived).
+    pub deleted: Option<bool>,
+}
+
+impl Removed {
+    fn kept(why: String) -> Self {
+        Self {
+            kept: vec![why],
+            ..Self::default()
+        }
+    }
+}
+
+/// Archive the tip of `name` under `refs/archive/butler/<name>/<sha>` and
+/// delete the branch in one transaction, pinned to `sha`: git refuses all of
+/// it if the branch has moved, so no archive is left behind. `no-deref` before
+/// each command keeps a symbolic ref from being followed.
+async fn archive_and_delete(repo: &Path, name: &str, sha: &str) -> Result<(), String> {
+    let input = format!(
+        "option no-deref\nupdate refs/archive/butler/{name}/{sha} {sha}\n\
+         option no-deref\ndelete refs/heads/{name} {sha}\n"
+    );
+    git_with(repo, &["update-ref", "--stdin"], Some(input.as_bytes()))
+        .await
+        .map(|_| ())
+}
+
 /// Remove one item from `repo`: re-check it is still safe, then
-/// `git worktree remove` if it has a worktree, then `git branch -d`. Returns
-/// one sentence per action. If the worktree stays, the branch is not tried.
+/// `git worktree remove` if it has a worktree, then `git branch -d` (or, for a
+/// finished branch, archive its tip and delete it in one `update-ref`
+/// transaction guarded by the sha seen). If the worktree stays, the branch is
+/// not tried.
 pub(crate) async fn remove(
     repo: &Path,
     root: &Path,
     busy: Option<&[PathBuf]>,
     item: &Removal,
-) -> Vec<String> {
+) -> Removed {
     let name = &item.branch;
     if !repo_inside(repo, root) {
-        return vec![format!(
+        return Removed::kept(format!(
             "Kept {name}: {} is outside {}.",
             repo.display(),
             root.display()
-        )];
+        ));
     }
     let branch = match branches(repo).await {
         Ok(all) => all.into_iter().find(|branch| &branch.name == name),
@@ -443,33 +538,32 @@ pub(crate) async fn remove(
         _ => None,
     };
     let Some(branch) = branch else {
-        return vec![format!("Kept {name}: I couldn't find it any more.")];
+        return Removed::kept(format!("Kept {name}: I couldn't find it any more."));
     };
     if branch.sha != item.sha {
-        return vec![format!("Kept {name}: it has moved since I looked.")];
+        return Removed::kept(format!("Kept {name}: it has moved since I looked."));
     }
     if item.worktree.is_some() && tree.is_none() {
-        return vec![format!(
+        return Removed::kept(format!(
             "Kept {name}: its worktree is gone from git's list."
-        )];
+        ));
     }
     if tree
         .as_ref()
         .is_some_and(|t| t.branch.as_deref() != Some(name))
     {
-        return vec![format!(
+        return Removed::kept(format!(
             "Kept {name}: its worktree has something else checked out now."
-        )];
+        ));
     }
     if let Some(why) = unsafe_because(repo, root, busy, &branch, tree.as_ref()).await {
-        return vec![format!("Kept {name}: {why}.")];
+        return Removed::kept(format!("Kept {name}: {why}."));
     }
-    if !deletable(repo, &branch).await {
-        return vec![format!("Kept {name}: git won't delete it without forcing.")];
+    if !item.finished && !deletable(repo, &branch).await {
+        return Removed::kept(format!("Kept {name}: git won't delete it without forcing."));
     }
-    let mut said = Vec::new();
+    let mut done = Removed::default();
     if let Some(path) = &item.worktree {
-        let dir = dir_name(path);
         let args = [
             OsStr::new("worktree"),
             OsStr::new("remove"),
@@ -477,18 +571,35 @@ pub(crate) async fn remove(
             path.as_os_str(),
         ];
         match git(repo, &args).await {
-            Ok(_) => said.push(format!("Removed the worktree {dir}.")),
+            Ok(_) => done.worktree = true,
             Err(why) => {
-                said.push(format!("Git kept the worktree {dir}: {why}."));
-                return said;
+                let dir = dir_name(path);
+                done.kept
+                    .push(format!("Git kept the worktree {dir}: {why}."));
+                return done;
             }
         }
     }
-    said.push(match git(repo, &["branch", "-d", "--", name]).await {
-        Ok(_) => format!("Deleted {name}."),
-        Err(why) => format!("Git kept {name}: {why}."),
-    });
-    said
+    if item.finished {
+        let held = trees(repo).await.map_or(true, |all| {
+            all.iter().any(|t| t.branch.as_deref() == Some(name))
+        });
+        if held {
+            done.kept
+                .push(format!("Kept {name}: a worktree still holds it."));
+            return done;
+        }
+        match archive_and_delete(repo, name, &item.sha).await {
+            Ok(()) => done.deleted = Some(true),
+            Err(why) => done.kept.push(format!("Git kept {name}: {why}.")),
+        }
+        return done;
+    }
+    match git(repo, &["branch", "-d", "--", name]).await {
+        Ok(_) => done.deleted = Some(false),
+        Err(why) => done.kept.push(format!("Git kept {name}: {why}.")),
+    }
+    done
 }
 
 /// The working directory of every local tmux pane, except the panes whose ids
@@ -537,45 +648,20 @@ fn ticket_of(branch: &str) -> Option<String> {
     (proj_ok && n_ok).then(|| format!("{}-{n}", proj.to_uppercase()))
 }
 
-/// "Butler Answers!" as it appears in a `milestone/<slug>` branch.
-fn slug(name: &str) -> String {
-    name.to_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
-}
-
-/// Whether the board says the work on `branch` is done (its ticket is done, or
-/// its milestone completed), though git cannot prove it is in main.
-async fn probably_merged(ctx: &Ctx, repo: &Path, branch: &str) -> bool {
-    if let Some(wanted) = branch.strip_prefix("milestone/") {
-        let dir = dir_name(repo);
-        let head = normal(dir.split('-').next().unwrap_or_default());
-        let Ok(projects) = ctx.cliban.run(&["project", "ls", "--json"]).await else {
-            return false;
-        };
-        let key = rows(&projects).unwrap_or_default().iter().find_map(|row| {
-            let (key, name) = (field(row, "key"), field(row, "name"));
-            (normal(&key) == head || normal(&name) == head).then_some(key)
-        });
-        let Some(key) = key else { return false };
-        let done = [MILESTONE, "ls", "-p", &key, "-s", "completed", "--json"];
-        let Ok(done) = ctx.cliban.run(&done).await else {
-            return false;
-        };
-        return rows(&done)
-            .unwrap_or_default()
+/// The keys of the tickets the board calls done; None when it can't be read.
+async fn done_tickets(ctx: &Ctx) -> Option<BTreeSet<String>> {
+    let listed = ctx
+        .cliban
+        .run(&["issue", "ls", "-p", "*", "--all", "--json"])
+        .await
+        .ok()?;
+    Some(
+        rows(&listed)?
             .iter()
-            .any(|row| slug(&field(row, "name")) == wanted);
-    }
-    let Some(key) = ticket_of(branch) else {
-        return false;
-    };
-    let Ok(shown) = ctx.cliban.run(&["issue", "show", &key, "--json"]).await else {
-        return false;
-    };
-    serde_json::from_str::<Value>(shown.trim()).is_ok_and(|issue| issue["status"] == "done")
+            .filter(|row| field(row, "status") == "done")
+            .map(|row| field(row, "key"))
+            .collect(),
+    )
 }
 
 /// The main checkouts of the repositories under `root` that `scope` covers.
@@ -607,6 +693,17 @@ async fn repos(root: &Path, scope: Option<&Target>) -> Vec<PathBuf> {
     found.into_iter().collect()
 }
 
+/// Whether the repository in `dir` belongs to the project of ticket `key`: the
+/// first dash-separated word of its name is the project's key or spoken name.
+fn belongs(dir: &str, key: &str, targets: &[Target]) -> bool {
+    let project = key.rsplit_once('-').map_or(key, |(project, _)| project);
+    let head = normal(dir.split('-').next().unwrap_or_default());
+    head == normal(project)
+        || targets
+            .iter()
+            .any(|t| t.kind == "project" && t.tail() == project && normal(&spoken(t)) == head)
+}
+
 fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -618,6 +715,11 @@ fn propose<'a>(
     Box::pin(plan(ctx, target))
 }
 
+/// The unread-host sentences, each followed by a space, to put in front.
+fn lead(unread: &[String]) -> String {
+    unread.iter().map(|s| format!("{s} ")).collect()
+}
+
 async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
     let scope = target.filter(|t| t.kind != "none");
     let place = match scope {
@@ -626,14 +728,9 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
         Some(t) if t.kind == HOST => t.label.clone(),
         Some(t) => spoken(t),
     };
-    // A follow-up can't say it: a reply that is not a yes or no starts over, so
-    // the whole request has to carry it. Speech hears "too" as "two".
-    let said = words(&ctx.text);
-    let those_too = ["those too", "those two", "them too", "them two"]
-        .iter()
-        .any(|phrase| has(&said, phrase));
-
     let mut notes: Vec<String> = Vec::new();
+    // Said first, so they are lifted out in front of the readback.
+    let mut unread_first: Vec<String> = Vec::new();
     let overview = match &ctx.app {
         Some(app) => match app.get(OVERVIEW_PATH).await {
             Ok(overview) => Some(overview),
@@ -650,8 +747,10 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
     let here = overview.as_ref().and_then(|o| o["host"].as_str());
     let mut agents: Vec<Idle> = Vec::new();
     if let Some(overview) = &overview {
-        notes.extend(unread_hosts(overview).iter().map(|h| unread(h)));
-        for agent in idle(overview, scope, older_than(&ctx.text)) {
+        unread_first.extend(unread_hosts(overview).iter().map(|h| unread(h)));
+        // Never under twice the yes window: an agent that worked inside it would look idle.
+        let at_least = older_than(&ctx.text).max(2 * confirm::TTL_MS / 1000);
+        for agent in idle(overview, scope, at_least) {
             match agent.id.split_once('/') {
                 Some((host, _)) if Some(host) == here => {
                     let to = agent.label.strip_prefix("the ").unwrap_or(&agent.label);
@@ -660,6 +759,7 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
                         to: to.to_string(),
                         state: agent.state,
                         age: agent.age,
+                        agent: agent.card[AGENT_ID].as_str().map(str::to_string),
                     });
                 }
                 _ => notes.push(format!("Can't close {} from here.", agent.label)),
@@ -680,10 +780,25 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
             .filter_map(|a| a.pane.split_once('/').map(|(_, pane)| pane.to_string()))
             .collect();
         let busy = busy_paths(&ctx.devices.tmux, &closing).await;
-        let (mut kept, mut probable_notes) = (Vec::new(), Vec::new());
+        let mut kept = Vec::new();
+        let done = match done_tickets(ctx).await {
+            Some(done) => done,
+            None => {
+                notes.push(
+                    "I couldn't read the board, so I kept the finished-ticket branches."
+                        .to_string(),
+                );
+                BTreeSet::new()
+            }
+        };
         for repo in repos(checkouts, scope).await {
             let name = dir_name(&repo);
-            let found = match survey(&repo, checkouts, busy.as_deref()).await {
+            let ours: BTreeSet<String> = done
+                .iter()
+                .filter(|key| belongs(&name, key, &ctx.targets))
+                .cloned()
+                .collect();
+            let found = match survey(&repo, checkouts, busy.as_deref(), &ours).await {
                 Ok(found) => found,
                 Err(why) => {
                     kept.push(format!("Couldn't check {name}: {why}."));
@@ -706,57 +821,70 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
                     found.never_started.join(", ")
                 ));
             }
-            let mut items: Vec<(Removal, bool)> =
-                found.removals.into_iter().map(|r| (r, false)).collect();
-            let mut probable = Vec::new();
-            for item in found.unprovable {
-                if probably_merged(ctx, &repo, &item.branch).await {
-                    probable.push(item);
-                }
-            }
-            if those_too {
-                items.extend(probable.into_iter().map(|r| (r, true)));
-            } else if !probable.is_empty() {
-                let branches: Vec<_> = probable.iter().map(|r| r.branch.as_str()).collect();
-                probable_notes.push(format!(
-                    "Keeping {} probably merged in {name}, done on the board but not provably in main: {}. Say clean up {place} with those too to include them.",
-                    count(probable.len(), "branch", "branches"),
-                    branches.join(", ")
-                ));
-            }
-            if items.is_empty() {
+            let (items, finished) = (found.removals, found.finished);
+            if items.is_empty() && finished.is_empty() {
                 continue;
             }
-            let trees = items.iter().filter(|(r, _)| r.worktree.is_some()).count();
-            let mut head = String::from("Remove ");
-            if trees > 0 {
-                head += &format!("{} and ", count(trees, "worktree", "worktrees"));
-            }
-            head += &count(items.len(), "merged branch", "merged branches");
-            let list: Vec<String> = items
+            let trees: Vec<String> = finished
                 .iter()
-                .map(|(r, maybe)| {
-                    let with = if r.worktree.is_some() {
-                        " with its worktree"
-                    } else {
-                        ""
-                    };
-                    let maybe = if *maybe { " (probably merged)" } else { "" };
-                    format!("{}{with}{maybe}", r.branch)
-                })
+                .filter_map(|r| r.worktree.as_deref().map(dir_name))
                 .collect();
-            sections.push(format!("{head} in {name}: {}.", list.join(", ")));
-            for (r, _) in items {
+            let merged_trees = items.iter().filter(|r| r.worktree.is_some()).count();
+            let fin = count(
+                finished.len(),
+                "finished-ticket branch",
+                "finished-ticket branches",
+            );
+            let mut line = String::from("Remove ");
+            if merged_trees > 0 {
+                line += &format!("{} and ", count(merged_trees, "worktree", "worktrees"));
+            }
+            if items.is_empty() {
+                line += &fin;
+            } else {
+                line += &count(items.len(), "merged branch", "merged branches");
+            }
+            // Finished branches name their own worktrees, so none counts twice.
+            let own = match trees.len() {
+                0 => String::new(),
+                1 => format!(" with its worktree {}", trees[0]),
+                n => format!(", {n} with their worktrees: {}", trees.join(", ")),
+            };
+            line += &format!(" in {name}");
+            if items.is_empty() {
+                line += &own;
+            } else {
+                let list: Vec<String> = items
+                    .iter()
+                    .map(|r| match r.worktree {
+                        Some(_) => format!("{} with its worktree", r.branch),
+                        None => r.branch.clone(),
+                    })
+                    .collect();
+                line += &format!(": {}", list.join(", "));
+                if !finished.is_empty() {
+                    line += &format!("; and {fin}{own}");
+                }
+            }
+            let work = found.unmerged.len();
+            let suffix = match (work, finished.len()) {
+                (0, _) => String::new(),
+                (1, 1) => ", with work that isn't in main — its tip is archived".to_string(),
+                (1, _) => ", 1 with work that isn't in main — its tip is archived".to_string(),
+                _ => format!(", {work} with work that isn't in main — their tips are archived"),
+            };
+            sections.push(format!("{line}{suffix}."));
+            for r in items.into_iter().chain(finished) {
                 prunes.push(Prune {
                     repo: repo.display().to_string(),
                     branch: r.branch,
                     sha: r.sha,
                     worktree: r.worktree.map(|w| w.display().to_string()),
+                    finished: r.finished,
                 });
             }
         }
         notes.extend(kept);
-        notes.extend(probable_notes);
     } else {
         notes.push(
             "I don't know where your checkouts are, so I didn't look at branches.".to_string(),
@@ -778,12 +906,13 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
         } else {
             format!("in {place}")
         };
-        let mut why = format!("There's nothing to clean up {at}.");
+        let mut why = format!("{}There's nothing to clean up {at}.", lead(&unread_first));
         if !notes.is_empty() {
             why += &format!(" {}", notes.join(" "));
         }
         return Err(neutralise(&why));
     }
+    sections.splice(0..0, unread_first);
     sections.extend(notes);
     Ok(Write::CleanUp {
         place,
@@ -818,13 +947,22 @@ pub(crate) async fn execute(
                     to,
                     state,
                     age,
+                    agent,
                 } in agents
                 {
                     let card = now.iter().find(|a| {
                         &a.id == pane && a.label.strip_prefix("the ").unwrap_or(&a.label) == to
                     });
+                    let host = pane.split_once('/').map_or("", |(host, _)| host);
+                    let unread = unread_hosts(&overview).contains(&format!("{PANES_ON}{host}"));
                     out.push(match card {
+                        None if unread => {
+                            format!("Kept the {to}: I couldn't re-read the agents on {host}.")
+                        }
                         None => format!("Kept the {to}: I can't find it any more."),
+                        Some(a) if a.card[AGENT_ID].as_str() != agent.as_deref() => {
+                            format!("Kept the {to}: another agent is in that pane now.")
+                        }
                         Some(a) if a.state != *state => {
                             format!("Kept the {to}: it {} now.", said(a.state))
                         }
@@ -842,14 +980,49 @@ pub(crate) async fn execute(
     if !prunes.is_empty() {
         // After the closes, so the panes just closed no longer count as busy.
         let busy = busy_paths(tmux, &[]).await;
+        // Counted per repo: (worktrees, merged branches, finished branches).
+        let mut counts: std::collections::BTreeMap<&str, [usize; 3]> = Default::default();
         for prune in prunes {
             let item = Removal {
                 branch: prune.branch.clone(),
                 sha: prune.sha.clone(),
                 worktree: prune.worktree.as_ref().map(PathBuf::from),
+                finished: prune.finished,
             };
             let repo = Path::new(&prune.repo);
-            out.extend(remove(repo, Path::new(root), busy.as_deref(), &item).await);
+            let done = remove(repo, Path::new(root), busy.as_deref(), &item).await;
+            out.extend(done.kept);
+            let n = counts.entry(&prune.repo).or_default();
+            n[0] += usize::from(done.worktree);
+            match done.deleted {
+                Some(false) => n[1] += 1,
+                Some(true) => n[2] += 1,
+                None => {}
+            }
+        }
+        for (repo, [trees, merged, finished]) in counts {
+            let name = dir_name(Path::new(repo));
+            if trees > 0 {
+                out.push(format!(
+                    "Removed {} in {name}.",
+                    count(trees, "worktree", "worktrees")
+                ));
+            }
+            if merged > 0 {
+                out.push(format!(
+                    "Deleted {} in {name}.",
+                    count(merged, "merged branch", "merged branches")
+                ));
+            }
+            if finished > 0 {
+                let (what, tips) = match finished {
+                    1 => ("1 finished-ticket branch".to_string(), "its tip is"),
+                    n => (format!("{n} finished-ticket branches"), "their tips are"),
+                };
+                out.push(format!(
+                    "Deleted {what} in {name}; {tips} kept under refs/archive/butler (git branch <name> <sha> brings one back)."
+                ));
+            }
         }
     }
     out.join(" ")
@@ -989,11 +1162,21 @@ mod tests {
         f
     }
 
+    /// What a clean removal reports: the worktree if it had one, and the branch.
+    fn gone(worktree: bool, finished: bool) -> Removed {
+        Removed {
+            kept: vec![],
+            worktree,
+            deleted: Some(finished),
+        }
+    }
+
     fn removal(branch: &str, worktree: Option<PathBuf>) -> Removal {
         Removal {
             branch: branch.into(),
             sha: String::new(),
             worktree,
+            finished: false,
         }
     }
 
@@ -1006,10 +1189,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn survey_sorts_branches_into_removable_unprovable_and_kept() {
+    async fn survey_sorts_branches_into_removable_forced_and_kept() {
         let f = fixture();
         let busy = [f.wt("busy").join("sub")];
-        let got = survey(&f.repo(), &f.root, Some(&busy)).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&busy), &BTreeSet::new())
+            .await
+            .unwrap();
         let names = |items: &[Removal]| items.iter().map(|r| r.branch.clone()).collect::<Vec<_>>();
         assert_eq!(
             names(&got.removals),
@@ -1017,7 +1202,7 @@ mod tests {
         );
         assert_eq!(got.removals[0].worktree, Some(f.wt("clean-wt")));
         assert_eq!(got.removals[1].worktree, None);
-        assert_eq!(got.unprovable, [at_tip(&f, "open", None)]);
+        assert!(got.finished.is_empty());
         assert_eq!(got.forced, ["squashed"]);
         assert_eq!(
             got.kept,
@@ -1032,7 +1217,9 @@ mod tests {
     #[tokio::test]
     async fn not_knowing_where_panes_are_keeps_every_worktree() {
         let f = fixture();
-        let got = survey(&f.repo(), &f.root, None).await.unwrap();
+        let got = survey(&f.repo(), &f.root, None, &BTreeSet::new())
+            .await
+            .unwrap();
         let names: Vec<_> = got.removals.iter().map(|r| r.branch.as_str()).collect();
         assert_eq!(names, ["gone", "merged", "pushed"]);
         assert!(got.kept.contains(
@@ -1048,7 +1235,9 @@ mod tests {
         let f = fixture();
         let elsewhere = f.root.join("elsewhere");
         std::fs::create_dir(&elsewhere).unwrap();
-        let why = survey(&f.repo(), &elsewhere, Some(&[])).await.unwrap_err();
+        let why = survey(&f.repo(), &elsewhere, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap_err();
         assert!(
             why.ends_with(&format!("is outside {}", elsewhere.display())),
             "{why}"
@@ -1060,10 +1249,7 @@ mod tests {
         let f = fixture();
         let item = at_tip(&f, "clean-wt", Some(f.wt("clean-wt")));
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
-        assert_eq!(
-            said,
-            ["Removed the worktree wt-clean-wt.", "Deleted clean-wt."]
-        );
+        assert_eq!(said, gone(true, false));
         assert!(!f.wt("clean-wt").exists());
         assert!(!f.has_branch("clean-wt"));
     }
@@ -1074,7 +1260,7 @@ mod tests {
         let item = at_tip(&f, "squashed", None);
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
         assert_eq!(
-            said,
+            said.kept,
             ["Kept squashed: git won't delete it without forcing."]
         );
         assert!(f.has_branch("squashed"));
@@ -1085,21 +1271,23 @@ mod tests {
         let f = fixture();
         let item = at_tip(&f, "pushed", None);
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
-        assert_eq!(said, ["Deleted pushed."]);
+        assert_eq!(said, gone(false, false));
         assert!(!f.has_branch("pushed"));
     }
 
     #[tokio::test]
     async fn a_branch_that_moved_since_the_survey_is_kept() {
         let f = fixture();
-        let seen = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let seen = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         let item = seen.removals.iter().find(|r| r.branch == "pushed").unwrap();
         f.git(&["checkout", "pushed"]);
         commit(&f.repo(), "later");
         f.git(&["push", "origin", "pushed"]);
         f.git(&["checkout", "main"]);
         let said = remove(&f.repo(), &f.root, Some(&[]), item).await;
-        assert_eq!(said, ["Kept pushed: it has moved since I looked."]);
+        assert_eq!(said.kept, ["Kept pushed: it has moved since I looked."]);
         assert!(f.has_branch("pushed"));
     }
 
@@ -1111,16 +1299,13 @@ mod tests {
         let item = at_tip(&f, "clean-wt", Some(f.wt("clean-wt")));
         std::fs::write(f.wt("clean-wt").join(".env"), "secret").unwrap();
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
-        assert_eq!(said, ["Kept clean-wt: it has .env."]);
+        assert_eq!(said.kept, ["Kept clean-wt: it has .env."]);
         assert!(f.wt("clean-wt").exists());
         std::fs::remove_file(f.wt("clean-wt").join(".env")).unwrap();
         std::fs::create_dir(f.wt("clean-wt").join("target")).unwrap();
         std::fs::write(f.wt("clean-wt").join("target/out"), "x").unwrap();
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
-        assert_eq!(
-            said,
-            ["Removed the worktree wt-clean-wt.", "Deleted clean-wt."]
-        );
+        assert_eq!(said, gone(true, false));
     }
 
     #[tokio::test]
@@ -1129,7 +1314,7 @@ mod tests {
         let item = at_tip(&f, "clean-wt", Some(f.wt("clean-wt")));
         let busy = [f.wt("clean-wt").join("sub")];
         let said = remove(&f.repo(), &f.root, Some(&busy), &item).await;
-        assert_eq!(said, ["Kept clean-wt: a pane is working in it."]);
+        assert_eq!(said.kept, ["Kept clean-wt: a pane is working in it."]);
         assert!(f.wt("clean-wt").exists());
     }
 
@@ -1141,7 +1326,7 @@ mod tests {
         let item = at_tip(&f, "merged", None);
         let said = remove(&f.repo(), &elsewhere, Some(&[]), &item).await;
         assert_eq!(
-            said,
+            said.kept,
             [format!(
                 "Kept merged: {} is outside {}.",
                 f.repo().display(),
@@ -1158,7 +1343,7 @@ mod tests {
         std::fs::write(f.wt("clean-wt").join("late"), "x").unwrap();
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
         assert_eq!(
-            said,
+            said.kept,
             ["Kept clean-wt: its worktree has uncommitted changes."]
         );
         assert!(f.wt("clean-wt").exists());
@@ -1169,14 +1354,16 @@ mod tests {
     async fn a_locked_worktree_is_kept() {
         let f = fixture();
         f.git(&["worktree", "lock", f.wt("clean-wt").to_str().unwrap()]);
-        let got = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         assert!(
             got.kept
                 .contains(&"Keeping clean-wt: its worktree is locked.".to_string())
         );
         let item = at_tip(&f, "clean-wt", Some(f.wt("clean-wt")));
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
-        assert_eq!(said, ["Kept clean-wt: its worktree is locked."]);
+        assert_eq!(said.kept, ["Kept clean-wt: its worktree is locked."]);
         assert!(f.wt("clean-wt").exists());
     }
 
@@ -1194,7 +1381,9 @@ mod tests {
             "main",
         ]);
         std::fs::write(inner.join("precious"), "x").unwrap();
-        let got = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         assert!(
             got.kept
                 .contains(&"Keeping clean-wt: another worktree is inside it.".to_string())
@@ -1202,7 +1391,7 @@ mod tests {
         assert!(got.removals.iter().all(|r| r.branch != "clean-wt"));
         let item = at_tip(&f, "clean-wt", Some(f.wt("clean-wt")));
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
-        assert_eq!(said, ["Kept clean-wt: another worktree is inside it."]);
+        assert_eq!(said.kept, ["Kept clean-wt: another worktree is inside it."]);
         assert!(inner.join("precious").exists());
     }
 
@@ -1217,7 +1406,7 @@ mod tests {
         let item = at_tip(&f, "clean-wt", Some(f.wt("clean-wt")));
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
         assert_eq!(
-            said,
+            said.kept,
             ["Kept clean-wt: it holds another repository in vendor."]
         );
         assert!(nested.join("work").exists());
@@ -1246,6 +1435,7 @@ mod tests {
             to: "codex in deadwood, window 4".into(),
             state: Some(State::Waiting),
             age: Some(200_000),
+            agent: None,
         }
     }
 
@@ -1292,6 +1482,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn another_agent_in_the_same_pane_is_kept() {
+        let f = fixture();
+        let overview = OVERVIEW.replace(
+            r#""kind":"codex","#,
+            r#""kind":"codex","agent_id":"newcomer","#,
+        );
+        let was = Idle {
+            agent: Some("original".into()),
+            ..codex()
+        };
+        let (said, closed) = at_the_yes(&f, overview, &[was]).await;
+        assert!(!closed, "{said}");
+        assert_eq!(
+            said,
+            "Kept the codex in deadwood, window 4: another agent is in that pane now."
+        );
+    }
+
+    #[tokio::test]
+    async fn an_agent_on_a_host_that_cannot_be_read_at_the_yes_is_kept_and_says_so() {
+        let f = fixture();
+        let overview = r#"{"host":"archbtw","error":"down","panes":[]}"#;
+        let (said, closed) = at_the_yes(&f, overview.into(), &[codex()]).await;
+        assert!(!closed, "{said}");
+        assert_eq!(
+            said,
+            "Kept the codex in deadwood, window 4: I couldn't re-read the agents on archbtw."
+        );
+    }
+
+    #[tokio::test]
+    async fn an_agent_idle_for_less_than_twice_the_yes_window_is_not_proposed() {
+        let f = fixture();
+        for (age, proposed) in [(90, false), (120, true)] {
+            let overview = OVERVIEW.replace(r#""age":200000"#, &format!(r#""age":{age}"#));
+            let app = crate::verbs::fake_daemon(vec![("/api/overview", overview)]).await;
+            let ctx = ctx_on(&f, "agents idle for 1 minute", Some(app), BOARD);
+            let write = plan(&ctx, None).await;
+            let found = matches!(&write, Ok(Write::CleanUp { agents, .. }) if !agents.is_empty());
+            assert_eq!(found, proposed, "age {age}: {write:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn an_unchanged_idle_agent_is_closed() {
         let f = fixture();
         let (said, closed) = at_the_yes(&f, OVERVIEW.into(), &[codex()]).await;
@@ -1302,8 +1536,7 @@ mod tests {
         Tmux::spelled(&["sh", "-c", "true", "--"], Duration::from_secs(5))
     }
 
-    const BOARD: &str =
-        r#"case "$*" in "issue show DEMO-7 --json") echo '{"status":"done"}';; *) exit 1;; esac"#;
+    const BOARD: &str = r#"case "$*" in "issue ls -p * --all --json") echo '{"key":"DEMO-7","status":"done"}'; echo '{"key":"DEMO-8","status":"todo"}';; *) exit 1;; esac"#;
 
     async fn ctx_over(f: &Fixture, text: &str) -> Ctx {
         let app = crate::verbs::fake_daemon(vec![("/api/overview", OVERVIEW.into())]).await;
@@ -1315,6 +1548,8 @@ mod tests {
         let mut ctx = crate::verbs::fakes::ctx(cliban, app, text);
         ctx.checkouts = Some(f.root.clone());
         ctx.devices.tmux = no_panes();
+        // The fixture repo `r` is the checkout of project DEMO.
+        ctx.targets = vec![Target::project("DEMO", "R")];
         ctx
     }
 
@@ -1335,18 +1570,14 @@ mod tests {
     }
 
     #[test]
-    fn ticket_and_milestone_names_are_read_from_branches() {
+    fn ticket_names_are_read_from_branches() {
         assert_eq!(ticket_of("demo-7-x").as_deref(), Some("DEMO-7"));
         assert_eq!(ticket_of("demo-7"), None);
         assert_eq!(ticket_of("feat-add-thing"), None);
-        assert_eq!(
-            slug("Butler: Answers  worth hearing!"),
-            "butler-answers-worth-hearing"
-        );
     }
 
     #[tokio::test]
-    async fn proposes_agents_merged_branches_and_worktrees_keeping_the_probable_ones() {
+    async fn proposes_agents_merged_branches_worktrees_and_a_count_of_finished_ones() {
         let f = fixture();
         add_ticket_branch(&f);
         let ctx = ctx_over(&f, "clean up everywhere").await;
@@ -1364,72 +1595,506 @@ mod tests {
         assert_eq!(root, f.root.display().to_string());
         assert_eq!(agents, [codex()]);
         let branches: Vec<_> = prunes.iter().map(|p| p.branch.as_str()).collect();
-        assert_eq!(branches, ["busy", "clean-wt", "gone", "merged", "pushed"]);
+        assert_eq!(
+            branches,
+            ["busy", "clean-wt", "gone", "merged", "pushed", "demo-7-x"]
+        );
         assert_eq!(
             prunes[1].worktree,
             Some(f.wt("clean-wt").display().to_string())
         );
         assert_eq!(prunes[2].worktree, None);
         assert_eq!(
+            prunes.iter().filter(|p| p.finished).count(),
+            1,
+            "{prunes:?}"
+        );
+        assert_eq!(
             summary,
             "Close 1 agent: the codex in deadwood, window 4. \
-             Remove 2 worktrees and 5 merged branches in r: busy with its worktree, clean-wt with its worktree, gone, merged, pushed. \
+             Remove 2 worktrees and 5 merged branches in r: busy with its worktree, clean-wt with its worktree, gone, merged, pushed; and 1 finished-ticket branch, with work that isn't in main — its tip is archived. \
              Can't close the claude in loom, window 2, on workmac from here. \
              Keeping dirty: its worktree has uncommitted changes. \
              Keeping unpushed: it has commits not pushed to origin/unpushed. \
              Keeping 1 branch in r that git won't delete without forcing, though the work is in main. \
-             Leaving 1 branch in r that was never started: fresh. \
-             Keeping 1 branch probably merged in r, done on the board but not provably in main: demo-7-x. Say clean up everywhere with those too to include them."
+             Leaving 1 branch in r that was never started: fresh."
         );
+    }
 
-        for text in [
-            "clean up everywhere, those too",
-            "clean up everywhere with those two",
-            "clean up everywhere, them too",
-            "clean up everywhere, them two",
-        ] {
-            let ctx = ctx_over(&f, text).await;
-            let Write::CleanUp {
-                prunes, summary, ..
-            } = (WRITER.propose)(&ctx, None).await.unwrap()
-            else {
-                panic!("not a clean-up")
-            };
-            assert!(prunes.iter().any(|p| p.branch == "demo-7-x"), "{text}");
-            assert!(
-                summary.contains("pushed, demo-7-x (probably merged)."),
-                "{summary}"
-            );
-            assert!(!summary.contains("Keeping 1 probably"), "{summary}");
+    /// Finished-ticket branches in a repo of their own, as a squash-merging
+    /// repo has them: two commits that reached main as one.
+    fn squash_repo(f: &Fixture, branches: &[&str]) {
+        for name in branches {
+            f.git(&["checkout", "-b", name]);
+            commit(&f.repo(), &format!("{name}-a.txt"));
+            commit(&f.repo(), &format!("{name}-b.txt"));
+            f.git(&["checkout", "main"]);
+            f.git(&["merge", "--squash", name]);
+            f.git(&["commit", "-m", &format!("squash {name}")]);
         }
-        let ctx = ctx_over(&f, "clean up everywhere, not the probably merged ones").await;
+    }
+
+    async fn survey_done(f: &Fixture, done: &[&str]) -> Survey {
+        let done = done.iter().map(|k| k.to_string()).collect();
+        survey(&f.repo(), &f.root, Some(&[]), &done).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_squash_merged_branch_whose_ticket_is_done_is_deleted_and_its_sha_spoken() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        // The premise: git can neither prove it merged nor delete it.
         assert!(
-            plan(&ctx, None)
+            f.git(&["cherry", "main", "demo-7-x"]).contains('+'),
+            "cherry should not match a squash"
+        );
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        assert_eq!(
+            got.finished,
+            [Removal {
+                finished: true,
+                ..at_tip(&f, "demo-7-x", None)
+            }]
+        );
+        assert!(got.forced.iter().all(|b| b != "demo-7-x"));
+        let sha = f.git(&["rev-parse", "demo-7-x"]).trim().to_string();
+        let said = remove(&f.repo(), &f.root, Some(&[]), &got.finished[0]).await;
+        assert_eq!(said, gone(false, true));
+        assert!(!f.has_branch("demo-7-x"));
+        // And the sha really does bring it back.
+        f.git(&["branch", "demo-7-x", &sha]);
+        assert!(f.has_branch("demo-7-x"));
+    }
+
+    fn archives(f: &Fixture) -> String {
+        f.git(&["for-each-ref", "refs/archive/butler"])
+    }
+
+    /// Delete finished branch `name` through `remove`, let git forget everything
+    /// unreachable, and restore the branch from its archive ref.
+    async fn restored_after_gc(f: &Fixture, name: &str) {
+        let got = survey_done(f, &["DEMO-7"]).await;
+        let item = got.finished.iter().find(|r| r.branch == name).unwrap();
+        let sha = item.sha.clone();
+        assert_eq!(
+            remove(&f.repo(), &f.root, Some(&[]), item).await,
+            gone(false, true)
+        );
+        assert!(!f.has_branch(name));
+        f.git(&["reflog", "expire", "--expire-unreachable=now", "--all"]);
+        f.git(&["gc", "--prune=now"]);
+        f.git(&[
+            "rev-parse",
+            "--verify",
+            &format!("refs/archive/butler/{name}/{sha}"),
+        ]);
+        f.git(&["branch", name, &sha]);
+        assert_eq!(f.git(&["rev-parse", name]).trim(), sha);
+    }
+
+    #[tokio::test]
+    async fn a_finished_branch_with_a_commit_after_the_squash_survives_gc() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        f.git(&["checkout", "demo-7-x"]);
+        commit(&f.repo(), "after-squash.txt");
+        f.git(&["checkout", "main"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        assert_eq!(got.unmerged, ["demo-7-x"]);
+        restored_after_gc(&f, "demo-7-x").await;
+    }
+
+    #[tokio::test]
+    async fn a_finished_branch_that_was_never_merged_survives_gc() {
+        let f = fixture();
+        f.git(&["checkout", "-b", "demo-7-y"]);
+        commit(&f.repo(), "lonely.txt");
+        f.git(&["checkout", "main"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        assert_eq!(got.unmerged, ["demo-7-y"]);
+        restored_after_gc(&f, "demo-7-y").await;
+    }
+
+    #[tokio::test]
+    async fn a_branch_that_moved_leaves_no_archive_behind() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        let seen = got.finished[0].sha.clone();
+        f.git(&["checkout", "demo-7-x"]);
+        commit(&f.repo(), "later");
+        f.git(&["checkout", "main"]);
+        // Past remove's own check: git itself must refuse the pinned old value.
+        assert!(
+            archive_and_delete(&f.repo(), "demo-7-x", &seen)
                 .await
-                .is_ok_and(|w| w.body().contains("Keeping 1 branch probably"))
+                .is_err()
+        );
+        assert!(f.has_branch("demo-7-x"));
+        assert_eq!(archives(&f), "");
+        remove(&f.repo(), &f.root, Some(&[]), &got.finished[0]).await;
+        assert_eq!(archives(&f), "");
+    }
+
+    #[tokio::test]
+    async fn deleting_a_restored_branch_again_still_works() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        let item = &got.finished[0];
+        assert_eq!(
+            remove(&f.repo(), &f.root, Some(&[]), item).await,
+            gone(false, true)
+        );
+        f.git(&["branch", "demo-7-x", &item.sha]);
+        assert_eq!(
+            remove(&f.repo(), &f.root, Some(&[]), item).await,
+            gone(false, true)
         );
     }
 
     #[tokio::test]
-    async fn a_milestone_the_board_completed_is_read_out_as_probably_merged() {
+    async fn a_finished_branch_an_alias_points_at_or_two_worktrees_hold_is_not_proposed() {
         let f = fixture();
-        f.git(&["checkout", "-b", "milestone/butler-answers"]);
-        commit(&f.repo(), "m.txt");
-        f.git(&["push", "-u", "origin", "milestone/butler-answers"]);
+        squash_repo(&f, &["demo-7-x", "demo-7-y"]);
+        f.git(&["symbolic-ref", "refs/heads/alias", "refs/heads/demo-7-x"]);
+        let two = f.wt("two");
+        f.git(&["worktree", "add", f.wt("one").to_str().unwrap(), "demo-7-y"]);
+        f.git(&[
+            "worktree",
+            "add",
+            "--force",
+            two.to_str().unwrap(),
+            "demo-7-y",
+        ]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        assert!(got.finished.is_empty(), "{:?}", got.finished);
+    }
+
+    #[tokio::test]
+    async fn a_branch_whose_ticket_is_not_done_or_not_on_the_board_is_not_proposed() {
+        let f = fixture();
+        squash_repo(&f, &["demo-8-x", "demo-9-x", "plain"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        assert!(got.finished.is_empty(), "{:?}", got.finished);
+        assert!(got.removals.iter().all(|r| !r.branch.starts_with("demo-")));
+    }
+
+    #[tokio::test]
+    async fn a_never_started_branch_is_untouched_even_when_its_ticket_is_done() {
+        let f = fixture();
+        f.git(&["branch", "demo-7-x"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        assert!(got.finished.is_empty());
+        assert!(got.never_started.contains(&"demo-7-x".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_finished_branch_that_moved_after_the_proposal_is_kept() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        f.git(&["checkout", "demo-7-x"]);
+        commit(&f.repo(), "later");
         f.git(&["checkout", "main"]);
-        let board = r#"case "$*" in
-            "project ls --json") echo '{"key":"R","name":"r"}';;
-            "milestone ls -p R -s completed --json") echo '{"name":"Butler Answers!"}';;
-            *) exit 1;; esac"#;
-        let app = crate::verbs::fake_daemon(vec![("/api/overview", OVERVIEW.into())]).await;
-        let ctx = ctx_on(&f, "clean up everywhere", Some(app), board);
-        let Write::CleanUp { summary, .. } = (WRITER.propose)(&ctx, None).await.unwrap() else {
-            panic!("not a clean-up")
-        };
+        let said = remove(&f.repo(), &f.root, Some(&[]), &got.finished[0]).await;
+        assert_eq!(said.kept, ["Kept demo-7-x: it has moved since I looked."]);
+        assert!(f.has_branch("demo-7-x"));
+    }
+
+    #[tokio::test]
+    async fn the_delete_hands_git_the_pinned_sha_as_the_old_value() {
+        // A reference-transaction hook sees what git was asked to do to the
+        // ref: the delete must name the sha read at the proposal, so a branch
+        // that moves in the instant before it is refused by git itself.
+        use std::os::unix::fs::PermissionsExt;
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        let seen = f.root.join("seen");
+        let hook = f.repo().join(".git/hooks/reference-transaction");
+        let body = format!(
+            "#!/bin/sh\n[ \"$1\" = prepared ] && cat >> '{}'\nexit 0\n",
+            seen.display()
+        );
+        std::fs::write(&hook, body).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        remove(&f.repo(), &f.root, Some(&[]), &got.finished[0]).await;
+        let seen = std::fs::read_to_string(seen).unwrap();
+        let zero = "0".repeat(got.finished[0].sha.len());
         assert!(
-            summary.contains("Keeping 1 branch probably merged in r, done on the board but not provably in main: milestone/butler-answers."),
+            seen.contains(&format!(
+                "{} {zero} refs/heads/demo-7-x",
+                got.finished[0].sha
+            )),
+            "{seen}"
+        );
+        // The archive is part of the same transaction.
+        let sha = &got.finished[0].sha;
+        assert!(
+            seen.contains(&format!("{zero} {sha} refs/archive/butler/demo-7-x/{sha}")),
+            "{seen}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_symbolic_ref_to_another_branch_is_never_a_finished_branch() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        f.git(&["checkout", "-b", "other-1-work"]);
+        commit(&f.repo(), "unmerged");
+        f.git(&["checkout", "main"]);
+        f.git(&[
+            "worktree",
+            "add",
+            f.wt("other-1-work").to_str().unwrap(),
+            "other-1-work",
+        ]);
+        std::fs::write(f.wt("other-1-work").join("notes.txt"), "mine").unwrap();
+        f.git(&[
+            "symbolic-ref",
+            "refs/heads/demo-7-alias",
+            "refs/heads/other-1-work",
+        ]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        let names: Vec<_> = got.finished.iter().map(|r| r.branch.as_str()).collect();
+        assert_eq!(names, ["demo-7-x"]);
+        // Even handed the alias at the pinned sha, removal leaves the target.
+        let sha = f.git(&["rev-parse", "other-1-work"]).trim().to_string();
+        let alias = Removal {
+            branch: "demo-7-alias".into(),
+            sha,
+            worktree: None,
+            finished: true,
+        };
+        remove(&f.repo(), &f.root, Some(&[]), &alias).await;
+        assert!(f.has_branch("other-1-work"));
+        assert!(f.wt("other-1-work").join("notes.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn a_finished_branch_with_work_in_its_worktree_is_not_proposed() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x", "demo-8-x", "demo-9-x"]);
+        for name in ["demo-7-x", "demo-8-x", "demo-9-x"] {
+            f.git(&["worktree", "add", f.wt(name).to_str().unwrap(), name]);
+        }
+        std::fs::write(f.wt("demo-7-x").join("notes.md"), "mine").unwrap(); // untracked
+        std::fs::write(f.repo().join(".git/info/exclude"), "ignored.txt\ntarget/\n").unwrap();
+        std::fs::write(f.wt("demo-8-x").join("ignored.txt"), "mine").unwrap();
+        std::fs::create_dir(f.wt("demo-9-x").join("target")).unwrap(); // build output
+        std::fs::write(f.wt("demo-9-x").join("target/o"), "x").unwrap();
+        let got = survey_done(&f, &["DEMO-7", "DEMO-8", "DEMO-9"]).await;
+        let names: Vec<_> = got.finished.iter().map(|r| r.branch.as_str()).collect();
+        assert_eq!(names, ["demo-9-x"]);
+    }
+
+    #[tokio::test]
+    async fn a_finished_branch_with_a_clean_worktree_loses_the_worktree_then_the_branch() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        f.git(&[
+            "worktree",
+            "add",
+            f.wt("demo-7-x").to_str().unwrap(),
+            "demo-7-x",
+        ]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        assert_eq!(got.finished[0].worktree, Some(f.wt("demo-7-x")));
+        let said = remove(&f.repo(), &f.root, Some(&[]), &got.finished[0]).await;
+        assert_eq!(said, gone(true, true));
+        assert!(!f.wt("demo-7-x").exists());
+        assert!(!f.has_branch("demo-7-x"));
+    }
+
+    #[tokio::test]
+    async fn the_readback_counts_finished_branches_and_names_their_worktrees() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        f.git(&[
+            "worktree",
+            "add",
+            f.wt("demo-7-x").to_str().unwrap(),
+            "demo-7-x",
+        ]);
+        let ctx = ctx_over(&f, "clean up everywhere").await;
+        let summary = plan(&ctx, None).await.unwrap().body().to_string();
+        assert!(
+            summary.contains(
+                "Remove 2 worktrees and 5 merged branches in r: busy with its worktree, clean-wt with its worktree, gone, merged, pushed; and 1 finished-ticket branch with its worktree wt-demo-7-x."
+            ),
             "{summary}"
         );
+        // Only finished branches: no merged list.
+        let only = fixture_only_finished();
+        let ctx = ctx_on(&only, "clean up everywhere", None, BOARD);
+        let summary = plan(&ctx, None).await.unwrap().body().to_string();
+        assert!(
+            summary.contains("Remove 1 finished-ticket branch in r."),
+            "{summary}"
+        );
+    }
+
+    fn fixture_only_finished() -> Fixture {
+        only_finished_in("r", &["demo-7-x"])
+    }
+
+    /// A lone repo directory `dir` holding squash-merged `branches`.
+    fn only_finished_in(dir: &str, branches: &[&str]) -> Fixture {
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        let root =
+            std::env::temp_dir().join(format!("ayeaye-clean-up-only-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let f = Fixture {
+            root: root.canonicalize().unwrap(),
+        };
+        run_git(&f.root, &["init", "r"]);
+        commit(&f.repo(), "c0");
+        squash_repo(&f, branches);
+        if dir != "r" {
+            std::fs::rename(f.repo(), f.root.join(dir)).unwrap();
+        }
+        f
+    }
+
+    const BOARD_MANY: &str = r#"case "$*" in "issue ls -p * --all --json") for k in DEMO-7 V2-3 X86-64 KIT-158; do echo "{\"key\":\"$k\",\"status\":\"done\"}"; done;; *) exit 1;; esac"#;
+
+    const KEYED: [&str; 5] = [
+        "demo-7-unrelated",
+        "DEMO-7-upper",
+        "v2-3-hotfix",
+        "x86-64-port",
+        "kit-158-x",
+    ];
+
+    async fn proposed_in(dir: &str) -> Vec<String> {
+        let f = only_finished_in(dir, &KEYED);
+        let mut ctx = ctx_on(&f, "clean up everywhere", None, BOARD_MANY);
+        ctx.targets = vec![Target::project("DEMO", "Demo kit")];
+        match plan(&ctx, None).await {
+            Ok(Write::CleanUp { prunes, .. }) => prunes.into_iter().map(|p| p.branch).collect(),
+            _ => vec![],
+        }
+    }
+
+    #[tokio::test]
+    async fn a_finished_branch_is_proposed_only_in_a_repo_of_its_project() {
+        assert_eq!(proposed_in("other").await, Vec::<String>::new());
+        // Its project key names the repo, as does the project's spoken name.
+        assert_eq!(
+            proposed_in("demo").await,
+            ["DEMO-7-upper", "demo-7-unrelated"]
+        );
+        assert_eq!(
+            proposed_in("demo-kit").await,
+            ["DEMO-7-upper", "demo-7-unrelated"]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_readback_counts_finished_branches_with_work_not_in_main() {
+        let f = only_finished_in("r", &["demo-7-x", "demo-7-y"]);
+        f.git(&["checkout", "demo-7-y"]);
+        commit(&f.repo(), "after.txt");
+        f.git(&["checkout", "main"]);
+        let ctx = ctx_on(&f, "clean up everywhere", None, BOARD);
+        let said = plan(&ctx, None).await.unwrap().body().to_string();
+        assert!(
+            said.starts_with("Remove 2 finished-ticket branches in r, 1 with work that isn't in main \u{2014} its tip is archived."),
+            "{said}"
+        );
+        let f = only_finished_in("r", &["demo-7-y"]);
+        f.git(&["checkout", "demo-7-y"]);
+        commit(&f.repo(), "after.txt");
+        f.git(&["checkout", "main"]);
+        let ctx = ctx_on(&f, "clean up everywhere", None, BOARD);
+        let said = plan(&ctx, None).await.unwrap().body().to_string();
+        assert!(
+            said.starts_with("Remove 1 finished-ticket branch in r, with work that isn't in main \u{2014} its tip is archived."),
+            "{said}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_yes_over_finished_branches_is_a_count_and_failures_stay_individual() {
+        let f = only_finished_in("r", &["demo-7-x", "demo-7-y", "demo-7-z"]);
+        f.git(&["worktree", "add", f.wt("y").to_str().unwrap(), "demo-7-y"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        let prunes: Vec<Prune> = got
+            .finished
+            .iter()
+            .map(|item| Prune {
+                repo: f.repo().display().to_string(),
+                branch: item.branch.clone(),
+                sha: if item.branch == "demo-7-z" {
+                    "0".repeat(40)
+                } else {
+                    item.sha.clone()
+                },
+                worktree: item.worktree.as_ref().map(|w| w.display().to_string()),
+                finished: true,
+            })
+            .collect();
+        let said = execute(
+            &f.root.display().to_string(),
+            &[],
+            &prunes,
+            None,
+            &no_panes(),
+        )
+        .await;
+        assert_eq!(
+            said,
+            "Kept demo-7-z: it has moved since I looked. Removed 1 worktree in r. \
+             Deleted 2 finished-ticket branches in r; their tips are kept under refs/archive/butler (git branch <name> <sha> brings one back)."
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_board_keeps_the_finished_branches_and_says_so() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        let app = crate::verbs::fake_daemon(vec![("/api/overview", OVERVIEW.into())]).await;
+        let ctx = ctx_on(&f, "clean up everywhere", Some(app), "exit 1");
+        let Write::CleanUp {
+            prunes, summary, ..
+        } = plan(&ctx, None).await.unwrap()
+        else {
+            panic!("not a clean-up")
+        };
+        assert!(prunes.iter().all(|p| p.branch != "demo-7-x"));
+        assert!(
+            summary.contains("I couldn't read the board, so I kept the finished-ticket branches."),
+            "{summary}"
+        );
+    }
+
+    #[tokio::test]
+    async fn execute_deletes_a_finished_branch_and_speaks_its_sha() {
+        let f = fixture();
+        squash_repo(&f, &["demo-7-x"]);
+        let got = survey_done(&f, &["DEMO-7"]).await;
+        let item = &got.finished[0];
+        let prune = Prune {
+            repo: f.repo().display().to_string(),
+            branch: item.branch.clone(),
+            sha: item.sha.clone(),
+            worktree: None,
+            finished: true,
+        };
+        let said = execute(
+            &f.root.display().to_string(),
+            &[],
+            &[prune],
+            None,
+            &no_panes(),
+        )
+        .await;
+        assert_eq!(
+            said,
+            "Deleted 1 finished-ticket branch in r; its tip is kept under refs/archive/butler (git branch <name> <sha> brings one back)."
+        );
+        assert!(!f.has_branch("demo-7-x"));
     }
 
     #[tokio::test]
@@ -1565,6 +2230,7 @@ mod tests {
             branch: item.branch,
             sha: item.sha,
             worktree: Some(f.wt("clean-wt").display().to_string()),
+            finished: false,
         };
         let agents = [codex()];
         let said = execute(
@@ -1577,7 +2243,7 @@ mod tests {
         .await;
         assert_eq!(
             said,
-            "Closed the codex in deadwood, window 4. Removed the worktree wt-clean-wt. Deleted clean-wt."
+            "Closed the codex in deadwood, window 4. Removed 1 worktree in r. Deleted 1 merged branch in r."
         );
         assert!(!f.wt("clean-wt").exists());
         assert!(!f.has_branch("clean-wt"));
@@ -1608,6 +2274,7 @@ mod tests {
                 to: "claude in ayeaye, window 1".into(),
                 state: Some(State::Waiting),
                 age: Some(5),
+                agent: None,
             },
         ];
         let said = execute(
@@ -1649,7 +2316,7 @@ mod tests {
         ]);
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
         assert_eq!(
-            said,
+            said.kept,
             ["Kept clean-wt: its worktree has something else checked out now."]
         );
         assert!(f.has_branch("clean-wt"));
@@ -1660,9 +2327,11 @@ mod tests {
         let f = fixture();
         // `open` is unmerged; a tag of the same name on main must not make it look merged.
         f.git(&["tag", "open", "main"]);
-        let got = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         assert!(got.removals.iter().all(|r| r.branch != "open"));
-        assert!(got.unprovable.iter().any(|r| r.branch == "open"));
+        assert!(got.finished.is_empty());
     }
 
     fn exclude(f: &Fixture, patterns: &str) {
@@ -1672,7 +2341,9 @@ mod tests {
     /// Asserts `clean-wt` is kept by both survey and remove, naming `why`, and
     /// that `precious` is still on disk afterwards.
     async fn assert_kept(f: &Fixture, why: &str, precious: &Path) {
-        let got = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         assert!(
             got.kept.contains(&format!("Keeping clean-wt: {why}.")),
             "{:?}",
@@ -1681,7 +2352,7 @@ mod tests {
         assert!(got.removals.iter().all(|r| r.branch != "clean-wt"));
         let item = at_tip(f, "clean-wt", Some(f.wt("clean-wt")));
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
-        assert_eq!(said, [format!("Kept clean-wt: {why}.")]);
+        assert_eq!(said.kept, [format!("Kept clean-wt: {why}.")]);
         assert!(precious.exists());
         assert!(f.has_branch("clean-wt"));
     }
@@ -1715,10 +2386,7 @@ mod tests {
         std::fs::write(wt.join("foo.pyc"), "x").unwrap();
         let item = at_tip(&f, "clean-wt", Some(wt.clone()));
         let said = remove(&f.repo(), &f.root, Some(&[]), &item).await;
-        assert_eq!(
-            said,
-            ["Removed the worktree wt-clean-wt.", "Deleted clean-wt."]
-        );
+        assert_eq!(said, gone(true, false));
         assert!(!wt.exists());
     }
 
@@ -1784,12 +2452,14 @@ mod tests {
             .output()
             .unwrap();
         assert!(!started.status.success(), "the rebase should conflict");
-        let got = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         assert!(got.removals.iter().all(|r| r.branch != "rb"));
         let why = "Keeping rb: a rebase of it is in progress.".to_string();
         assert!(got.kept.contains(&why), "{:?}", got.kept);
         let said = remove(&f.repo(), &f.root, Some(&[]), &at_tip(&f, "rb", None)).await;
-        assert_eq!(said, ["Kept rb: a rebase of it is in progress."]);
+        assert_eq!(said.kept, ["Kept rb: a rebase of it is in progress."]);
         assert!(f.has_branch("rb"));
     }
 
@@ -1797,7 +2467,9 @@ mod tests {
     async fn a_branch_never_started_is_not_called_merged() {
         let f = fixture();
         f.git(&["branch", "idle", "main~2"]);
-        let got = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         assert_eq!(got.never_started, ["fresh", "idle"]);
         assert!(got.removals.iter().all(|r| r.branch != "idle"));
         let ctx = ctx_over(&f, "clean up everywhere").await;
@@ -1821,7 +2493,9 @@ mod tests {
         f.git(&["reflog", "expire", "--expire=now", "refs/heads/expired"]);
         f.git(&["branch", "at-tip"]);
         f.git(&["reflog", "expire", "--expire=now", "refs/heads/at-tip"]);
-        let got = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         for name in ["placeholder", "expired", "at-tip"] {
             assert!(got.never_started.iter().any(|b| b == name), "{name}");
             assert!(got.removals.iter().all(|r| r.branch != name), "{name}");
@@ -1883,7 +2557,9 @@ mod tests {
                 .join(".git/worktrees/wt-clean-wt/BISECT_START")
                 .exists()
         );
-        let got = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         assert!(got.removals.iter().all(|r| r.branch != "clean-wt"));
         let why = "a bisect started from it is in progress";
         assert!(
@@ -1892,7 +2568,7 @@ mod tests {
             got.kept
         );
         let said = remove(&f.repo(), &f.root, Some(&[]), &at_tip(&f, "clean-wt", None)).await;
-        assert_eq!(said, [format!("Kept clean-wt: {why}.")]);
+        assert_eq!(said.kept, [format!("Kept clean-wt: {why}.")]);
         assert!(f.has_branch("clean-wt"));
     }
 
@@ -1907,14 +2583,16 @@ mod tests {
             "refs/heads/-x-merged",
             sha.trim(),
         ]);
-        let got = survey(&f.repo(), &f.root, Some(&[])).await.unwrap();
+        let got = survey(&f.repo(), &f.root, Some(&[]), &BTreeSet::new())
+            .await
+            .unwrap();
         let item = got
             .removals
             .iter()
             .find(|r| r.branch == "-x-merged")
             .unwrap();
         let said = remove(&f.repo(), &f.root, Some(&[]), item).await;
-        assert_eq!(said, ["Deleted -x-merged."]);
+        assert_eq!(said, gone(false, false));
         assert!(!f.has_branch("-x-merged"));
     }
 }

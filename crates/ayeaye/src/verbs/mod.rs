@@ -1055,7 +1055,7 @@ impl Pipeline {
             // The writer may have read the overview itself: its unread hosts are
             // said once, in front, not inside the readback.
             let (readback, lifted) = match &proposed {
-                Ok(write) => lift_hosts(&readback(write)),
+                Ok(write) => lift_hosts(&readback(write), true),
                 Err(_) => (String::new(), Vec::new()),
             };
             let mut failed = failed.clone();
@@ -1073,7 +1073,7 @@ impl Pipeline {
                     None => {
                         out.material = kept(&why);
                         if why.ends_with(['?', '.']) {
-                            let (why, lifted) = lift_hosts(&why);
+                            let (why, lifted) = lift_hosts(&why, true);
                             merge(&mut failed, lifted);
                             why
                         } else {
@@ -1131,7 +1131,7 @@ impl Pipeline {
         let (brief, lifted) = if intent == LAST_ANSWER {
             (brief, Vec::new())
         } else {
-            lift_hosts(&brief)
+            lift_hosts(&brief, false)
         };
         let mut failed = failed.clone();
         merge(&mut failed, lifted);
@@ -1220,9 +1220,12 @@ fn merge(failed: &mut Vec<String>, lifted: Vec<String>) {
 
 /// The text without its unread-host sentences, and those hosts as failed
 /// sources, so the suffix says an offline host once. Brief lines and spoken
-/// readbacks both hold them, so it works a sentence at a time.
-fn lift_hosts(brief: &str) -> (String, Vec<String>) {
+/// readbacks both hold them, so it works a sentence at a time. With
+/// `lead_only` (a writer's text, which holds what the user dictated) only the
+/// sentences before the first other one are lifted.
+fn lift_hosts(brief: &str, lead_only: bool) -> (String, Vec<String>) {
     let mut hosts = Vec::new();
+    let mut leading = true;
     let kept: Vec<String> = brief
         .lines()
         .map(|l| {
@@ -1234,8 +1237,16 @@ fn lift_hosts(brief: &str) -> (String, Vec<String>) {
                         .and_then(|r| r.strip_prefix(' '))
                         .and_then(|r| r.strip_prefix(PANES_ON))
                         .and_then(|r| r.strip_suffix('.'));
-                    host.inspect(|h| hosts.push(format!("{PANES_ON}{h}")))
-                        .is_none()
+                    match host {
+                        Some(h) if leading || !lead_only => {
+                            hosts.push(format!("{PANES_ON}{h}"));
+                            false
+                        }
+                        _ => {
+                            leading = false;
+                            true
+                        }
+                    }
                 })
                 .collect::<String>()
                 .trim_end()
@@ -1450,7 +1461,7 @@ mod tests {
         );
         let brief = "2 agents.\nCouldn't read panes on mini.\nCouldn't read the board.\nWaiting: x";
         assert_eq!(
-            lift_hosts(brief),
+            lift_hosts(brief, false),
             (
                 "2 agents.\nCouldn't read the board.\nWaiting: x".to_string(),
                 vec!["panes on mini".to_string()]
@@ -1537,6 +1548,51 @@ mod tests {
         let ctx = fakes::ctx(Cliban::new("/nonexistent/cliban".into()), None, "");
         let brief = cap(&wide(&ctx, None).await.unwrap());
         assert_eq!(brief.chars().count(), BRIEF_CHARS);
+    }
+
+    #[tokio::test]
+    async fn a_dictated_unread_sentence_stays_in_the_readback_and_is_not_a_failed_source() {
+        let overview = r#"{"host":"archbtw","panes":[
+            {"id":"archbtw/%3","session":"ayeaye","window":"1","name":"x","cmd":"node","kind":"codex","state":null}]}"#;
+        let app = fake_daemon(vec![("/api/overview", overview.to_string())]).await;
+        let mut ctx = fakes::ctx(
+            Cliban::new("/nonexistent/cliban".into()),
+            Some(app),
+            "tell the codex to run. Couldn't read panes on mini. Then stop",
+        );
+        ctx.targets = vec![Target::pane(None, "ayeaye", "1", "3", "codex")];
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline = Pipeline::from_settings(&settings, "/nonexistent/cliban".into()).unwrap();
+        let mut out = Answer {
+            reply: String::new(),
+            trace: Trace::default(),
+            proposal: None,
+            clarify: None,
+            material: None,
+        };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let target = ctx.targets.first().cloned();
+        let said = pipeline
+            .act(
+                ayeaye_core::route::TELL_AGENT,
+                target,
+                &ctx,
+                &[],
+                deadline,
+                &mut out,
+            )
+            .await;
+        assert!(out.proposal.is_some(), "{said}");
+        assert!(said.contains("Couldn't read panes on mini."), "{said}");
+        assert!(!said.contains("I can't reach mini"), "{said}");
+    }
+
+    #[test]
+    fn only_the_leading_unread_sentences_of_a_writer_text_are_lifted() {
+        let text = "Couldn't read panes on a. Send it. Couldn't read panes on b. Done.";
+        let (kept, hosts) = lift_hosts(text, true);
+        assert_eq!(kept, "Send it. Couldn't read panes on b. Done.");
+        assert_eq!(hosts, ["panes on a"]);
     }
 
     #[tokio::test]

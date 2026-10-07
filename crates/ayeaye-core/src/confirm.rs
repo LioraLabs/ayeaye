@@ -94,23 +94,29 @@ pub fn reply(text: &str) -> Option<Reply> {
     }
 }
 
-/// One branch a clean-up deletes: the main checkout of its repository, the branch, the tip it was seen at, and the worktree holding it, if any.
+/// One branch a clean-up deletes: the main checkout of its repository, the branch, the tip it was seen at, and the worktree holding it, if any. `finished` marks a squash-merged branch git cannot prove merged: its ticket is done, and it is deleted by pinned sha.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prune {
     pub repo: String,
     pub branch: String,
     pub sha: String,
     pub worktree: Option<String>,
+    pub finished: bool,
 }
 
-/// One agent a clean-up closes, as it stood when proposed: its qualified pane id, how it reads aloud, its state and seconds since anything happened in it.
+/// One agent a clean-up closes, as it stood when proposed: its qualified pane id, how it reads aloud, its state, seconds since anything happened in it and the session in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Idle {
     pub pane: String,
     pub to: String,
     pub state: Option<State>,
     pub age: Option<u64>,
+    /// The card's `agent_id` (the session in the pane) when proposed: a different one at the yes is another agent.
+    pub agent: Option<String>,
 }
+
+/// The overview card field naming the session in a pane: what `Idle::agent` holds.
+pub const AGENT_ID: &str = "agent_id";
 
 /// A write Butler may perform once confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
