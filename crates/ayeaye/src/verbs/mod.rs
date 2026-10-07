@@ -52,6 +52,7 @@ pub mod changes;
 pub mod clean_up;
 pub mod crew;
 pub mod drops;
+pub mod edit_issue;
 pub mod find_issues;
 pub mod fleet;
 pub mod handoff;
@@ -150,6 +151,7 @@ pub(crate) async fn perform_in(confirmed: &Confirmed, bin: Option<&Path>) -> Str
         Write::Tell { .. }
         | Write::Move { .. }
         | Write::Capture { .. }
+        | Write::Edit { .. }
         | Write::Spawn { .. }
         | Write::Handoff { .. }
         | Write::StopAgent { .. }
@@ -232,6 +234,7 @@ pub const WRITERS: &[Writer] = &[
     handoff::HOMELAB,
     blog_idea::WRITER,
     push::WRITER,
+    edit_issue::WRITER,
     stop_agent::WRITER,
     clean_up::WRITER,
     answer_prompt::WRITER,
@@ -249,6 +252,33 @@ fn writer_for(intent: &str, text: &str) -> Option<&'static Writer> {
 /// can be found by substring (see [`has`]).
 pub(super) fn words(text: &str) -> String {
     format!(" {} ", ayeaye_core::confirm::words(text))
+}
+
+/// The transcript's words with any run of two or more of the `name`'s own
+/// words (the user naming it) left out; a lone shared word stays, as it
+/// may be the cue or the value.
+pub(super) fn without_run(text: &str, name: &str) -> String {
+    let said = words(text);
+    let said: Vec<&str> = said.split_whitespace().collect();
+    let named = words(name);
+    let named: Vec<&str> = named.split_whitespace().collect();
+    let run = |i: usize| {
+        (2..=said.len() - i)
+            .rev()
+            .find(|&k| named.windows(k).any(|w| w == &said[i..i + k]))
+    };
+    let mut kept = vec![];
+    let mut i = 0;
+    while i < said.len() {
+        match run(i) {
+            Some(k) => i += k,
+            None => {
+                kept.push(said[i]);
+                i += 1;
+            }
+        }
+    }
+    format!(" {} ", kept.join(" "))
 }
 
 /// Whether `phrase` is said as whole words in the output of [`words`].
@@ -358,10 +388,41 @@ pub fn readback(write: &Write) -> String {
         Write::Capture {
             project_name,
             title,
+            priority,
+            milestone,
             ..
-        } => format!(
-            "Make a backlog ticket in {project_name}: \"{title}\"? Say yes to make it, or no to cancel."
-        ),
+        } => {
+            let how = match priority.as_str() {
+                "medium" | "none" => "a".to_string(),
+                p if p.starts_with(['a', 'e', 'i', 'o', 'u']) => format!("an {p}-priority"),
+                p => format!("a {p}-priority"),
+            };
+            let at = milestone
+                .as_ref()
+                .map_or(String::new(), |m| format!(", in the {m} milestone"));
+            let with = if priority == "none" {
+                " with no priority"
+            } else {
+                ""
+            };
+            format!(
+                "Make {how} backlog ticket{with} in {project_name}{at}: \"{title}\"? Say yes to make it, or no to cancel."
+            )
+        }
+        Write::Edit {
+            key,
+            title,
+            change,
+            one_at_a_time,
+            ..
+        } => {
+            let once = if *one_at_a_time {
+                "I'll do one change at a time: "
+            } else {
+                ""
+            };
+            format!("{once}{key}, \"{title}\": {change}? Say yes to change it, or no to cancel.")
+        }
         Write::StopAgent {
             to, state, last, ..
         } => {
@@ -436,6 +497,152 @@ const FAN_OUT: usize = 8;
 
 fn field(row: &Value, name: &str) -> String {
     row[name].as_str().unwrap_or_default().to_string()
+}
+
+/// A ticket as the board shows it, read by the key or number asked for.
+pub(super) async fn ticket(ctx: &Ctx, asked: &str) -> Result<Value, String> {
+    let sorry = || format!("I couldn't read {asked} from the board");
+    let shown = ctx
+        .cliban
+        .run(&["issue", "show", asked, "--json"])
+        .await
+        .map_err(|_| sorry())?;
+    serde_json::from_str(shown.trim()).map_err(|_| sorry())
+}
+
+/// The key and title a [`ticket`] says for itself.
+pub(super) fn key_title(shown: &Value) -> Result<(&str, &str), String> {
+    let text = |name: &str| shown[name].as_str().filter(|s| !s.is_empty());
+    Ok((
+        text("key").ok_or("the board didn't say which ticket that is")?,
+        text("title").ok_or("the board didn't say what that ticket is called")?,
+    ))
+}
+
+/// Priorities and the words that name them; the last is "no priority".
+pub(super) const PRIORITIES: [(&str, &str); 5] = [
+    ("urgent", "urgent"),
+    ("high", "high"),
+    ("medium", "medium"),
+    ("low", "low"),
+    ("none", "no priority"),
+];
+
+/// The phrase said last in `words` among `phrases`, as the priority it names.
+fn last_named(
+    words: &str,
+    phrases: impl Iterator<Item = (&'static str, String)>,
+) -> Option<&'static str> {
+    phrases
+        .filter_map(|(p, phrase)| words.rfind(&format!(" {phrase} ")).map(|at| (at, p)))
+        .max()
+        .map(|(_, p)| p)
+}
+
+/// The priority named last in `words` (see [`words`]), if any is named at all.
+pub(super) fn priority_said(words: &str) -> Option<&'static str> {
+    last_named(words, PRIORITIES.iter().map(|(p, w)| (*p, w.to_string())))
+}
+
+/// The open milestones of `project` as cliban lists them, `--stats` or not;
+/// `None` when they cannot be read.
+pub(super) async fn milestone_rows(ctx: &Ctx, project: &str, stats: bool) -> Option<Vec<Value>> {
+    let mut args = vec![MILESTONE, "ls", "-p", project, "-s", "open"];
+    if stats {
+        args.push("--stats");
+    }
+    args.push("--json");
+    rows(&ctx.cliban.run(&args).await.ok()?)
+}
+
+/// What the speaker is doing with the ticket the model read: only `Asked` is
+/// a change. The words are the serde names, so a grammar, a prompt and the
+/// parse of a reply share one vocabulary.
+#[derive(serde::Deserialize, serde::Serialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Request {
+    Asked,
+    Negated,
+    Reported,
+    Hypothetical,
+    Unclear,
+}
+
+impl Request {
+    pub(super) const ALL: [Request; 5] = [
+        Request::Asked,
+        Request::Negated,
+        Request::Reported,
+        Request::Hypothetical,
+        Request::Unclear,
+    ];
+}
+
+/// The word the model and the board use for `t`.
+pub(super) fn word<T: serde::Serialize>(t: T) -> String {
+    serde_json::to_value(t)
+        .ok()
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_default()
+}
+
+/// The words for each of `all`.
+pub(super) fn vocabulary<T: serde::Serialize + Copy>(all: &[T]) -> Vec<String> {
+    all.iter().map(|t| word(*t)).collect()
+}
+
+pub(super) fn priorities() -> Vec<String> {
+    PRIORITIES.iter().map(|(p, _)| p.to_string()).collect()
+}
+
+/// `names` as a parenthesised GBNF choice, `None` with none usable.
+pub(super) fn choice(names: &[String]) -> Option<String> {
+    crate::phrase::one_of(names).map(|c| format!("({c})"))
+}
+
+/// The grammar rules for a model's free text: `heard` is its short reasoning
+/// and `text` a value. Neither has a quote, backslash or control character
+/// unescaped, and neither has a length bound but the call's token limit: a
+/// reply that runs out is cut mid-string and refused as unparsable.
+pub(super) const TEXT_RULES: &str = "heard ::= [^\"\\\\\\x00-\\x1f]{1,200}\n\
+     text ::= ([^\"\\\\\\x00-\\x1f] | \"\\\\\" [\"\\\\])+";
+
+/// The label names of one project; `Err` when they cannot be read.
+pub(super) async fn label_names(ctx: &Ctx, project: &str) -> Result<Vec<String>, String> {
+    let text = ctx
+        .cliban
+        .run(&["label", "ls", "-p", project, "--json"])
+        .await?;
+    let all = rows(&text).ok_or("the label list could not be read")?;
+    Ok(all
+        .iter()
+        .map(|r| field(r, "name"))
+        .filter(|n| !n.is_empty())
+        .collect())
+}
+
+/// The label names the scoped project has, or every project's when unscoped;
+/// none when they cannot be read, so a label is then simply not filtered on.
+pub(super) async fn labels(ctx: &Ctx, key: Option<&str>) -> Vec<String> {
+    let keys: Vec<String> = match key {
+        Some(key) => vec![key.to_string()],
+        None => ctx
+            .targets
+            .iter()
+            .filter(|t| t.kind == "project")
+            .map(|t| t.tail().to_string())
+            .collect(),
+    };
+    let mut names = Vec::new();
+    // ponytail: one label read per project in turn; fan out if boards grow large.
+    for key in keys {
+        for name in label_names(ctx, &key).await.unwrap_or_default() {
+            if !name.is_empty() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
 }
 
 const SHELLS: &[&str] = &["bash", "zsh", "fish", "sh", "nu", "dash"];
@@ -1470,6 +1677,17 @@ mod tests {
         let warning = incomplete(&failed(&["panes on workmac"]));
         let said = warned(&warning, "Say yes to send it?");
         assert_eq!(said, "I can't reach workmac. Say yes to send it?");
+    }
+
+    #[test]
+    fn the_priority_named_last_wins_in_the_span_scanned() {
+        assert_eq!(priority_said(&words("make it high")), Some("high"));
+        assert_eq!(
+            priority_said(&words("urgent, no, low priority")),
+            Some("low")
+        );
+        assert_eq!(priority_said(&words("no priority")), Some("none"));
+        assert_eq!(priority_said(&words("the highway")), None);
     }
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[

@@ -194,7 +194,7 @@ class H(BaseHTTPRequestHandler):
    reply={'answers':out}
   else:
    with open(root/'phrase.jsonl','a') as f:f.write(json.dumps(body)+'\n')
-   said=c.get('reply','SDF Kit has 2 issues in progress.')
+   said=c.get('grammar_reply') if 'grammar' in body and 'grammar_reply' in c else c.get('reply','SDF Kit has 2 issues in progress.')
    if c.get('slow') and 'Question:\n'+c['slow'] in body['messages'][1]['content']:
     time.sleep(c.get('phrase_delay',3));said=c.get('slow_reply',said)
    reply={'choices':[{'message':{'content':said}}],'usage':{'prompt_tokens':321}}
@@ -539,7 +539,7 @@ async fn every_turn_and_its_outcome_is_logged_for_retraining() {
 #[tokio::test]
 async fn a_ticket_is_read_back_and_made_only_after_a_yes() {
     let (f, fakes) = routed(None).await;
-    fakes.script(json!({"intent": {"capture_issue": 0.9, "out_of_scope": 0.1}, "target": {"project:LOOM": 0.9}}));
+    fakes.script(json!({"intent": {"capture_issue": 0.9, "out_of_scope": 0.1}, "target": {"project:LOOM": 0.9}, "grammar_reply": r#"{"heard":"Wants a ticket for Loom.","request":"asked","title":"Add a retry to the sender","priority":"medium","milestone":"none","label":"feature"}"#}));
     let adds = || std::fs::read_to_string(fakes.root.join("add.log")).unwrap_or_default();
     assert_eq!(f.post("start", json!({})).await.0, 202);
     let say = |text: &'static str| say_again(&f, text);

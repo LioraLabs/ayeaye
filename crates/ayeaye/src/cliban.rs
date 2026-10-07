@@ -154,31 +154,31 @@ impl Cliban {
         title: &str,
         label: &str,
         description: &str,
+        priority: &str,
+        milestone: Option<&str>,
     ) -> Result<String, Failed> {
         if title.starts_with('-') {
             return Err(Failed::Said(
                 "a ticket title cannot start with a dash".into(),
             ));
         }
-        let out = self
-            .run_with_input(
-                &[
-                    "issue",
-                    "add",
-                    title,
-                    "--project",
-                    project,
-                    "--label",
-                    label,
-                    "--priority",
-                    "medium",
-                    "--description-file",
-                    "-",
-                    "--json",
-                ],
-                Some(description),
-            )
-            .await?;
+        let milestone = milestone.map(|m| format!("--milestone={m}"));
+        let mut args = vec![
+            "issue",
+            "add",
+            title,
+            "--project",
+            project,
+            "--label",
+            label,
+            "--priority",
+            priority,
+            "--description-file",
+            "-",
+            "--json",
+        ];
+        args.extend(milestone.as_deref());
+        let out = self.run_with_input(&args, Some(description)).await?;
         out.lines()
             .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
             .and_then(|v| v["key"].as_str().map(str::to_string))
@@ -225,7 +225,8 @@ mod tests {
             r#"d=$(cat); printf '%s' "$d" > "$(dirname "$0")/stdin"; echo '{"key":"TST-7"}'"#,
         );
         assert_eq!(
-            c.add_issue("TST", "A title", "idea", "body").await,
+            c.add_issue("TST", "A title", "idea", "body", "urgent", None)
+                .await,
             Ok("TST-7".into())
         );
         let stdin = std::fs::read_to_string(log.with_file_name("stdin")).unwrap();
@@ -233,20 +234,41 @@ mod tests {
         let argv = std::fs::read_to_string(log).unwrap();
         assert_eq!(
             argv.trim(),
-            "issue add A title --project TST --label idea --priority medium --description-file - --json"
+            "issue add A title --project TST --label idea --priority urgent --description-file - --json"
+        );
+    }
+
+    #[tokio::test]
+    async fn add_issue_names_the_milestone_with_an_equals() {
+        let (c, log) = fakes::cliban("ms", r#"echo '{"key":"TST-8"}'"#);
+        c.add_issue("TST", "t", "idea", "", "low", Some("-odd name"))
+            .await
+            .unwrap();
+        let argv = std::fs::read_to_string(log).unwrap();
+        assert!(
+            argv.trim()
+                .ends_with("--priority low --description-file - --json --milestone=-odd name")
         );
     }
 
     #[tokio::test]
     async fn add_issue_never_reads_a_title_as_a_flag() {
         let (c, log) = fakes::cliban("dash", r#"echo "{\"key\":\"TST-1\"}""#);
-        assert!(c.add_issue("TST", "--help", "idea", "").await.is_err());
+        assert!(
+            c.add_issue("TST", "--help", "idea", "", "medium", None)
+                .await
+                .is_err()
+        );
         assert!(!log.exists());
     }
 
     #[tokio::test]
     async fn add_issue_without_a_key_is_an_error() {
         let (c, _) = fakes::cliban("nokey", "echo nope");
-        assert!(c.add_issue("TST", "t", "idea", "").await.is_err());
+        assert!(
+            c.add_issue("TST", "t", "idea", "", "medium", None)
+                .await
+                .is_err()
+        );
     }
 }

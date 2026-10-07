@@ -8,9 +8,8 @@ use std::pin::Pin;
 
 use ayeaye_core::confirm::Write;
 use ayeaye_core::route::{MOVE_ISSUE, Target};
-use serde_json::Value;
 
-use super::{Ctx, Writer, has, words};
+use super::{Ctx, Writer, has, key_title, ticket, words};
 
 pub const WRITER: Writer = Writer {
     intent: MOVE_ISSUE,
@@ -56,19 +55,12 @@ async fn move_issue(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String>
         return Err("I couldn't tell which ticket you meant".into());
     }
     // The board's own answer is the id and state the readback speaks from.
-    let shown = ctx
-        .cliban
-        .run(&["issue", "show", asked, "--json"])
-        .await
-        .map_err(|_| format!("I couldn't read {asked} from the board"))?;
-    let shown: Value = serde_json::from_str(shown.trim())
-        .map_err(|_| format!("I couldn't read {asked} from the board"))?;
-    let field = |name: &str| shown[name].as_str().filter(|s| !s.is_empty());
-    let (key, title, from) = (
-        field("key").ok_or("the board didn't say which ticket that is")?,
-        field("title").ok_or("the board didn't say what that ticket is called")?,
-        field("status").ok_or("the board didn't say where that ticket is")?,
-    );
+    let shown = ticket(ctx, asked).await?;
+    let (key, title) = key_title(&shown)?;
+    let from = shown["status"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or("the board didn't say where that ticket is")?;
     // The ticket's own title says status words too ("review checklist"); they
     // name the ticket, not where it goes.
     let named = words(title);

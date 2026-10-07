@@ -6,13 +6,14 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use ayeaye_core::route::{FIND_ISSUES, MILESTONE, Target, spoken};
 use ayeaye_core::session::status::epoch;
 use serde_json::Value;
 
-use super::{Ctx, Verb, field, has, rows, words};
+use super::{
+    Ctx, Verb, field, has, labels, milestone_rows, priority_said, rows, without_run, words,
+};
 
 pub const VERB: Verb = Verb {
     intent: FIND_ISSUES,
@@ -23,12 +24,6 @@ pub const VERB: Verb = Verb {
 const TOP: usize = 8;
 /// Words after which the rest of what was said is the search, not a filter.
 const ABOUT: [&str; 5] = ["about", "called", "named", "mentioning", "titled"];
-const PRIORITIES: [(&str, &[&str]); 4] = [
-    ("urgent", &["urgent"]),
-    ("high", &["high priority", "high pri"]),
-    ("medium", &["medium priority"]),
-    ("low", &["low priority"]),
-];
 /// Statuses as a question names them; unlike a command, "what's left to be
 /// done" or "the progress on beta" names none.
 const STATUSES: [(&str, &[&str]); 5] = [
@@ -122,6 +117,18 @@ async fn find(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
         return milestones(ctx, key).await;
     }
 
+    // The milestone's own name is not a filter: "low hanging fruit" is not "low".
+    // (`without_run` leaves a lone word, so a one-word name loses its last mention.)
+    let filters = milestone.map_or(filters.clone(), |name| {
+        let name = words(name);
+        let kept = without_run(&filters, &name);
+        match kept.rfind(&name) {
+            Some(at) if name.trim().split(' ').count() == 1 => {
+                format!("{} {}", &kept[..at], &kept[at + name.len()..])
+            }
+            _ => kept,
+        }
+    });
     let mut args: Vec<String> = ["issue", "ls", "-p", key.unwrap_or("*")]
         .map(String::from)
         .into();
@@ -142,12 +149,12 @@ async fn find(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
         args.push("--ready".into());
         asked.push("ready to pick up".into());
     }
-    if let Some((priority, _)) = PRIORITIES
-        .iter()
-        .find(|(_, ws)| ws.iter().any(|w| has(&filters, w)))
-    {
+    if let Some(priority) = priority_said(&filters) {
         args.extend(["--priority".into(), priority.to_string()]);
-        asked.push(format!("{priority} priority"));
+        asked.push(match priority {
+            "none" => "no priority".into(),
+            _ => format!("{priority} priority"),
+        });
     }
     for label in labels(ctx, key).await {
         let named = ayeaye_core::confirm::words(&label);
@@ -231,16 +238,8 @@ fn due(words: &str) -> Option<Due> {
 
 /// Days since 1970-01-01 on the local calendar: due dates are the user's dates.
 fn today() -> i64 {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs()) as i64;
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    let gmtoff = if unsafe { libc::localtime_r(&(secs as libc::time_t), &mut tm) }.is_null() {
-        0
-    } else {
-        tm.tm_gmtoff
-    };
-    local_day(secs, gmtoff)
+    let now = crate::calendar::now();
+    now.map_or(0, |n| local_day(n.epoch, n.gmtoff))
 }
 
 /// The calendar day of a UTC moment at `gmtoff` seconds east.
@@ -309,34 +308,6 @@ fn listed(json: &str) -> String {
     counted(all.len(), "found", lines)
 }
 
-/// The label names the scoped project has, or every project's when unscoped;
-/// none when they cannot be read, so a label is then simply not filtered on.
-async fn labels(ctx: &Ctx, key: Option<&str>) -> Vec<String> {
-    let keys: Vec<String> = match key {
-        Some(key) => vec![key.to_string()],
-        None => ctx
-            .targets
-            .iter()
-            .filter(|t| t.kind == "project")
-            .map(|t| t.tail().to_string())
-            .collect(),
-    };
-    let mut names = Vec::new();
-    // ponytail: one label read per project in turn; fan out if boards grow large.
-    for key in keys {
-        let Ok(text) = ctx.cliban.run(&["label", "ls", "-p", &key, "--json"]).await else {
-            continue;
-        };
-        for row in rows(&text).unwrap_or_default() {
-            let name = field(&row, "name");
-            if !name.is_empty() && !names.contains(&name) {
-                names.push(name);
-            }
-        }
-    }
-    names
-}
-
 /// Every project on the board, by name and key.
 async fn projects(ctx: &Ctx) -> Result<String, String> {
     let listed = rows(&ctx.cliban.run(&["project", "ls", "--json"]).await?)
@@ -362,13 +333,7 @@ async fn milestones(ctx: &Ctx, key: Option<&str>) -> Result<String, String> {
     let mut lines = Vec::new();
     let mut unread = Vec::new();
     for key in &keys {
-        let text = ctx
-            .cliban
-            .run(&[
-                MILESTONE, "ls", "-p", key, "-s", "open", "--stats", "--json",
-            ])
-            .await;
-        let Some(found) = text.ok().and_then(|t| rows(&t)) else {
+        let Some(found) = milestone_rows(ctx, key, true).await else {
             unread.push(format!("Could not read the milestones of {key}."));
             continue;
         };
@@ -519,6 +484,40 @@ esac"#
         for (said, target, want) in cases {
             assert_eq!(argv(said, target).await.trim(), want, "{said}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_bare_priority_word_filters_as_it_does_for_an_edit() {
+        let m = Target::milestone("PROJ", "Beta", "Proj");
+        assert_eq!(
+            argv("high tickets in beta", Some(&m)).await.trim(),
+            "issue ls -p PROJ -m Beta --priority high --sort priority --json"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_milestone_named_with_a_priority_word_is_not_a_priority_filter() {
+        let m = Target::milestone("PROJ", "Low hanging fruit", "Proj");
+        assert_eq!(
+            argv("what's left in low hanging fruit", Some(&m))
+                .await
+                .trim(),
+            "issue ls -p PROJ -m Low hanging fruit --sort priority --json"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_one_word_milestone_named_with_a_priority_word_is_not_a_priority_filter() {
+        let m = Target::milestone("PROJ", "Urgent", "Proj");
+        assert_eq!(
+            argv("what's left in urgent", Some(&m)).await.trim(),
+            "issue ls -p PROJ -m Urgent --sort priority --json"
+        );
+        // Said again as a filter, the other occurrence still counts.
+        assert_eq!(
+            argv("urgent tickets in urgent", Some(&m)).await.trim(),
+            "issue ls -p PROJ -m Urgent --priority urgent --sort priority --json"
+        );
     }
 
     #[tokio::test]

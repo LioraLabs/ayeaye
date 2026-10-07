@@ -1,0 +1,262 @@
+{"text": "add a note to nine saying the retry is still flaky", "expect": ["note:the retry is still flaky"]}
+{"text": "um, so, can you put a comment on the sync ticket, it fails on wifi only", "expect": ["note:it fails on wifi only"]}
+{"text": "note on this one: talked to Sam, he'll take a look", "expect": ["note:talked to Sam, he'll take a look"]}
+{"text": "jot down on PROJ-9 that the fix needs a migration", "expect": ["note:the fix needs a migration", "none"]}
+{"text": "log that the retry works now on nine", "expect": ["note:the retry works now", "none"]}
+{"text": "add a comment to fix the sync saying blocked by the vendor", "expect": ["note:blocked by the vendor"]}
+{"text": "leave a note on it that it's not urgent anymore", "expect": ["note:it's not urgent anymore"]}
+{"text": "add a note on 9 the release is delayed", "expect": ["note:the release is delayed"]}
+{"text": "add a note to this one saying the vendor replied", "expect": ["note:the vendor replied"]}
+{"text": "add a note to PROJ-9 saying don't archive this", "expect": ["note:don't archive this"]}
+{"text": "note: it's not urgent, but it's blocking launch", "expect": ["note:it's not urgent, but it's blocking launch"]}
+{"text": "don't add a note saying it's done", "expect": ["none"]}
+{"text": "bump nine to high", "expect": ["priority:high"]}
+{"text": "make it urgent", "expect": ["priority:urgent"]}
+{"text": "bump it to high, no, urgent", "expect": ["priority:urgent"]}
+{"text": "set the priority on 9 to low please", "expect": ["priority:low"]}
+{"text": "can you make the sync ticket high priority", "expect": ["priority:high"]}
+{"text": "it's a low priority thing really", "expect": ["priority:low"]}
+{"text": "priority high on nine", "expect": ["priority:high"]}
+{"text": "nine should be high", "expect": ["priority:high"]}
+{"text": "take nine down to low", "expect": ["priority:low"]}
+{"text": "mark nine as urgent", "expect": ["priority:urgent"]}
+{"text": "bump it up to high priority please, cheers", "expect": ["priority:high"]}
+{"text": "make 9 high, actually make it low", "expect": ["priority:low"]}
+{"text": "put it in low priority", "expect": ["priority:low"]}
+{"text": "the bug in nine is urgent", "expect": ["priority:urgent"]}
+{"text": "could you be a love and whack the priority up to high on nine", "expect": ["priority:high"]}
+{"text": "would you mind marking nine as urgent please", "expect": ["priority:urgent"]}
+{"text": "it's urgent. No actually high.", "expect": ["priority:high"]}
+{"text": "um so nine, yeah, the sync one, can we bump that up to urgent because the launch is close", "expect": ["priority:urgent"]}
+{"text": "this one's not urgent", "expect": ["none"]}
+{"text": "make nine high priority, not urgent", "expect": ["priority:high"]}
+{"text": "nine shouldn't be high anymore", "expect": ["none"]}
+{"text": "no need for it to be urgent", "expect": ["none"]}
+{"text": "it doesn't need to be high priority", "expect": ["none"]}
+{"text": "it's not that high a priority", "expect": ["none"]}
+{"text": "set it to medium", "expect": ["none"]}
+{"text": "nine isn't high priority", "expect": ["none"]}
+{"text": "don't make it urgent", "expect": ["none"]}
+{"text": "no, it's not urgent", "expect": ["none"]}
+{"text": "don't make it high priority", "expect": ["none"]}
+{"text": "please don't change the priority", "expect": ["none"]}
+{"text": "keep the priority as is", "expect": ["none"]}
+{"text": "no don't drop the priority", "expect": ["none"]}
+{"text": "it's not low priority anymore, make it high", "expect": ["priority:high", "none"]}
+{"text": "make it less urgent", "expect": ["priority:low", "none"]}
+{"text": "lower the priority on nine", "expect": ["priority:low", "none"]}
+{"text": "raise the priority on nine", "expect": ["priority:high", "none"]}
+{"text": "drop the priority on 9", "expect": ["priority:none", "priority:low", "none"]}
+{"text": "make it top priority", "expect": ["priority:urgent", "none"]}
+{"text": "knock nine down a notch", "expect": ["priority:low", "none"]}
+{"text": "bump nine to high priority, it's not urgent", "expect": ["priority:high", "none"]}
+{"text": "it should be low priority, not high", "expect": ["priority:low", "none"]}
+{"text": "it's urgent, not low", "expect": ["priority:urgent", "none"]}
+{"text": "change the priority from high to low", "expect": ["priority:low"]}
+{"text": "make nine due friday", "expect": ["due:2026-10-09"]}
+{"text": "push the deadline on 9 to next friday", "expect": ["due:2026-10-16"]}
+{"text": "set the due date to end of next week", "expect": ["due:2026-10-16"]}
+{"text": "due at the end of next week", "expect": ["due:2026-10-16"]}
+{"text": "make it due monday after next", "expect": ["due:2026-10-19"]}
+{"text": "due the 15th", "expect": ["due:2026-10-15"]}
+{"text": "make it due the 15th of November", "expect": ["due:2026-11-15"]}
+{"text": "make it due November 3rd", "expect": ["due:2026-11-03"]}
+{"text": "push it out to the 30th", "expect": ["due:2026-10-30"]}
+{"text": "due in three days", "expect": ["due:2026-10-09"]}
+{"text": "move the due date to October 23rd", "expect": ["due:2026-10-23"]}
+{"text": "due date next Tuesday", "expect": ["due:2026-10-13"]}
+{"text": "due this friday", "expect": ["due:2026-10-09"]}
+{"text": "due by the end of the week", "expect": ["due:2026-10-09"]}
+{"text": "due on the 1st of November", "expect": ["due:2026-11-01"]}
+{"text": "push nine to tuesday", "expect": ["due:2026-10-13"]}
+{"text": "due in a week", "expect": ["due:2026-10-13"]}
+{"text": "due date is december 25th", "expect": ["due:2026-12-25"]}
+{"text": "bring the deadline forward to thursday", "expect": ["due:2026-10-08"]}
+{"text": "make it due on friday the 16th", "expect": ["due:2026-10-16"]}
+{"text": "due friday week", "expect": ["due:2026-10-16"]}
+{"text": "make it due october 9", "expect": ["due:2026-10-09"]}
+{"text": "due friday, sorry, thursday", "expect": ["due:2026-10-08"]}
+{"text": "due thursday, no wait, friday", "expect": ["due:2026-10-09"]}
+{"text": "it's due friday", "expect": ["due:2026-10-09"]}
+{"text": "make this one due friday", "expect": ["due:2026-10-09"]}
+{"text": "make it due a week from friday", "expect": ["due:2026-10-16"]}
+{"text": "due the 31st", "expect": ["due:2026-10-31"]}
+{"text": "due date's next friday", "expect": ["due:2026-10-16"]}
+{"text": "due date should be the 13th of next month", "expect": ["due:2026-11-13"]}
+{"text": "due date to next week Friday", "expect": ["due:2026-10-16"]}
+{"text": "due by next wednesday", "expect": ["due:2026-10-14"]}
+{"text": "due on wednesday next week", "expect": ["due:2026-10-14"]}
+{"text": "make it due november twenty fifth", "expect": ["due:2026-11-25"]}
+{"text": "due the 9th", "expect": ["due:2026-10-09"]}
+{"text": "due Saturday", "expect": ["due:2026-10-10"]}
+{"text": "cheers, can you set nine's deadline for the 23rd of October", "expect": ["due:2026-10-23"]}
+{"text": "change due date to 12th november", "expect": ["due:2026-11-12"]}
+{"text": "move the deadline from monday to friday", "expect": ["due:2026-10-09"]}
+{"text": "deadline's tomorrow", "expect": ["due:2026-10-07"]}
+{"text": "due in a fortnight", "expect": ["due:2026-10-20", "none"]}
+{"text": "due October the 25th", "expect": ["due:2026-10-25"]}
+{"text": "the deadline is October twenty fifth", "expect": ["due:2026-10-25"]}
+{"text": "due in two weeks", "expect": ["none", "due:2026-10-20"]}
+{"text": "deadline is the 20th", "expect": ["none"]}
+{"text": "make it due on the first", "expect": ["due:2026-11-01", "none"]}
+{"text": "the due date should be the 5th", "expect": ["due:2026-11-05", "none"]}
+{"text": "make the deadline the 3rd", "expect": ["due:2026-11-03", "none"]}
+{"text": "due on the twentieth", "expect": ["none", "due:2026-10-20"]}
+{"text": "clear the due date on nine", "expect": ["due:clear"]}
+{"text": "nine isn't due on the 20th anymore", "expect": ["due:clear"]}
+{"text": "it's not due friday", "expect": ["none"]}
+{"text": "make it due friday, not monday", "expect": ["due:2026-10-09"]}
+{"text": "it's due monday not friday", "expect": ["due:2026-10-09", "none"]}
+{"text": "don't make it due friday", "expect": ["due:2026-10-12", "none"]}
+{"text": "don't clear the due date", "expect": ["none"]}
+{"text": "I don't want the due date cleared", "expect": ["none"]}
+{"text": "actually leave the due date", "expect": ["none"]}
+{"text": "set the due date to the 20th of october, not the 30th", "expect": ["due:2026-10-20", "none"]}
+{"text": "never mind the due date", "expect": ["none", "due:clear"]}
+{"text": "forget the deadline on nine", "expect": ["due:clear", "none"]}
+{"text": "no deadline on nine", "expect": ["due:clear", "none"]}
+{"text": "push nine back a week", "expect": ["due:2026-10-27", "none"]}
+{"text": "push it a week", "expect": ["due:2026-10-27", "none"]}
+{"text": "move it to next week", "expect": ["due:2026-10-13", "none"]}
+{"text": "due next month", "expect": ["none"]}
+{"text": "the 23rd of this month", "expect": ["due:2026-10-23", "none"]}
+{"text": "move nine to launch", "expect": ["milestone:Launch"]}
+{"text": "put it in the release milestone", "expect": ["milestone:Release"]}
+{"text": "add nine to kick off", "expect": ["milestone:Kick off"]}
+{"text": "put this in low hanging fruit", "expect": ["milestone:Low hanging fruit"]}
+{"text": "move it to spring cleanup", "expect": ["milestone:Spring cleanup"]}
+{"text": "put it in spring clean up", "expect": ["milestone:Spring cleanup"]}
+{"text": "the milestone should be launch", "expect": ["milestone:Launch"]}
+{"text": "change the milestone from car mode to launch", "expect": ["milestone:Launch"]}
+{"text": "move it from car mode into release", "expect": ["milestone:Release"]}
+{"text": "put nine in the launch milestone, not car mode", "expect": ["milestone:Launch"]}
+{"text": "put it in launch, not car mode", "expect": ["milestone:Launch"]}
+{"text": "add it to release", "expect": ["milestone:Release"]}
+{"text": "nine's for the launch", "expect": ["milestone:Launch"]}
+{"text": "put it in kickoff", "expect": ["milestone:Kick off"]}
+{"text": "move it to launch, actually no, release", "expect": ["milestone:Release"]}
+{"text": "take it out of car mode", "expect": ["milestone:clear"]}
+{"text": "nine doesn't belong in car mode", "expect": ["milestone:clear"]}
+{"text": "remove it from the milestone", "expect": ["milestone:clear"]}
+{"text": "no milestone for this one", "expect": ["milestone:clear"]}
+{"text": "take car mode off it", "expect": ["milestone:clear"]}
+{"text": "it's not part of the launch milestone", "expect": ["none"]}
+{"text": "don't put it in launch", "expect": ["none"]}
+{"text": "release nine", "expect": ["none"]}
+{"text": "keep it in car mode", "expect": ["none"]}
+{"text": "don't bother with the release milestone", "expect": ["none"]}
+{"text": "move it out of the launch milestone", "expect": ["none"]}
+{"text": "don't take it out of car mode", "expect": ["none"]}
+{"text": "don't remove it from car mode", "expect": ["none"]}
+{"text": "don't clear the milestone", "expect": ["none"]}
+{"text": "don't put it in the launch milestone", "expect": ["none"]}
+{"text": "kick off the sync work", "expect": ["none"]}
+{"text": "put it in launch. Actually, no.", "expect": ["none"]}
+{"text": "tag nine as a bug", "expect": ["label:+bug"]}
+{"text": "label it needs design", "expect": ["label:+needs-design"]}
+{"text": "add the ux label", "expect": ["label:+ux"]}
+{"text": "remove the feature label", "expect": ["label:-feature"]}
+{"text": "take the feature label off", "expect": ["label:-feature"]}
+{"text": "get rid of the feature tag", "expect": ["label:-feature"]}
+{"text": "label nine as needs-design", "expect": ["label:+needs-design"]}
+{"text": "tag it with ux please", "expect": ["label:+ux"]}
+{"text": "drop the feature tag", "expect": ["label:-feature"]}
+{"text": "add a label: bug", "expect": ["label:+bug"]}
+{"text": "tag it ux, no, bug", "expect": ["label:+bug"]}
+{"text": "tag it bug, no, ux", "expect": ["label:+ux"]}
+{"text": "it shouldn't have the feature label", "expect": ["label:-feature"]}
+{"text": "tag it bug, not feature", "expect": ["label:+bug", "label:-feature"]}
+{"text": "take the bug label off", "expect": ["none"]}
+{"text": "remove the bug label, it's actually a feature", "expect": ["none"]}
+{"text": "untag ux", "expect": ["none"]}
+{"text": "we don't need the ux label on it", "expect": ["none"]}
+{"text": "don't add the bug label", "expect": ["none"]}
+{"text": "don't remove the feature label", "expect": ["none"]}
+{"text": "never remove the feature label", "expect": ["none"]}
+{"text": "don't drop the feature tag", "expect": ["none"]}
+{"text": "don't take the feature label off", "expect": ["none"]}
+{"text": "leave the feature label alone, don't remove it", "expect": ["none"]}
+{"text": "it's not a bug", "expect": ["none"]}
+{"text": "nine is blocked by forty", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "nine blocks 42", "expect": ["blocks:+PROJ-42"]}
+{"text": "forty two is waiting on nine", "expect": ["blocks:+PROJ-42"]}
+{"text": "nine isn't blocked by 2 anymore", "expect": ["blocked_by:-PROJ-2"]}
+{"text": "9 doesn't depend on 2 any more", "expect": ["blocked_by:-PROJ-2"]}
+{"text": "nine is blocking the speedometer ticket", "expect": ["blocks:+PROJ-40"]}
+{"text": "nine is blocked by the launch post", "expect": ["blocked_by:+PROJ-42"]}
+{"text": "two no longer blocks nine", "expect": ["blocked_by:-PROJ-2"]}
+{"text": "nine blocks cli 40", "expect": ["blocks:+CLI-40"]}
+{"text": "this one depends on CLI-40", "expect": ["blocked_by:+CLI-40"]}
+{"text": "mark it as blocked by cli forty", "expect": ["blocked_by:+CLI-40"]}
+{"text": "it's no longer blocked by two", "expect": ["blocked_by:-PROJ-2"]}
+{"text": "forty is blocking this one", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "this one's blocked by forty", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "it's waiting on forty", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "this one is blocked by 40", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "the sync ticket is blocked by forty", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "it's blocked by forty", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "it depends on forty", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "it's no longer blocked by PROJ-2", "expect": ["blocked_by:-PROJ-2"]}
+{"text": "it's blocked by CLI-40", "expect": ["blocked_by:+CLI-40"]}
+{"text": "blocked by forty, sorry, forty two", "expect": ["blocked_by:+PROJ-42"]}
+{"text": "nine is blocked by forty, no, blocked by forty two", "expect": ["blocked_by:+PROJ-42"]}
+{"text": "nine blocks forty, no wait, forty blocks nine", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "nine depends on forty, not two", "expect": ["blocked_by:+PROJ-40", "blocked_by:-PROJ-2"]}
+{"text": "nine isn't blocked by two, it's blocked by forty", "expect": ["blocked_by:+PROJ-40"]}
+{"text": "unblock nine", "expect": ["none", "any"]}
+{"text": "nine can't start until forty is done", "expect": ["none", "any"]}
+{"text": "link nine to forty", "expect": ["none", "any"]}
+{"text": "remove the dependency on 2", "expect": ["none", "any"]}
+{"text": "nine's blocked on forty", "expect": ["none", "any"]}
+{"text": "forty can't go until nine's done, so nine blocks forty", "expect": ["none", "any"]}
+{"text": "we shouldn't remove the dependency on two", "expect": ["none", "any"]}
+{"text": "nine is no longer blocked", "expect": ["none"]}
+{"text": "don't unlink it from two", "expect": ["none"]}
+{"text": "nine is not blocked by forty, it blocks forty", "expect": ["none", "blocks:+PROJ-40"]}
+{"text": "don't link it to forty", "expect": ["none"]}
+{"text": "please don't unblock it from two, it's still waiting on that", "expect": ["none"]}
+{"text": "nine is urgent, it's blocking the launch", "expect": ["none"]}
+{"text": "rename nine to Fix the sync on flaky wifi", "expect": ["title:Fix the sync on flaky wifi"]}
+{"text": "change the title to sync fails offline", "expect": ["title:Sync fails offline"]}
+{"text": "call it sync is broken", "expect": ["title:Sync is broken"]}
+{"text": "retitle this: Sync drops edits", "expect": ["title:Sync drops edits"]}
+{"text": "rename it as 'Fix sync retries'", "expect": ["title:Fix sync retries"]}
+{"text": "the title should say Fix the sync for iOS", "expect": ["title:Fix the sync for iOS"]}
+{"text": "change the name of nine to Sync rewrite", "expect": ["title:Sync rewrite"]}
+{"text": "don't rename it to sync rewrite", "expect": ["none"]}
+{"text": "claim this one", "expect": ["claim"]}
+{"text": "assign it to me", "expect": ["claim"]}
+{"text": "I'll take nine", "expect": ["claim"]}
+{"text": "can you put me on nine", "expect": ["claim"]}
+{"text": "I'm done with nine, release it", "expect": ["none"]}
+{"text": "don't claim nine", "expect": ["none"]}
+{"text": "don't release it", "expect": ["none"]}
+{"text": "archive nine", "expect": ["archive"]}
+{"text": "please archive it, it's a duplicate", "expect": ["archive"]}
+{"text": "nine can be archived", "expect": ["archive"]}
+{"text": "don't archive this one", "expect": ["none"]}
+{"text": "tick step 1 on nine", "expect": ["tick:1"]}
+{"text": "check off step three", "expect": ["tick:3"]}
+{"text": "tick off step two", "expect": ["none"]}
+{"text": "tick the first step", "expect": ["tick:1", "none"]}
+{"text": "don't tick step 1", "expect": ["none"]}
+{"text": "so for that one, make it high", "expect": ["priority:high"], "context": ["user: where's PROJ-9 at", "butler: PROJ-9, Fix the sync, is in progress with medium priority."]}
+{"text": "and this one too, bump to urgent", "expect": ["priority:urgent"], "context": ["user: where's PROJ-9 at", "butler: PROJ-9, Fix the sync, is in progress with medium priority."]}
+{"text": "same for it, due friday", "expect": ["due:2026-10-09"], "context": ["user: where's PROJ-9 at", "butler: PROJ-9, Fix the sync, is in progress with medium priority."]}
+{"text": "make it high priority and due friday", "expect": ["priority:high", "due:2026-10-09"]}
+{"text": "set priority to high and add the bug label", "expect": ["priority:high", "label:+bug"]}
+{"text": "high priority, launch milestone", "expect": ["priority:high", "milestone:Launch"]}
+{"text": "nine is high priority and blocked by forty", "expect": ["priority:high", "blocked_by:+PROJ-40"]}
+{"text": "make nine high and due friday", "expect": ["priority:high", "due:2026-10-09"]}
+{"text": "file an urgent bug: the sync drops edits", "capture": true, "expect": [{"title": "The sync drops edits", "priority": "urgent", "milestone": null}]}
+{"text": "make a high priority ticket for car mode the speedometer jitters", "capture": true, "expect": [{"title": "The speedometer jitters", "priority": "high", "milestone": "Car mode"}]}
+{"text": "add a ticket to launch: write the press release", "capture": true, "expect": [{"title": "Write the press release", "priority": "medium", "milestone": "Launch"}]}
+{"text": "new ticket in the kick off milestone, set up the repo", "capture": true, "expect": [{"title": "Set up the repo", "priority": "medium", "milestone": "Kick off"}]}
+{"text": "file a low priority bug, not urgent, the button is misaligned", "capture": true, "expect": [{"title": "The button is misaligned", "priority": "low", "milestone": null}]}
+{"text": "make a ticket, not urgent, fix the font", "capture": true, "expect": [{"title": "Fix the font", "priority": "medium", "milestone": null}]}
+{"text": "create an urgent ticket in release: bump version", "capture": true, "expect": [{"title": "Bump version", "priority": "urgent", "milestone": "Release"}]}
+{"text": "add one to spring cleanup, delete old branches", "capture": true, "expect": [{"title": "Delete old branches", "priority": "medium", "milestone": "Spring cleanup"}]}
+{"text": "make a ticket: the urgent banner is too red", "capture": true, "expect": [{"title": "The urgent banner is too red", "priority": "medium", "milestone": null}]}
+{"text": "log a bug for car mode that the map freezes", "capture": true, "expect": [{"title": "The map freezes", "priority": "medium", "milestone": "Car mode"}]}
+{"text": "file a bug, it's not high priority, the logo is blurry", "capture": true, "expect": [{"title": "The logo is blurry", "priority": "medium", "milestone": null}]}
+{"text": "make a ticket in the launch milestone: low priority, tidy the docs", "capture": true, "expect": [{"title": "Tidy the docs", "priority": "low", "milestone": "Launch"}]}

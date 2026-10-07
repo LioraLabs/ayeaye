@@ -134,7 +134,7 @@ pub fn asked(name: &str) -> Option<&'static str> {
         FLEET_HEALTH => "whether the homelab is up",
         HOMELAB_ACTION => "a homelab action",
         FIND_ISSUES => "a list of tickets",
-        "edit_issue" => "changing a ticket",
+        EDIT_ISSUE => "changing a ticket",
         "agents" => "a list of your agents",
         ANSWER_PROMPT => "answering an agent's prompt",
         STOP_AGENT => "closing an agent",
@@ -185,6 +185,8 @@ pub const SPAWN_AGENT: &str = "spawn_agent";
 pub const HOMELAB_ACTION: &str = "homelab_action";
 /// The intent for moving one issue to another status.
 pub const MOVE_ISSUE: &str = "move_issue";
+/// The intent for changing one thing on an issue other than its status.
+pub const EDIT_ISSUE: &str = "edit_issue";
 /// The intent for making a backlog ticket from what was said.
 pub const CAPTURE_ISSUE: &str = "capture_issue";
 /// The intent for closing one agent pane.
@@ -1036,7 +1038,7 @@ pub const INTENTS: &[Intent] = &[
         target_kinds: &["project", MILESTONE, "none"],
     },
     Intent {
-        name: "edit_issue",
+        name: EDIT_ISSUE,
         description: "change one issue other than its status: add a note, set priority, due date, milestone, label, blocked-by link, title, claim, archive, tick a plan step",
         examples: &[
             "bump 42 to high priority",

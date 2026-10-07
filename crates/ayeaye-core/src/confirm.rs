@@ -179,13 +179,26 @@ pub enum Write {
         note: String,
     },
     /// Make a backlog ticket titled `title` in project `project` (named
-    /// `project_name` aloud), labelled `label`, with `spec` as its body.
+    /// `project_name` aloud), labelled `label`, with `spec` as its body, at `priority`, in `milestone` if any.
     Capture {
         project: String,
         project_name: String,
         title: String,
         label: String,
         spec: String,
+        priority: String,
+        milestone: Option<String>,
+    },
+    /// Change one thing on issue `key` (titled `title`) by running cliban with
+    /// `args`; `change` is how the change reads aloud, old value to new.
+    Edit {
+        key: String,
+        title: String,
+        change: String,
+        args: Vec<String>,
+        /// The words asked for more than one kind of change; only this one is
+        /// proposed, and the readback says so.
+        one_at_a_time: bool,
     },
     /// Close the agent pane `pane` (a qualified pane id, read aloud as `to`),
     /// which was last `state` and last said `last`.
@@ -230,6 +243,7 @@ impl Write {
             Write::Notify { .. } | Write::Push { .. } => "Push to your phone".to_string(),
             Write::Move { key, to, .. } => format!("Move {key} to {to}"),
             Write::Capture { project_name, .. } => format!("New ticket in {project_name}"),
+            Write::Edit { key, .. } => format!("Change {key}"),
             Write::StopAgent { to, .. } => format!("Close the {to}"),
             Write::CleanUp { place, .. } => format!("Clean up {place}"),
             Write::Answer { to, .. } => format!("Answer the {to}"),
@@ -244,6 +258,7 @@ impl Write {
             Write::BlogIdea { idea, .. } => idea,
             Write::Notify { text, .. } | Write::Push { text, .. } => text,
             Write::Move { title, .. } | Write::Capture { title, .. } => title,
+            Write::Edit { change, .. } => change,
             Write::StopAgent { last, .. } => last,
             Write::CleanUp { summary, .. } => summary,
             Write::Answer { said, .. } => said,

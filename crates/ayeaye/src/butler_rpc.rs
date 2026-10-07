@@ -666,6 +666,7 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
         (
             Write::Move { .. }
             | Write::Capture { .. }
+            | Write::Edit { .. }
             | Write::BlogIdea { .. }
             | Write::Notify { .. }
             | Write::Push { .. },
@@ -718,11 +719,13 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
                 title,
                 label,
                 spec,
+                priority,
+                milestone,
             },
             Yes,
         ) => match pipeline
             .cliban()
-            .add_issue(project, title, label, spec)
+            .add_issue(project, title, label, spec, priority, milestone.as_deref())
             .await
         {
             Ok(key) => format!("Made {key}, \"{title}\", in the {project_name} backlog."),
@@ -731,6 +734,21 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
                 board_failed("the ticket was made", "make", why)
             }
         },
+        (
+            Write::Edit {
+                key, change, args, ..
+            },
+            Yes,
+        ) => {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            match pipeline.cliban().run_with_input(&args, None).await {
+                Ok(_) => format!("Updated {key}: {change}."),
+                Err(why) => {
+                    material = failed_material(&why);
+                    board_failed(&format!("{key} was updated"), "change", why)
+                }
+            }
+        }
         (Write::BlogIdea { .. } | Write::Notify { .. } | Write::Push { .. }, Yes) => {
             crate::verbs::perform(&confirmed).await
         }
@@ -808,6 +826,9 @@ fn sending(confirmed: &Confirmed) -> String {
             "I'm not sure {key} moved: it was interrupted. I won't retry it; check the board."
         ),
         Write::Capture { .. } => "I'm not sure the ticket was made: it was interrupted. I won't retry it; check the board.".to_string(),
+        Write::Edit { key, .. } => format!(
+            "I'm not sure {key} was updated: it was interrupted. I won't retry it; check the board."
+        ),
         Write::BlogIdea { .. } => {
             "I'm not sure the idea was saved: it was interrupted. I won't retry it.".to_string()
         }
@@ -1071,6 +1092,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_board_write_edit_keeps_cliban_s_whole_error_as_material() {
+        let (cliban, _) = crate::verbs::fakes::cliban(
+            "kept-edit",
+            "printf 'error: no\\nmore detail\\n' >&2; exit 1",
+        );
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline =
+            Arc::new(Pipeline::from_settings(&settings, cliban.program.clone()).unwrap());
+        let mut slot = confirm::Slot::default();
+        let write = Write::Edit {
+            key: "A-1".into(),
+            title: "t".into(),
+            change: "archive it".into(),
+            args: vec!["issue".into(), "archive".into(), "A-1".into()],
+            one_at_a_time: false,
+        };
+        slot.hold(
+            confirm::Pending::Confirm {
+                id: "c1".into(),
+                write,
+            },
+            10,
+        );
+        let confirmed = slot.confirm("c1", 0, confirm::Reply::Yes).unwrap();
+        let answer = execute(confirmed, pipeline).await;
+        assert!(
+            answer.reply.starts_with("I didn't change it"),
+            "{}",
+            answer.reply
+        );
+        assert!(answer.material.unwrap().contains("more detail"));
+    }
+
+    #[tokio::test]
     async fn a_pipeline_that_failed_to_build_is_reported_and_answers_503() {
         let manager = Manager::build(Err("why".into()), Limits::default(), None);
         assert_eq!(manager.snapshot().error.as_deref(), Some("why"));
@@ -1187,12 +1242,24 @@ mod tests {
                 "That wasn't about an agent, so I didn't do it.",
             ),
             (
+                Write::Edit {
+                    key: "A-1".into(),
+                    title: "t".into(),
+                    change: "archive it".into(),
+                    args: vec!["issue".into(), "archive".into(), "A-1".into()],
+                    one_at_a_time: false,
+                },
+                "That wasn't about an agent, so I didn't do it.",
+            ),
+            (
                 Write::Capture {
                     project: "A".into(),
                     project_name: "a".into(),
                     title: "t".into(),
                     label: "feature".into(),
                     spec: "s".into(),
+                    priority: "medium".into(),
+                    milestone: None,
                 },
                 "That wasn't about an agent, so I didn't do it.",
             ),

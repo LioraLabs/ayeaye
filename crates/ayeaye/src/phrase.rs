@@ -246,18 +246,26 @@ impl Phraser {
         allowed: &[String],
         left: Duration,
     ) -> Result<String, Unreachable> {
-        let allowed: Vec<&String> = allowed.iter().filter(|t| pickable(t)).collect();
-        if allowed.is_empty() {
+        let allowed: Vec<String> = allowed.iter().filter(|t| pickable(t)).cloned().collect();
+        let Some(any) = one_of(&allowed) else {
             return Ok(String::new());
-        }
-        let grammar = format!(
-            "root ::= {}",
-            allowed
-                .iter()
-                .map(|t| format!("\"{t}\""))
-                .collect::<Vec<_>>()
-                .join(" | ")
-        );
+        };
+        let grammar = format!("root ::= {any}");
+        let text = self.constrained(system, user, &grammar, 4, left).await?;
+        let text = text.trim();
+        Ok(allowed.into_iter().find(|t| t == text).unwrap_or_default())
+    }
+
+    /// The model's greedy decode constrained by a GBNF `grammar`, thinking off,
+    /// within `left` at most. The caller validates what comes back.
+    pub async fn constrained(
+        &self,
+        system: &str,
+        user: &str,
+        grammar: &str,
+        max_tokens: usize,
+        left: Duration,
+    ) -> Result<String, Unreachable> {
         let mut extra = serde_json::Map::new();
         extra.insert("grammar".into(), grammar.into());
         extra.insert(
@@ -266,14 +274,16 @@ impl Phraser {
         );
         let (text, _) = self
             .swap
-            .complete_with(&self.model, system, user, 4, within(LIMIT, left), extra)
+            .complete_with(
+                &self.model,
+                system,
+                user,
+                max_tokens,
+                within(LIMIT, left),
+                extra,
+            )
             .await?;
-        let text = text.trim();
-        Ok(allowed
-            .into_iter()
-            .find(|t| *t == text)
-            .cloned()
-            .unwrap_or_default())
+        Ok(text)
     }
 
     /// The model's draft of an agent's opening prompt, within `left` at most.
@@ -297,6 +307,23 @@ impl Phraser {
             .await
             .map(|(text, _)| text)
     }
+}
+
+/// A GBNF literal for `text`, quotes and backslashes escaped.
+pub fn lit(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// One of `names` as a GBNF alternation (`"a" | "b"`); names that cannot sit
+/// in a JSON string or a grammar literal as they are are dropped. `None` with
+/// none left.
+pub fn one_of(names: &[String]) -> Option<String> {
+    let names: Vec<String> = names
+        .iter()
+        .filter(|n| !n.is_empty() && !n.chars().any(|c| c == '"' || c == '\\' || c.is_control()))
+        .map(|n| lit(n))
+        .collect();
+    (!names.is_empty()).then(|| names.join(" | "))
 }
 
 /// Whether `token` may be written into a pick's grammar: `[A-Za-z0-9-]+`.

@@ -600,26 +600,19 @@ fn modified(path: &Path) -> Option<f64> {
 
 /// A local wall-clock moment as an instant.
 ///
-/// `mktime`, which is what the daemon's `time.mktime` is: codex writes a
-/// rollout's stamp in the machine's local time, and only the C library knows
-/// what that was on the day in question. `tm_isdst = -1` is what asks it to
-/// work out whether summer time was in force, rather than being told.
+/// Codex writes a rollout's stamp in the machine's local time, so it is read
+/// back the way the daemon's `time.mktime` does.
 fn instant(stamp: codex::Stamp) -> Option<f64> {
-    // Zeroed rather than fielded one by one: `tm` has members beyond the seven
-    // set here on every platform that has it, and a stack full of whatever was
-    // there before is not an input to give a C function.
-    let mut when: libc::tm = unsafe { std::mem::zeroed() };
-    when.tm_year = stamp.year.checked_sub(1900)?;
-    when.tm_mon = i32::try_from(stamp.month).ok()? - 1;
-    when.tm_mday = i32::try_from(stamp.day).ok()?;
-    when.tm_hour = i32::try_from(stamp.hour).ok()?;
-    when.tm_min = i32::try_from(stamp.minute).ok()?;
-    when.tm_sec = i32::try_from(stamp.second).ok()?;
-    when.tm_isdst = -1;
-    // The one call in this module that is not a file read. `mktime` reads the
-    // timezone and writes back into `when`, and does not touch anything else.
-    let seconds = unsafe { libc::mktime(&mut when) };
-    (seconds != -1).then_some(seconds as f64)
+    let int = |n: u32| i32::try_from(n).ok();
+    let at = crate::calendar::mktime(
+        stamp.year,
+        int(stamp.month)?,
+        int(stamp.day)?,
+        int(stamp.hour)?,
+        int(stamp.minute)?,
+        int(stamp.second)?,
+    )?;
+    Some(at.epoch as f64)
 }
 
 #[cfg(test)]
@@ -1306,20 +1299,15 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("a clock")
             .as_secs() as i64;
-        let mut broken: libc::tm = unsafe { std::mem::zeroed() };
-        let seconds = now as libc::time_t;
-        assert!(
-            !unsafe { libc::localtime_r(&seconds, &mut broken) }.is_null(),
-            "the C library can name this moment"
-        );
+        let broken = crate::calendar::at(now).expect("the C library can name this moment");
 
         let stamp = codex::Stamp {
-            year: broken.tm_year + 1900,
-            month: (broken.tm_mon + 1) as u32,
-            day: broken.tm_mday as u32,
-            hour: broken.tm_hour as u32,
-            minute: broken.tm_min as u32,
-            second: broken.tm_sec as u32,
+            year: broken.year,
+            month: broken.month,
+            day: broken.day,
+            hour: broken.hour,
+            minute: broken.minute,
+            second: broken.second,
         };
         assert_eq!(
             instant(stamp),

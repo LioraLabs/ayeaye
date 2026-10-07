@@ -18,6 +18,7 @@ pub mod audio;
 pub mod board;
 pub mod butler;
 pub mod butler_rpc;
+pub mod calendar;
 pub mod cliban;
 pub mod command;
 pub mod config;
