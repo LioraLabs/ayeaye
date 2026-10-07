@@ -44,6 +44,9 @@ const EXAMPLES: &str = r#"Examples, on another board (milestones Spring planting
 "add one to tool shed, sharpen the shears, low priority" -> {"heard":"Wants a low priority ticket in Tool shed.","request":"asked","title":"Sharpen the shears","priority":"low","milestone":"Tool shed","label":"chore"}
 "make a ticket, not urgent, label the pots" -> {"heard":"Says not urgent: that is the default, medium, not none.","request":"asked","title":"Label the pots","priority":"medium","milestone":"none","label":"chore"}
 "file a ticket: fix the urgent water alarm" -> {"heard":"Urgent describes the alarm in the subject, not the ticket's priority.","request":"asked","title":"Fix the urgent water alarm","priority":"medium","milestone":"none","label":"bug"}
+"add a ticket about the drip line being clogged in the tool shed" -> {"heard":"Wants a ticket about a clogged drip line; the tool shed is where it is clogged, not a destination.","request":"asked","title":"Drip line clogged in the tool shed","priority":"medium","milestone":"none","label":"bug"}
+"new ticket, watering being skipped on sundays" -> {"heard":"Wants a ticket: watering is skipped on Sundays.","request":"asked","title":"Watering skipped on sundays","priority":"medium","milestone":"none","label":"bug"}
+"file a bug about the gate latch being loose" -> {"heard":"Wants a bug: the gate latch is loose.","request":"asked","title":"Gate latch loose","priority":"medium","milestone":"none","label":"bug"}
 "make a ticket to plan the harvest party" -> {"heard":"Harvest is part of what the ticket is about, not a destination.","request":"asked","title":"Plan the harvest party","priority":"medium","milestone":"none","label":"chore"}
 "make a ticket with no priority to oil the hinges" -> {"heard":"Asks for no priority.","request":"asked","title":"Oil the hinges","priority":"none","milestone":"none","label":"chore"}
 "don't file a ticket about the compost" -> {"heard":"Says not to file a ticket.","request":"negated","title":"","priority":"medium","milestone":"none","label":"chore"}
@@ -54,7 +57,7 @@ fn system() -> String {
         "You read one spoken request to make a ticket in a project's backlog and answer with the ticket as JSON.\n\
 First write heard: one short sentence saying what the speaker wants made, and anything they say not to do. Then decide request: asked (the speaker tells you to make a ticket), negated (they say NOT to: \"don't file a ticket for X\"), reported, hypothetical (\"should we\", \"maybe\") or unclear. Only asked makes a ticket.\n\
 Fields:\n\
-- title: the ticket's subject, in the speaker's own words. Drop only the words that ask for the ticket (\"make a ticket\", \"file a bug on\"), the destination and the priority phrases, and capitalise the first letter. Add no word the speaker did not say. Empty when the request is not asked.\n\
+- title: the ticket's subject as a ticket title, in the speaker's own words. Drop the words that ask for the ticket (\"make a ticket\", \"file a bug on\"), the destination and the priority phrases, a leading \"about\", and the \"being\" of \"X being Y\" (\"about the gate being stuck\" is \"Gate stuck\"); capitalise the first letter. Add no word the speaker did not say. Empty when the request is not asked.\n\
 - priority: one of {}. medium unless the words ask for a priority; only the words \"no priority\" or \"without a priority\" ask for none. A priority word that belongs to the ticket's subject (\"fix the urgent alarm\") is not a request: the title keeps it and the priority is medium. A negated priority (\"not urgent\", \"not high priority\") is medium, never none, unless another priority is asked for (\"low priority, not urgent\" is low); no mention at all is medium.\n\
 - milestone: one of the board's open milestones, or {NO_MILESTONE}. Only a milestone said as the ticket's destination (\"in the harvest milestone\", \"add one to X\", \"for X\" right after the request) counts. A milestone name that belongs to the ticket's subject is not a destination: the title keeps it and the milestone is {NO_MILESTONE}.\n\
 - label: one of {}. bug for something broken, refactor for restructuring code, chore for upkeep, else feature.\n\
@@ -164,7 +167,7 @@ async fn capture(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
         (m, Some(names)) if names.iter().any(|n| n == m) => Some(m.to_string()),
         _ => return Err(UNCLEAR.into()),
     };
-    let title = faithful(&read.title, &said).ok_or(UNCLEAR)?;
+    let title = faithful(&unbeing(&read.title), &said).ok_or(UNCLEAR)?;
     if repeats(&title, &said, &read.priority, milestone.as_deref()) {
         return Err(UNCLEAR.into());
     }
@@ -193,6 +196,19 @@ fn repeats(title: &str, said: &str, priority: &str, milestone: Option<&str>) -> 
     };
     milestone.is_some_and(|m| only_in_title(&words(m)))
         || !["medium", "none"].contains(&priority) && only_in_title(priority)
+}
+
+/// `title` without the "being" of "X being Y": a title says "Raymarcher slow",
+/// and the prompt alone did not hold the model to it (a grammar that forbade
+/// the word made it spell "be" or "being_slow" instead).
+// ponytail: also drops it from "Stop being logged out"; a part-of-speech check if that is ever said.
+fn unbeing(title: &str) -> String {
+    let mut words = title.split_whitespace();
+    let first = words.next().into_iter();
+    first
+        .chain(words.filter(|w| !w.eq_ignore_ascii_case("being")))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `title` cut on a word boundary to fit, with its first letter capitalised,
@@ -303,6 +319,24 @@ mod tests {
                 title, milestone, ..
             }) => assert_eq!((title.as_str(), milestone), ("Fix the font", None)),
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_title_never_keeps_the_being_of_x_being_y() {
+        let said = "add a ticket to ex about the raymarcher being slow on the knight scene";
+        for (model, want) in [
+            (
+                "The raymarcher being slow on the knight scene",
+                "The raymarcher slow on the knight scene",
+            ),
+            ("Raymarcher BEING slow", "Raymarcher slow"),
+            ("being slow", "Being slow"),
+        ] {
+            match go(said, read(model, "medium", "none", "bug")).await {
+                Ok(Write::Capture { title, .. }) => assert_eq!(title, want, "{model}"),
+                other => panic!("{model}: {other:?}"),
+            }
         }
     }
 

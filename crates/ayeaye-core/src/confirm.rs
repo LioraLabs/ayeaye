@@ -292,8 +292,19 @@ pub struct Clarification {
 
 impl Clarification {
     /// "Did you mean A, or B?", prefixed with what was heard when it was a name.
+    /// Two options that sound alike are told apart by their kinds.
     pub fn question(&self) -> String {
-        let said = self.options.iter().map(route::spoken).collect::<Vec<_>>();
+        let mut said = self.options.iter().map(route::spoken).collect::<Vec<_>>();
+        if let [a, b] = &said[..]
+            && route::normalise(a) == route::normalise(b)
+        {
+            said = self
+                .options
+                .iter()
+                .zip(&said)
+                .map(|(o, name)| format!("the {name} {}", o.kind))
+                .collect();
+        }
         let ask = format!("Did you mean {}?", said.join(", or "));
         match &self.heard {
             Some(h) => format!("I heard \"{h}\". {ask}"),
@@ -495,6 +506,19 @@ mod tests {
         assert_eq!(
             clarify(Some("sdf kid")).question(),
             "I heard \"sdf kid\". Did you mean SDF Kit, or immich?"
+        );
+    }
+
+    #[test]
+    fn two_options_that_sound_alike_are_told_apart_by_kind() {
+        let mut c = clarify(None);
+        c.options = vec![
+            Target::service("deadwood"),
+            Target::project("DEAD", "Deadwood"),
+        ];
+        assert_eq!(
+            c.question(),
+            "Did you mean the deadwood service, or the Deadwood project?"
         );
     }
 

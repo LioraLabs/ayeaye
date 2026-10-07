@@ -30,7 +30,7 @@ use ayeaye_core::confirm::{Clarification, Confirmed, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
     ASK_BELOW, CANCEL, CHECKOUT, HOST, LAST_ANSWER, MILESTONE, PANE, SCHEDULE, SERVICE, Target,
-    UNREAD, asked, choose, heard, intent, normalise, should_ask,
+    UNREAD, asked, choose, heard, intent, normalise, should_ask, spoken,
 };
 use ayeaye_core::turns::follow_up;
 use serde_json::Value;
@@ -607,6 +607,59 @@ pub(super) fn choice(names: &[String]) -> Option<String> {
 pub(super) const TEXT_RULES: &str = "heard ::= [^\"\\\\\\x00-\\x1f]{1,200}\n\
      text ::= ([^\"\\\\\\x00-\\x1f] | \"\\\\\" [\"\\\\])+";
 
+/// Room for the first few words [`starts`] answers with.
+const START_TOKENS: usize = 40;
+
+/// Where the model, told by `system` what to look for, hears it start in
+/// `one`: its first words as `{"starts": ...}`, `""` when it heard none, `None`
+/// when there is no model or its answer could not be read. The words saved
+/// are then the user's own, found with [`from`].
+pub(super) async fn starts(ctx: &Ctx, system: &str, one: &str) -> Option<String> {
+    let phraser = ctx.phraser.as_ref()?;
+    let grammar = format!(
+        "root ::= {} text? {}\n{TEXT_RULES}",
+        crate::phrase::lit("{\"starts\":\""),
+        crate::phrase::lit("\"}")
+    );
+    let left = ctx.deadline.saturating_duration_since(Instant::now());
+    let reply = phraser
+        .constrained(
+            system,
+            &format!("They said: {one}"),
+            &grammar,
+            START_TOKENS,
+            left,
+        )
+        .await
+        .ok()?;
+    let read: serde_json::Value = serde_json::from_str(reply.trim()).ok()?;
+    read["starts"].as_str().map(String::from)
+}
+
+/// `one` from the word where `start`'s words are first said in a row, to the
+/// end; `None` when they never are.
+pub(super) fn from(one: &str, start: &str) -> Option<String> {
+    use ayeaye_core::confirm::words;
+    let want = words(start);
+    let want: Vec<&str> = want.split_whitespace().collect();
+    let said: Vec<&str> = one.split_whitespace().collect();
+    let keyed: Vec<(usize, String)> = said
+        .iter()
+        .enumerate()
+        .flat_map(|(i, w)| {
+            words(w)
+                .split_whitespace()
+                .map(|t| (i, t.to_string()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let at = keyed.windows(want.len().max(1)).find(|run| {
+        !want.is_empty() && run.iter().map(|(_, t)| t.as_str()).eq(want.iter().copied())
+    })?[0]
+        .0;
+    Some(said[at..].join(" "))
+}
+
 /// The label names of one project; `Err` when they cannot be read.
 pub(super) async fn label_names(ctx: &Ctx, project: &str) -> Result<Vec<String>, String> {
     let text = ctx
@@ -1180,7 +1233,7 @@ impl Pipeline {
         let target_p = if followed.is_some() {
             1.0
         } else {
-            routed.target_p
+            sure_of_place(&routed, &targets)
         };
         if let Some(id) = &followed {
             out.trace.target = Some(id.clone());
@@ -1499,12 +1552,16 @@ fn ask(
     text: &str,
 ) -> Option<(String, Option<Clarification>)> {
     if !targetless && routed.target_p < ASK_BELOW {
-        let options: Vec<Target> = routed
+        let mut options: Vec<Target> = Vec::new();
+        for t in routed
             .targets
             .iter()
-            .filter_map(|(id, _)| targets.iter().find(|t| &t.id == id).cloned())
-            .take(2)
-            .collect();
+            .filter_map(|(id, _)| targets.iter().find(|t| &t.id == id))
+        {
+            if options.len() < 2 && !options.iter().any(|o| one_place(o, t)) {
+                options.push(t.clone());
+            }
+        }
         if options.len() < 2 {
             return None;
         }
@@ -1525,6 +1582,31 @@ fn ask(
         [a, b] => Some((format!("Did you mean {a}, or {b}?"), None)),
         _ => None,
     }
+}
+
+/// A project and the checkout it is known by: one place, said one way, so
+/// never two options of one question.
+fn one_place(a: &Target, b: &Target) -> bool {
+    let kinds = ["project", CHECKOUT];
+    kinds.contains(&a.kind.as_str())
+        && kinds.contains(&b.kind.as_str())
+        && normalise(&spoken(a)) == normalise(&spoken(b))
+}
+
+/// How sure the router is of the place its target names: the target's
+/// probability plus that of every other target that is [`one_place`] with it.
+fn sure_of_place(routed: &Routed, targets: &[Target]) -> f64 {
+    let find = |id: &str| targets.iter().find(|t| t.id == id);
+    let Some(top) = routed.target.as_deref().and_then(find) else {
+        return routed.target_p;
+    };
+    let others: f64 = routed
+        .targets
+        .iter()
+        .filter(|(id, _)| *id != top.id && find(id).is_some_and(|t| one_place(top, t)))
+        .map(|(_, p)| p)
+        .sum();
+    (routed.target_p + others).min(1.0)
 }
 
 pub(super) const WHICH: &str = "\u{0}which\u{0}";
@@ -1698,6 +1780,51 @@ mod tests {
 
     fn ids(targets: &[Target]) -> Vec<&str> {
         targets.iter().map(|t| t.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_project_and_its_checkout_are_one_option_and_one_place() {
+        let targets = vec![
+            Target::checkout("sdfkit"),
+            Target::project("SDFKIT", "sdfkit"),
+            Target::checkout("sdfkit-oss"),
+            Target::service("deadwood"),
+            Target::project("DEAD", "Deadwood"),
+        ];
+        let routed = |top: &str, ps: &[(&str, f64)]| Routed {
+            intent: "spawn_agent".into(),
+            target: Some(top.into()),
+            agent: None,
+            intent_p: 0.99,
+            target_p: ps[0].1,
+            shortlist: vec![],
+            intents: vec![],
+            targets: ps.iter().map(|(id, p)| (id.to_string(), *p)).collect(),
+        };
+        let sdf = routed(
+            "checkout:sdfkit",
+            &[
+                ("checkout:sdfkit", 0.58),
+                ("project:SDFKIT", 0.23),
+                ("checkout:sdfkit-oss", 0.19),
+            ],
+        );
+        // Sure of the place, so nothing is asked.
+        assert!((sure_of_place(&sdf, &targets) - 0.81).abs() < 1e-9);
+        // Asked anyway, the two options are different places.
+        let (said, _) = ask(&sdf, &targets, false, "x").unwrap();
+        assert_eq!(said, "Did you mean sdfkit, or sdfkit-oss?");
+        // A service is somewhere else: still asked, by kind.
+        let dead = routed(
+            "service:deadwood",
+            &[("service:deadwood", 0.48), ("project:DEAD", 0.32)],
+        );
+        assert_eq!(sure_of_place(&dead, &targets), 0.48);
+        let (said, _) = ask(&dead, &targets, false, "x").unwrap();
+        assert_eq!(
+            said,
+            "Did you mean the deadwood service, or the Deadwood project?"
+        );
     }
 
     #[test]

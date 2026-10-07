@@ -1793,7 +1793,12 @@ async fn a_near_duplicate_checkout_is_asked_about_and_the_answer_finishes_the_sp
     };
     let f = Fixture::serve(root.clone(), Manager::route(pipeline, limits)).await;
 
-    let v = say(&f, "start a codex on gyroid to add a gyroid primitive").await;
+    // The sibling's whole name is said too, so the router's gyroid is asked about.
+    let v = say(
+        &f,
+        "start a codex on gyroid spike to add a gyroid primitive",
+    )
+    .await;
     assert_eq!(last(&v)["text"], "Did you mean gyroid, or gyroid-spike?");
     assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
     let asked = fakes.kev().len();

@@ -10,7 +10,9 @@ use std::time::Instant;
 
 use ayeaye_core::confirm::Write;
 use ayeaye_core::http::route::SPAWN;
-use ayeaye_core::route::{CHECKOUT, HOST, SERVICE, SPAWN_AGENT, Target, shortlist, spoken};
+use ayeaye_core::route::{
+    CHECKOUT, HOST, SERVICE, SPAWN_AGENT, Target, normalise, shortlist, spoken,
+};
 use serde_json::json;
 
 use super::{App, Ctx, Writer};
@@ -115,7 +117,10 @@ pub(super) fn place(ctx: &Ctx, target: Option<&Target>) -> Result<(String, Strin
         .filter(|t| t.kind == CHECKOUT && t.tail().starts_with(&format!("{checkout}-")))
         .cloned()
         .collect();
+    // Its own name said, and no sibling's whole name: "the loom checkout" is loom.
+    let exact = says(&ctx.text, &checkout) && !siblings.iter().any(|t| says(&ctx.text, t.tail()));
     if named
+        && !exact
         && let Some((best, _)) = shortlist(&ctx.text, &[], &siblings, None, 1).first()
         && !chosen(ctx, &checkout)
     {
@@ -123,6 +128,19 @@ pub(super) fn place(ctx: &Ctx, target: Option<&Target>) -> Result<(String, Strin
         return Err(super::which(target, sibling));
     }
     Ok((root.join(&checkout).display().to_string(), checkout))
+}
+
+/// Whether `name` was said in `text` as words in a row, however they were
+/// spaced: "sdf kit" says sdfkit, "deadwood spike" says deadwood-spike.
+fn says(text: &str, name: &str) -> bool {
+    let (said, name) = (normalise(text), normal(name));
+    (0..said.len()).any(|i| {
+        let mut run = String::new();
+        said[i..].iter().any(|w| {
+            run.push_str(w);
+            run == name
+        })
+    }) && !name.is_empty()
 }
 
 /// The checkout a project (by name or key) is known as.
@@ -313,7 +331,7 @@ pub(super) mod tests {
     #[test]
     fn near_duplicates_ask_which_of_the_two_likeliest() {
         let c = ctx(
-            SAID,
+            "spin up a codex on the deadwood spike to look at the combat bug",
             checkouts(&["deadwood", "deadwood-m4-combat-core", "deadwood-spike"]),
         );
         let t = Target::checkout("deadwood");
@@ -321,6 +339,37 @@ pub(super) mod tests {
             place(&c, Some(&t)),
             Err(super::super::which(&t, &Target::checkout("deadwood-spike")))
         );
+    }
+
+    #[test]
+    fn a_checkout_named_exactly_is_chosen_without_asking() {
+        let names = &["loom", "loom-playground", "sdfkit", "sdfkit-oss"];
+        for (said, name) in [
+            ("launch a codex agent in the loom checkout", "loom"),
+            ("start claude on sdf kit to add a torus", "sdfkit"),
+            ("fire up claude on sdfkit", "sdfkit"),
+        ] {
+            let c = ctx(said, checkouts(names));
+            let t = Target::checkout(name);
+            assert_eq!(
+                place(&c, Some(&t)),
+                Ok((format!("/dev/root/{name}"), name.to_string())),
+                "{said}"
+            );
+        }
+        // A sibling's whole name said too: the router may have it wrong, so ask.
+        let c = ctx("start claude on the loom playground", checkouts(names));
+        let t = Target::checkout("loom");
+        assert_eq!(
+            place(&c, Some(&t)),
+            Err(super::super::which(
+                &t,
+                &Target::checkout("loom-playground")
+            ))
+        );
+        // Part of the name is not the name.
+        let c = ctx("start claude on the sdf", checkouts(names));
+        assert!(place(&c, Some(&Target::checkout("sdfkit"))).is_err());
     }
 
     #[test]
@@ -466,7 +515,7 @@ pub(super) mod tests {
     #[test]
     fn the_base_checkout_is_chosen_by_answering_which_one() {
         let names = &["deadwood", "deadwood-m4-combat-core", "deadwood-spike"];
-        let mut c = ctx("deadwood", checkouts(names));
+        let mut c = ctx("start a codex on deadwood spike", checkouts(names));
         let t = Target::checkout("deadwood");
         assert!(place(&c, Some(&t)).is_err());
         // The user just answered the question that named it.

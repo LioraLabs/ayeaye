@@ -437,20 +437,20 @@ mod tests {
     use Outcome::*;
 
     /// Written from the rules, not from the code's output: a checkout the
-    /// user named that has `-` siblings asks which one, a project or issue means
+    /// user named that has `-` siblings asks which one unless its own name was
+    /// said and no sibling's whole name was, a project or issue means
     /// its main checkout, homelab work (and a service or host) goes to the
     /// homelab checkout, pi is refused for a spawn, out of scope names a
     /// place only when an utterance carries a project, service or host's exact
     /// name, and chat is never handed off.
     const EXPECTED: &[(&str, Outcome)] = &[
-        ("uc9-01", Ask),
-        // The label says unambiguous, but sdfkit has `-` siblings in the candidates, so it asks.
-        ("uc9-02", Ask),
+        ("uc9-01", Propose("deadwood")),
+        ("uc9-02", Propose("sdfkit")),
         ("uc9-03", Refuse),
         ("uc9-04", Propose("deadwood-m4-combat-core")),
         ("uc9-05", Propose("cook")),
-        ("uc9-06", Ask),
-        ("uc17-06", Ask),
+        ("uc9-06", Propose("git-canvas")),
+        ("uc17-06", Propose("ayeaye")),
         ("uc15-01", Propose("nas-management")),
         ("uc15-02", NoPlace),
         ("uc15-03", Propose("nas-management")),
@@ -462,9 +462,9 @@ mod tests {
         ("uc19-01", Propose("nas-management")),
         ("uc19-02", Propose("nas-management")),
         ("uc19-03", NoPlace),
-        ("uc19-04", Ask),
+        ("uc19-04", Propose("ayeaye")),
         ("uc19-05", Chat),
-        ("uc19-06", Ask),
+        ("uc19-06", Propose("ayeaye")),
         ("uc19-07", NoPlace),
     ];
 

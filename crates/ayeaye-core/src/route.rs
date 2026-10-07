@@ -705,6 +705,19 @@ pub fn choose(answer: &str, options: &[Target]) -> Option<usize> {
     {
         return None;
     }
+    // "the deadwood project" when both are called deadwood: the kind tells
+    // them apart, unless an ordinal says which ("the other project").
+    let ordinal = words
+        .iter()
+        .any(|w| FIRST.contains(w) || SECOND.contains(w));
+    let kinded: Vec<usize> = (0..options.len())
+        .filter(|&i| words.contains(&options[i].kind.as_str()))
+        .collect();
+    if let ([i], false) = (&kinded[..], ordinal)
+        && hits.iter().all(|&h| h == hits[0])
+    {
+        return Some(*i);
+    }
     // "deadwood" when the other is "deadwood-spike": the answer is all of one
     // option's own name, which the other only contains.
     let whole: Vec<usize> = (0..options.len())
@@ -1323,6 +1336,22 @@ mod tests {
             ("tell the loom agent to stop", None),
             ("loom", Some(0)),
             ("the loom one", Some(0)),
+        ] {
+            assert_eq!(choose(answer, &pair), want, "{answer}");
+        }
+    }
+
+    #[test]
+    fn the_kind_answers_between_two_options_named_alike() {
+        let pair = [
+            Target::service("deadwood"),
+            Target::project("DEAD", "Deadwood"),
+        ];
+        for (answer, want) in [
+            ("the project", Some(1)),
+            ("deadwood service", Some(0)),
+            ("the deadwood project please", Some(1)),
+            ("the first one", Some(0)),
         ] {
             assert_eq!(choose(answer, &pair), want, "{answer}");
         }
