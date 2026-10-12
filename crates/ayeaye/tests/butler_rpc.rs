@@ -378,6 +378,7 @@ async fn routed(router_port: Option<u16>) -> (Fixture, Fakes) {
         confirmation: Duration::from_secs(1),
         route: Duration::from_secs(20),
         notice: Duration::from_secs(60),
+        ..Limits::default()
     };
     routed_with(router_port, limits).await
 }
@@ -533,6 +534,41 @@ async fn every_turn_and_its_outcome_is_logged_for_retraining() {
     );
     assert_eq!(lines[1]["event"], "no");
     assert!(lines[1]["at"].as_u64().unwrap() >= turn["at"].as_u64().unwrap());
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_request_after_a_silence_starts_a_new_conversation() {
+    let (f, fakes) = routed_with(
+        None,
+        Limits {
+            confirmation: Duration::from_secs(30),
+            route: Duration::from_secs(20),
+            notice: Duration::from_secs(60),
+            idle: Duration::from_millis(300),
+        },
+    )
+    .await;
+    say(&f, "look up the open montage repo").await;
+    say_again(&f, "how is sdf kit going").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    say_again(&f, "How's SDF kit going?").await;
+
+    let turns: Vec<Value> = std::fs::read_to_string(fakes.root.join("state/butler/turns.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(turns.len(), 3, "{turns:?}");
+    assert_eq!(turns[1]["stale"], false);
+    assert!(!turns[1]["history"].as_array().unwrap().is_empty());
+    assert_eq!(turns[2]["stale"], true);
+    assert_eq!(turns[2]["history"], json!([]));
+    // Neither the router nor the phraser hears the old conversation.
+    let state = fakes.kev().last().unwrap()["state"].to_string();
+    assert!(!state.contains("montage"), "{state}");
+    let phrased = fakes.phrased().last().unwrap()["messages"].to_string();
+    assert!(!phrased.contains("montage"), "{phrased}");
     f.close().await;
 }
 
@@ -784,6 +820,7 @@ async fn a_blog_idea_is_read_back_and_appended_only_after_a_yes() {
         confirmation: Duration::from_secs(30),
         route: Duration::from_secs(20),
         notice: Duration::from_secs(60),
+        ..Limits::default()
     };
     let f = Fixture::serve(root.clone(), Manager::route(pipeline, limits)).await;
     fakes.script(json!({"intent": {"blog_idea": 0.9, "status": 0.1}}));
@@ -917,6 +954,7 @@ async fn a_cold_router_announces_itself_and_the_notice_clears_when_settled() {
             confirmation: Duration::from_secs(1),
             route: Duration::from_secs(20),
             notice: Duration::from_millis(300),
+            ..Limits::default()
         },
     )
     .await;
@@ -948,6 +986,7 @@ async fn a_route_request_has_its_own_time_limit() {
             confirmation: Duration::from_secs(1),
             route: Duration::from_millis(300),
             notice: Duration::from_secs(60),
+            ..Limits::default()
         },
     )
     .await;
@@ -1035,6 +1074,7 @@ async fn an_interrupted_request_never_speaks_after_the_next_one() {
             confirmation: Duration::from_secs(1),
             route: Duration::from_secs(20),
             notice: Duration::from_secs(1),
+            ..Limits::default()
         },
     )
     .await;
@@ -1188,6 +1228,7 @@ impl Shell {
                 confirmation,
                 route: Duration::from_secs(20),
                 notice: Duration::from_secs(60),
+                ..Limits::default()
             },
         );
         let f =
@@ -1469,6 +1510,7 @@ async fn a_satellite_pane_is_typed_into_through_the_hub() {
             confirmation: Duration::from_secs(30),
             route: Duration::from_secs(20),
             notice: Duration::from_secs(60),
+            ..Limits::default()
         },
     );
     let mut hub = settings();
@@ -1632,6 +1674,7 @@ async fn a_spawn_is_read_back_and_started_only_after_a_yes() {
             confirmation: Duration::from_secs(30),
             route: Duration::from_secs(20),
             notice: Duration::from_secs(60),
+            ..Limits::default()
         },
     );
     let f = Fixture::serve_with(
@@ -1790,6 +1833,7 @@ async fn a_near_duplicate_checkout_is_asked_about_and_the_answer_finishes_the_sp
         confirmation: Duration::from_secs(30),
         route: Duration::from_secs(20),
         notice: Duration::from_secs(60),
+        ..Limits::default()
     };
     let f = Fixture::serve(root.clone(), Manager::route(pipeline, limits)).await;
 

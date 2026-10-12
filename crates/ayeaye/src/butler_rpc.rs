@@ -23,6 +23,8 @@ pub const MAX_TEXT: usize = 16 * 1024;
 const MAX_MESSAGES: usize = 128;
 /// Only this much of the conversation rides along with a request.
 const SEED_TEXT: usize = 600;
+/// A request after this long a silence starts a new conversation.
+const IDLE: Duration = Duration::from_secs(10 * 60);
 
 /// Deadlines are explicit so process tests can exercise real timeouts quickly.
 #[derive(Clone, Copy)]
@@ -32,6 +34,8 @@ pub struct Limits {
     pub route: Duration,
     /// How long a route-path request runs before it says models are loading.
     pub notice: Duration,
+    /// The silence after which a request starts a new conversation.
+    pub idle: Duration,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -39,6 +43,7 @@ impl Default for Limits {
             confirmation: Duration::from_secs(120),
             route: Duration::from_secs(120),
             notice: Duration::from_secs(3),
+            idle: IDLE,
         }
     }
 }
@@ -50,6 +55,8 @@ pub struct Message {
     error: bool,
     stop_reason: Option<String>,
     truncated: bool,
+    #[serde(skip)]
+    at: Instant,
 }
 #[derive(Clone, Serialize)]
 pub struct Submission {
@@ -92,6 +99,9 @@ struct State {
     /// The material behind the last settled answer; bounded by the pipeline
     /// and dropped on reset.
     material: Option<String>,
+    /// Where the current conversation began: older messages stay on screen
+    /// but never ride along with a request.
+    since: Instant,
 }
 impl State {
     fn id(&mut self) -> String {
@@ -169,6 +179,7 @@ impl State {
             error,
             stop_reason: value["stopReason"].as_str().map(|s| clip(s, 128).0),
             truncated,
+            at: Instant::now(),
         });
     }
 }
@@ -233,6 +244,7 @@ impl Manager {
                 slot: Slot::default(),
                 sending: None,
                 material: None,
+                since: Instant::now(),
             })),
             route,
             limits,
@@ -331,6 +343,18 @@ impl Manager {
                         "Butler is still processing the previous request".into(),
                     ));
                 }
+                // After a silence the request starts fresh: nothing pending,
+                // no history, no material.
+                let stale = s
+                    .view
+                    .messages
+                    .back()
+                    .is_some_and(|m| m.at.elapsed() > self.limits.idle);
+                if stale {
+                    s.slot.clear();
+                    s.material = None;
+                    s.since = Instant::now();
+                }
                 let now = now_ms();
                 let pending = s.slot.current(now).map(|(p, _)| p.clone());
                 let said = confirm::reply(&request.text);
@@ -389,7 +413,7 @@ impl Manager {
                     .view
                     .messages
                     .iter()
-                    .filter(|m| !m.error && !m.text.trim().is_empty())
+                    .filter(|m| m.at >= s.since && !m.error && !m.text.trim().is_empty())
                     .filter_map(|m| {
                         let who = match m.role.as_str() {
                             "user" => "user",
@@ -431,6 +455,7 @@ impl Manager {
                             "event": "turn",
                             "text": text,
                             "history": history,
+                            "stale": stale,
                             "resumed": resumed,
                             "trace": answer.trace,
                             "reply": answer.reply,

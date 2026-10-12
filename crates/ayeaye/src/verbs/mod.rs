@@ -1306,6 +1306,7 @@ impl Pipeline {
         let failed = &relevant(failed, intent);
         let (text, turns) = (ctx.text.as_str(), ctx.turns.as_slice());
         let target = target.as_ref();
+        let spoken = |failed: &[String]| incomplete(&needed(failed, target, turns));
         let begun = Instant::now();
         // A new answer: it replaces the material it was asked after.
         out.material = None;
@@ -1322,7 +1323,7 @@ impl Pipeline {
             merge(&mut failed, lifted);
             let mut said = match proposed {
                 Ok(write) => {
-                    let warning = incomplete(&failed);
+                    let warning = spoken(&failed);
                     out.proposal = Some(write);
                     return warned(&warning, &readback);
                 }
@@ -1342,7 +1343,7 @@ impl Pipeline {
                     }
                 },
             };
-            said.push_str(&incomplete(&failed));
+            said.push_str(&spoken(&failed));
             return said;
         }
         let Some(verb) = VERBS.iter().find(|v| v.intent == intent) else {
@@ -1383,7 +1384,7 @@ impl Pipeline {
                         .collect::<String>()
                         .trim_end_matches('.')
                 );
-                said.push_str(&incomplete(failed));
+                said.push_str(&spoken(failed));
                 return said;
             }
         };
@@ -1423,7 +1424,7 @@ impl Pipeline {
             out.trace.draft = Some(r.draft);
             out.trace.rejected = Some(r.why);
         }
-        said.push_str(&incomplete(&failed));
+        said.push_str(&spoken(&failed));
         said
     }
 
@@ -1462,6 +1463,38 @@ fn incomplete(failed: &[String]) -> String {
         );
     }
     said
+}
+
+/// The failed sources worth saying: an unread host is said when the answer
+/// needed it (no target, so every host counts, or a pane on that host), never
+/// for a pane on another host, and otherwise only if this conversation has
+/// not heard it yet.
+// ponytail: "heard" is read from the turns that ride along, so a host said
+// further back, or past a turn's clipped length, is said again.
+fn needed(failed: &[String], target: Option<&Target>, turns: &[String]) -> Vec<String> {
+    let heard = |host: &str| {
+        turns.iter().any(|t| {
+            t.split("I can't reach ").skip(1).any(|r| {
+                r.split('.')
+                    .next()
+                    .unwrap_or("")
+                    .split(" or ")
+                    .any(|h| h == host)
+            })
+        })
+    };
+    failed
+        .iter()
+        .filter(|f| match f.strip_prefix(PANES_ON) {
+            Some(host) => match target {
+                None => true,
+                Some(t) if t.kind == PANE => t.id.ends_with(&format!("@{host}")),
+                Some(_) => !heard(host),
+            },
+            None => true,
+        })
+        .cloned()
+        .collect()
 }
 
 /// The hosts among failed sources whose panes could not be read.
@@ -2054,6 +2087,46 @@ mod tests {
         let said = kite_status("true").await;
         assert_eq!(said.matches("I can't reach mini.").count(), 1, "{said}");
         assert!(!said.contains("Couldn't read"), "{said}");
+    }
+
+    #[test]
+    fn an_unread_host_is_said_when_needed_or_once_a_conversation() {
+        let failed: Vec<String> = ["issues", "panes on mini"].map(String::from).into();
+        let local = Target::pane(None, "deadwood", "4", "%12", "codex agent");
+        let remote = Target::pane(Some("mini"), "loom", "1", "%9", "claude agent");
+        let project = Target::project("KITE", "kite");
+        let heard = [
+            "user: hi".to_string(),
+            "butler: Done. I can't reach workmac or mini.".to_string(),
+        ];
+        assert_eq!(needed(&failed, None, &heard), failed);
+        assert_eq!(needed(&failed, Some(&remote), &heard), failed);
+        assert_eq!(needed(&failed, Some(&local), &[]), ["issues"]);
+        assert_eq!(needed(&failed, Some(&project), &[]), failed);
+        assert_eq!(needed(&failed, Some(&project), &heard), ["issues"]);
+    }
+
+    #[tokio::test]
+    async fn an_unread_host_already_heard_is_not_said_again() {
+        let (cliban, _) = fakes::script("relevant-act", "cliban", "true");
+        let app = fake_daemon(vec![("/api/overview", OVERVIEW.to_string())]).await;
+        let settings = crate::butler::Settings::resolve(|_| None, "");
+        let pipeline = Pipeline::from_settings(&settings, cliban.display().to_string())
+            .unwrap()
+            .with_app(Some(app))
+            .with_checkouts(None);
+        let kite = vec![
+            Target::project("KITE", "kite"),
+            Target::project("TOY", "toy"),
+        ];
+        let asked = clarification("status", "how is kite going", kite, None);
+        let history = ["butler: Kite is quiet. I can't reach mini.".to_string()];
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let said = pipeline
+            .resume(asked, "kite", &history, None, deadline)
+            .await
+            .reply;
+        assert!(!said.contains("I can't reach"), "{said}");
     }
 
     #[tokio::test]
