@@ -202,6 +202,10 @@ try{
   await page.locator('#carLeave').scrollIntoViewIfNeeded();
   await page.locator('#carLeave').click();
   assert.equal(await page.locator('#spaces').isVisible(),true);
+  await page.goto('http://ayeaye.test/?talk=1');
+  await page.locator('#voiceStart[data-state=listening]').waitFor();
+  assert.equal(new URL(page.url()).search,'','talk=1 is dropped so a reload does not re-listen');
+  assert.equal(JSON.parse(fs.readFileSync(root+'/share/manifest.webmanifest','utf8')).shortcuts[0].url,'/?talk=1#butler');
   assert.deepEqual(errors,[]);
   console.log('PASS: Butler-first shell browser journeys completed.');
 }finally{await browser.close();}

@@ -19,3 +19,10 @@ dist/
 /target/
 !tests/butler-eval/templates/*.jsonl
 !tests/butler-eval/heard.jsonl
+.cook/
+.venv/
+venv/
+.pytest_cache/
+build/
+.env.local
+.ignore_this

@@ -3903,6 +3903,8 @@ if(location.pathname==='/message'){
   setMode('ov');          // Keep Work's sessions view ready behind Butler home.
   renderShell();
   followLocation();
+  // The home-screen "Talk to Butler" shortcut opens /?talk=1: go straight to listening.
+  if(carParams.get('talk')==='1'){history.replaceState(null,'','/#butler');showSection('butler',false);$('#voiceStart').click();}
   setInterval(loadPanes, 10000);
   // Only poll the pane while it is the visible view.
   pollTimer = setInterval(()=>{ if(!busy && !rec && mode==='term' && !$('#remoteArea').hidden) loadOut(); }, 2000);
