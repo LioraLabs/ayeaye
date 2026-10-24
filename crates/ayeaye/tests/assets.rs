@@ -469,7 +469,7 @@ finish({ok:true,json:async()=>({url:'https://paste.gilbert.haus/photo.png'})}); 
 assert.equal($('#draft').value,'other pane');
 sel='one'; renderComposer(); assert.equal($('#draft').value,'edited during upload\nhttps://paste.gilbert.haus/photo.png');
 $('#draft').value='share this\n\nparagraph'; rememberDraft();
-const sharing=$('#shareDrop').onclick(); await new Promise(resolve=>setImmediate(resolve));
+const sharing=uploadDrop('one',{kind:'share',name:'ayeaye-draft.txt',bytes:new Blob([rememberDraft().text])}); await new Promise(resolve=>setImmediate(resolve));
 assert.equal(sent.body,'share this\n\nparagraph');
 $('#draft').value+=' and continue'; rememberDraft();
 finish({ok:true,json:async()=>({url:'https://paste.gilbert.haus/draft.txt'})}); await new Promise(resolve=>setImmediate(resolve));
@@ -632,6 +632,9 @@ for(const symbols of [false,true])for(const shift of [false,true]){
 }
 assert.equal(chars.size,95);for(let code=32;code<=126;code++)assert.ok(chars.has(String.fromCharCode(code)));
 keyCtrl=true;renderKeyboard();assert.ok(buttons().every(b=>b.disabled),'Ctrl symbols are explicitly unavailable');
+// A draft still focused under the keys would reopen the phone keyboard on every tap.
+let blurred=false;$('#draft').blur=()=>{blurred=true};document.activeElement=$('#draft');
+keyMode='compact';classes.add('show');renderKeyboard();assert.ok(blurred,'keys take focus off the hidden draft');
 
 "#,
     );

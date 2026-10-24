@@ -393,13 +393,7 @@
   .row button.go{margin-left:auto;min-width:88px;border-color:transparent;
     background:var(--blue);color:var(--bg0);font-weight:700}
   button:disabled{opacity:.5;cursor:default;transform:none}
-  #dropMenu{position:relative}
-  #dropMenu summary{list-style:none;cursor:pointer;min-width:44px;min-height:44px;display:grid;place-items:center;
-    border:1px solid var(--line2);border-radius:var(--r-s);background:var(--panel2);font-size:20px}
-  #dropMenu summary::-webkit-details-marker{display:none}
-  #dropMenu .drop-options{position:absolute;bottom:52px;left:0;z-index:30;min-width:185px;
-    padding:6px;background:var(--panel);border:1px solid var(--line2);border-radius:var(--r-s);box-shadow:0 8px 24px #0006}
-  #dropMenu .drop-options button{display:block;width:100%;text-align:left;margin:2px 0}
+  #attachDrop{min-width:44px;min-height:44px;font-size:20px}
   #dropStatus{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
   #dropStatus a{color:var(--blue)}
   #dropStatus button{min-height:44px;margin-left:8px;background:var(--panel2);color:var(--fg);border:1px solid var(--line2);border-radius:var(--r-s);padding:4px 10px}
@@ -414,11 +408,11 @@
   #fullKeys .keys button{font-size:15px;touch-action:manipulation}
   #navpad button[aria-pressed="true"]{background:var(--blue);color:var(--bg0);border-color:var(--blue)}
   #compactKeys[hidden],#fullKeys[hidden]{display:none}
-  footer.full-keys #draft,footer.full-keys #draftLabel,footer.full-keys #draftHint,
-  footer.full-keys #draftError,footer.full-keys #dropStatus,footer.full-keys #dropMenu,
-  footer.full-keys #sendEnter{display:none}
-  footer.full-keys{max-height:75%}
-  footer.full-keys #navpad{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+  footer.keys-on #draft,footer.keys-on #draftLabel,footer.keys-on #draftHint,
+  footer.keys-on #draftError,footer.keys-on #dropStatus,footer.keys-on #attachDrop,
+  footer.keys-on #sendEnter{display:none}
+  footer.keys-on{max-height:75%}
+  footer.keys-on #navpad{min-height:0;overflow-y:auto;overscroll-behavior:contain}
   #ramble{border:1px solid var(--line2)!important}
   #rambleDialog{width:min(460px,calc(100% - 28px));max-height:90dvh;overflow:auto;
     color:var(--fg);background:var(--panel2);border:1px solid var(--line2);
@@ -435,10 +429,8 @@
   #rambleStatus.err{color:var(--danger-text)}
   body{height:100dvh;height:var(--app-height,100dvh);position:relative;top:var(--app-top,0px);overflow:hidden}
   #ov,#out,#tx{min-height:0}
-  #spaces{flex:none}
   footer{max-height:65%;min-height:0;flex-shrink:1;overflow:auto}
   body.compact header{padding-top:3px;padding-bottom:3px}
-  body.compact #spaces{padding-top:2px;padding-bottom:2px}
   body.compact footer{gap:4px;padding-top:6px;padding-bottom:6px}
   body.compact #draft{min-height:44px;max-height:80px}
   body.compact #draftHint{display:none}
@@ -629,8 +621,12 @@
   body.compact:has(#draft:focus) :is(header,#spaces){display:none}
   .mode{min-height:44px;padding:6px 9px}
   #ovstatus{position:static;width:auto;height:auto;clip-path:none;color:var(--danger-text);font-size:13px}
-  #spaces.app-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:none;border-top:1px solid var(--line);padding:6px 12px;background:var(--bg0)}
-  #spaces.app-nav a{display:flex;align-items:center;gap:7px;justify-content:center;min-height:44px;color:var(--muted);text-decoration:none;font-size:14px;border-radius:6px}
+  /* The sections live in a popover off the header so they cost no screen height. */
+  #spaces.app-nav{inset:56px 12px auto auto;margin:0;min-width:170px;gap:4px;padding:6px;color:var(--fg);background:var(--panel2);border:1px solid var(--line2);border-radius:var(--r-s);box-shadow:0 8px 24px #0006}
+  #spaces.app-nav:popover-open{display:grid}
+  #spacesOpen{display:flex;align-items:center;gap:6px;min-width:44px;min-height:44px;padding:0 10px;color:var(--fg);background:var(--panel2);border:1px solid var(--line2);border-radius:var(--r-s);font-size:14px}
+  #spacesOpen svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+  #spaces.app-nav a{display:flex;align-items:center;gap:7px;justify-content:flex-start;padding:0 12px;min-height:44px;color:var(--muted);text-decoration:none;font-size:14px;border-radius:6px}
   #spaces.app-nav a[aria-current=page]{background:var(--panel);color:var(--green)}
   .app-nav a:active,.attention-row:active{background:var(--panel)}
   body:not(.remote-open) footer{display:none}
@@ -646,9 +642,8 @@
   #dropsList a{color:var(--blue);display:inline-flex;align-items:center;min-height:44px;font-size:13px}
   #dropTargetHint{font-size:12px;overflow-wrap:anywhere}
   #dropsRambleStatus.err{color:var(--danger-text)}
-  body.compact #spaces.app-nav{padding-top:3px;padding-bottom:3px}
   body.car #spaces,body.car .shell-page,body.car #remoteArea,body.car #recordingDock{display:none}
-  @media(max-width:350px){.shell-page{padding-left:12px;padding-right:12px}#spaces.app-nav{padding-left:8px;padding-right:8px}}
+  @media(max-width:350px){.shell-page{padding-left:12px;padding-right:12px}}
   [data-work-scope]{max-width:145px;min-height:44px;font:13px var(--sans);color:var(--fg);background:var(--panel2);border:1px solid var(--line2);border-radius:6px;padding:0 8px}#workHeading{flex-wrap:wrap} .section-heading{flex-wrap:wrap}
   #workBoard{margin:8px 12px;border:1px solid var(--line);border-radius:8px;padding:0 10px}
   #workBoard summary,#crewPanel summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
@@ -678,6 +673,7 @@
   <span id="conn"><span class="dot" id="dot"></span><span id="connlbl">connecting</span></span>
   <span class="spacer"></span>
   <span id="host">…</span>
+  <button id="spacesOpen" type="button" popovertarget="spaces"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="sr">Sections: </span><span id="spacesLabel">Butler</span></button>
 </header>
 <main id="butlerHome" class="shell-page">
   <div class="section-heading"><span class="bot-title"><button id="voiceStart" class="bot" type="button" data-state="idle" aria-expanded="false" aria-controls="voiceControls" aria-label="Talk to Butler" title="Talk to Butler"><svg aria-hidden="true" viewBox="0 0 48 48">
@@ -794,13 +790,7 @@
   <div id="dropStatus" role="status" aria-live="polite" hidden></div>
   <input id="dropFile" type="file" hidden>
   <div class="row" id="actions">
-    <details id="dropMenu">
-      <summary aria-label="Attachments and sharing" title="Attachments and sharing">+</summary>
-      <div class="drop-options">
-        <button id="attachDrop" type="button">Attach file…</button>
-        <button id="shareDrop" type="button">Share draft as text</button>
-      </div>
-    </details>
+    <button id="attachDrop" type="button" aria-label="Attach file" title="Attach file">+</button>
     <button id="talk" type="button"><span id="talklbl">Dictate</span></button>
     <button id="kNav" type="button" aria-controls="navpad" aria-expanded="false">Keys</button>
     <button id="sendEnter" class="go" type="button">Send</button>
@@ -856,7 +846,7 @@
 </footer>
 
 <div id="recordingDock" hidden role="status"><span id="recordingTarget"></span><button id="stopDictation" type="button">Stop dictation</button></div>
-<nav id="spaces" class="app-nav" aria-label="App sections">
+<nav id="spaces" class="app-nav" popover aria-label="App sections">
   <a id="spaceButler" href="#butler" data-section="butler" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 2.8 6.2L21 12l-6.2 2.8L12 21l-2.8-6.2L3 12l6.2-2.8Z"/></svg>Butler</a>
   <a id="spaceAgents" href="#work" data-section="work"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="15" rx="3"/><path d="M8 6V3h8v3M3 12h18m-11 0v3h4v-3"/></svg>Work</a>
   <a id="spaceDrops" href="#drops" data-section="drops"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-12Z"/></svg>Drops</a>
@@ -910,7 +900,7 @@ function renderShell(){
   $('#dropsPage').hidden = appSection!=='drops';
   $('#remoteArea').hidden = !remote;
   document.querySelectorAll('#spaces [data-section]').forEach(a=>{
-    if(a.dataset.section===appSection) a.setAttribute('aria-current','page');
+    if(a.dataset.section===appSection){ a.setAttribute('aria-current','page'); $('#spacesLabel').textContent=a.textContent; }
     else a.removeAttribute('aria-current');
   });
   renderRecordingDock();
@@ -949,7 +939,7 @@ function followLocation(){
 }
 document.querySelectorAll('[data-section]').forEach(a=>a.onclick=event=>{
   if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  event.preventDefault(); showSection(a.dataset.section);
+  event.preventDefault(); if(a.closest('#spaces')) $('#spaces').hidePopover(); showSection(a.dataset.section);
   if(a.hasAttribute('data-sessions')) setMode('ov');
 });
 window.addEventListener('popstate',followLocation);
@@ -1047,7 +1037,10 @@ function renderDropsPage(){
   }
 }
 $('#dropsAttach').onclick=()=>$('#attachDrop').click();
-$('#dropsShare').onclick=()=>$('#shareDrop').click();
+$('#dropsShare').onclick=()=>{
+  const pane=sel, text=rememberDraft().text;
+  if(pane && text.trim()) uploadDrop(pane,{kind:'share',name:'ayeaye-draft.txt',bytes:new Blob([text],{type:'text/plain;charset=utf-8'})});
+};
 
 // ---- structured Butler conversation --------------------------------------
 const CHAT_TARGET = 'butler-chat';
@@ -1744,7 +1737,6 @@ function appendToDraft(pane, text){
 function renderDrop(){
   const pane = sel, drop = drops.get(pane), busy = !!drop?.busy;
   $('#attachDrop').disabled = !sel || busy;
-  $('#shareDrop').disabled = !sel || busy || !draftFor(sel).text.trim();
   const status = $('#dropStatus'); status.replaceChildren(); status.hidden = !drop;
   if(!drop) return;
   if(busy){ status.textContent = 'Uploading '+drop.name+'…'; return; }
@@ -1791,17 +1783,11 @@ async function uploadDrop(pane, drop){
   }catch(error){ drop.error=error.message || 'Upload failed; try again'; }
   finally{ drop.busy=false; if(sel===pane) renderComposer(); renderDropsPage(); }
 }
-$('#attachDrop').onclick=()=>{ attachPane=sel; $('#dropMenu').open=false; $('#dropFile').click(); };
+$('#attachDrop').onclick=()=>{ attachPane=sel; $('#dropFile').click(); };
 $('#dropFile').onchange=()=>{
   const file=$('#dropFile').files[0], pane=attachPane; $('#dropFile').value='';
   if(file && pane) uploadDrop(pane,{kind:'attach',name:file.name,bytes:file});
 };
-$('#shareDrop').onclick=()=>{
-  const pane=sel, text=rememberDraft().text; $('#dropMenu').open=false;
-  if(pane && text.trim()) uploadDrop(pane,{kind:'share',name:'ayeaye-draft.txt',bytes:new Blob([text],{type:'text/plain;charset=utf-8'})});
-};
-$('#dropMenu').addEventListener('keydown',event=>{ if(event.key==='Escape'){ $('#dropMenu').open=false; $('#dropMenu summary').focus(); } });
-document.addEventListener('pointerdown',event=>{ if(!$('#dropMenu').contains(event.target)) $('#dropMenu').open=false; });
 
 // There used to be a strip of pane chips above this, one per pane, scrolling
 // sideways. It said nothing the sessions list below it did not say better --
@@ -3701,9 +3687,11 @@ function renderKeyboard(){
   $('#keysCompact').setAttribute('aria-pressed', String(keyMode==='compact'));
   $('#keysFull').setAttribute('aria-pressed', String(keyMode==='full'));
   $('#compactKeys').hidden = keyMode!=='compact'; $('#fullKeys').hidden = keyMode!=='full';
-  const full = keyMode==='full' && $('#navpad').classList.contains('show');
-  $('footer').classList.toggle('full-keys', full);
-  $('#kNav').textContent = full ? 'Message' : 'Keys';
+  const on = $('#navpad').classList.contains('show');
+  $('footer').classList.toggle('keys-on', on);
+  // The draft is hidden while keys are on; left focused, every key tap reopens the phone keyboard.
+  if(on && document.activeElement===$('#draft')) $('#draft').blur();
+  $('#kNav').textContent = on ? 'Message' : 'Keys';
   for(const [id, on] of [['Shift',keyShift],['Ctrl',keyCtrl],['Alt',keyAlt],['Symbols',keySymbols]]){
     $('#key'+id).setAttribute('aria-pressed', String(on)); $('#key'+id).disabled = !sel;
   }

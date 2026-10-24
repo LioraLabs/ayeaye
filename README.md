@@ -288,9 +288,9 @@ The real-browser shell and chat checks use Chromium and boundary stubs:
 Playwright module and `AYEAYE_CHROMIUM` to the browser executable if needed;
 `AYEAYE_SCREENSHOTS` writes the rendered test views to a local directory.
 
-The composer's **+** menu offers **Attach file** and **Share draft as text**.
-Attach uploads the selected file (up to 10 MiB) to `https://paste.gilbert.haus`
-and adds its link to that pane's draft; it does not send the message. Share
+The composer's **+** button opens the file picker straight away. The chosen file
+(up to 10 MiB) uploads to `https://paste.gilbert.haus` and its link is added to
+that pane's draft; it does not send the message. **Share draft** on Drops
 uploads a snapshot and offers Open/Copy link while keeping your draft. Upload
 failures keep a Retry action, and switching panes preserves each upload's state.
 The authenticated, same-origin `POST /api/drop?name=...` endpoint keeps the

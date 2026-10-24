@@ -137,7 +137,7 @@ try{
   assert.equal(await input.inputValue(),'rejected draft');
   assert.equal(await page.locator('#chatSend').isDisabled(),true,'ambiguous send cannot be silently repeated');
   const sends=requests.filter(r=>r.path==='/api/butler/chat/send').length;
-  await page.locator('#spaceDrops').click();await page.locator('#spaceButler').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   assert.equal(requests.filter(r=>r.path==='/api/butler/chat/send').length,sends);
   await page.locator('#chatReview').click();
   sendMode='hold';await page.locator('#chatSend').click();
@@ -190,7 +190,7 @@ try{
   pollOffline=false;await page.locator('#chatPhase').getByText('idle',{exact:true}).waitFor();
   // Source hints add exact selected work only on request, never retarget the chat.
   await page.locator('#needsMe a').click();await page.getByLabel('Message ayeaye:shell').waitFor();
-  await page.locator('#draft').fill('pane draft');await page.locator('#spaceButler').click();
+  await page.locator('#draft').fill('pane draft');await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   await page.locator('#chatOptions summary').click();
   assert.match(await page.locator('#chatSource').textContent(),/ayeaye:shell · desk · desk\/one/);
   await input.fill('question');await page.locator('#chatAddSource').click();
@@ -198,47 +198,49 @@ try{
   // Dictation stays with Butler across sections and changed panes; it never sends.
   await page.getByRole('button',{name:'Dictate to Butler',exact:true}).click();
   await page.getByRole('button',{name:'Stop Butler dictation',exact:true}).waitFor();
-  await page.locator('#spaceAgents').click();await page.locator('#mOv').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();await page.locator('#mOv').click();
   await page.getByRole('button',{name:'open cook:tests',exact:true}).click();
-  await page.locator('#draft').fill('second pane draft');await page.locator('#spaceDrops').click();
+  await page.locator('#draft').fill('second pane draft');await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.locator('#stopDictation').click();await page.locator('#recordingDock').waitFor({state:'hidden'});
   assert.equal(new URLSearchParams(requests.filter(r=>r.path==='/api/dictate').at(-1).query).get('pane'),'');
-  await page.locator('#spaceAgents').click();assert.equal(await page.locator('#draft').inputValue(),'second pane draft');
-  await page.locator('#spaceButler').click();assert.match(await input.inputValue(),/captured words$/);
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();assert.equal(await page.locator('#draft').inputValue(),'second pane draft');
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();assert.match(await input.inputValue(),/captured words$/);
   assert.equal(requests.filter(r=>r.path==='/api/send').length,0);
   // Hiding Work must stop its stream AND periodic prompt polling, even after unlock.
-  await page.locator('#spaceAgents').click();await page.locator('#mTx').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();await page.locator('#mTx').click();
   await page.locator('#tx').waitFor();
-  await page.locator('#spaceDrops').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.waitForTimeout(100);
   const hiddenRequests=requests.filter(r=>['/api/stream','/api/prompt'].includes(r.path)).length;
   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForTimeout(4200);
   assert.equal(requests.filter(r=>['/api/stream','/api/prompt'].includes(r.path)).length,hiddenRequests,'hidden Work cannot restart stream/prompt polling');
-  await page.locator('#spaceAgents').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
   await page.waitForFunction(()=>document.querySelector('#tx').classList.contains('show'));
   await page.waitForTimeout(150);
   assert.ok(requests.filter(r=>r.path==='/api/stream').length>=2,'returning to Work restores its stream');
   // Actual rendered responsive evidence, including expanded content and exact dialogs.
   change({phase:'running',confirmations:[{...dialog,id:'screen-dialog'}],messages:[{role:'user',text:'Which session needs me?'},{role:'assistant',text:'ayeaye is waiting for your next step.'}]});
-  await page.locator('#spaceButler').click();await page.locator('#chatConfirmations article').waitFor();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();await page.locator('#chatConfirmations article').waitFor();
   await page.locator('#chatMore').click();
   for(const size of [{width:320,height:568},{width:375,height:812},{width:812,height:375}]){
     await page.setViewportSize(size);
     for(const section of ['Butler','Drops']){
-      await page.locator(section==='Butler'?'#spaceButler':'#spaceDrops').click();
+      await page.locator('#spacesOpen').click();await page.locator(section==='Butler'?'#spaceButler':'#spaceDrops').click();
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(24, 22, 22)');
+      await page.locator('#spacesOpen').click();
       for(const el of await page.locator('#spaces a').all()){
         const box=await el.boundingBox();assert.ok(box.height>=44 && box.width>=44);
       }
-      const nav=await page.locator('#spaces').boundingBox();assert.ok(nav.y+nav.height<=size.height+1);
+      const nav=await page.locator('#spaces').boundingBox();assert.ok(nav.y+nav.height<=size.height+1 && nav.x>=0 && nav.x+nav.width<=size.width+1);
+      await page.keyboard.press('Escape');
       if(shots)await page.screenshot({path:shots+`/${section.toLowerCase()}-${size.width}.png`});
     }
   }
   // A first Send opens the chat once, then submits once.
   change({connected:false,phase:'closed',confirmations:[],messages:[],submissions:[],error:null});
-  await page.locator('#spaceButler').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   await page.locator('#chatPhase').getByText('closed',{exact:true}).waitFor();
   const starts=requests.filter(r=>r.path.endsWith('/start')).length;
   const submitted=new Promise((resolve,reject)=>{
@@ -289,7 +291,7 @@ try{
   assert.match(await page.locator('#target').innerText(),/laptop/);
   await page.locator('#draft').fill('message for exact remote parent');await page.locator('#sendEnter').click();
   await page.waitForFunction(()=>document.querySelector('#sendEnter').disabled);
-  await page.locator('#spaceButler').click();await page.getByLabel('Dashboard host',{exact:true}).selectOption('desk');
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();await page.getByLabel('Dashboard host',{exact:true}).selectOption('desk');
   await page.locator('#homeSessions [data-pane="desk/one"]').click();
   await page.locator('#draft').fill('local draft survives');
   assert.equal(JSON.parse(requests.filter(r=>r.path==='/api/send').at(-1).body).pane,'laptop/one');
@@ -299,7 +301,7 @@ try{
   await page.getByText('Board · desk',{exact:true}).waitFor();await page.getByText('APP/issues: partial read',{exact:true}).waitFor();
   assert.equal(await page.locator('#workBoardRows a').getAttribute('href'),'/board#APP-1');
   for(const width of [375,320]){await page.setViewportSize({width,height:812});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);if(shots)await page.screenshot({path:shots+`/work-${width}.png`});}
-  await page.locator('#spaceButler').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   for(const width of [375,320]){await page.setViewportSize({width,height:812});if(shots)await page.screenshot({path:shots+`/sources-${width}.png`});}
   // Voice mode: one tap opens the mic; finishing the utterance sends it with no Send tap.
   await input.fill('');const voiceSends=requests.filter(r=>r.path==='/api/butler/chat/send').length;

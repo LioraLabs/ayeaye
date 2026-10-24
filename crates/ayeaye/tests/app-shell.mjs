@@ -51,7 +51,7 @@ await page.route('**/*',async route=>{
 });
 try{
   await page.goto('http://ayeaye.test/');
-  assert.equal(await page.getByRole('navigation',{name:'App sections'}).isVisible(),true,'thumb navigation is present');
+  assert.equal(await page.getByRole('button',{name:'Sections: Butler',exact:true}).isVisible(),true,'the sections button is present');
   await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
   await page.getByRole('heading',{name:/^Waiting/}).waitFor();
   await page.locator('#sessionCount').filter({hasText:'2'}).waitFor();
@@ -72,7 +72,7 @@ try{
   await page.getByRole('button',{name:'Compact',exact:true}).click();
   await page.getByRole('button',{name:'hide terminal keys'}).click();
   assert.equal(await page.locator('#draft').inputValue(),'first line\n\nsecond line');
-  await page.locator('#spaceDrops').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   assert.match(await page.locator('#dropTargetHint').textContent(),/ayeaye:shell/);
   await page.locator('#dropsAttach').click();
   await page.locator('#dropFile').setInputFiles({name:'photo.png',mimeType:'image/png',buffer:Buffer.from('photo')});
@@ -86,7 +86,7 @@ try{
   await page.locator('#dropsList a[href="https://paste.gilbert.haus/draft.txt"]').waitFor();
   assert.ok(requests.some(r=>r.path==='/api/drop' && r.body==='first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png'),'sharing sends the exact preserved draft');
   assert.equal(requests.filter(r=>r.path==='/api/send').length,0,'sharing must not send the draft');
-  await page.locator('#spaceAgents').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
   assert.equal(await page.locator('#draft').inputValue(),'first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png');
   await page.locator('#talk').click();
   await page.locator('#talklbl').filter({hasText:'Stop dictation'}).waitFor();
@@ -94,13 +94,13 @@ try{
   await page.getByRole('button',{name:'open cook:tests',exact:true}).click();
   await page.getByLabel('Message cook:tests').waitFor();
   await page.locator('#draft').fill('other target stays untouched');
-  await page.locator('#spaceButler').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   assert.equal(await page.getByRole('button',{name:'Stop dictation',exact:true}).isVisible(),true);
-  await page.locator('#spaceDrops').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.getByRole('button',{name:'Stop dictation',exact:true}).click();
   await page.locator('#recordingDock').waitFor({state:'hidden'});
   assert.ok(requests.some(r=>r.path==='/api/dictate' && new URLSearchParams(r.query).get('pane')==='desk/one'));
-  await page.locator('#spaceAgents').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
   await page.locator('#draft').filter({visible:true}).waitFor();
   assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
   await page.locator('#mOv').click();
@@ -109,7 +109,7 @@ try{
   holdSend=true;
   await page.locator('#sendEnter').click();
   await page.getByRole('button',{name:'Sending…',exact:true}).waitFor();
-  await page.locator('#spaceDrops').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.getByRole('link',{name:'Choose ↗',exact:true}).click();
   await page.getByRole('button',{name:'open cook:tests',exact:true}).click();
   await page.getByLabel('Message cook:tests').waitFor();
@@ -118,7 +118,7 @@ try{
   await heldSend.fulfill({contentType:'application/json',body:'{"ok":true}'});
   assert.equal(JSON.parse(requests.find(r=>r.path==='/api/send').body).pane,'desk/one','section navigation cannot retarget a captured send');
   assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
-  await page.locator('#spaceDrops').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.getByRole('button',{name:'Ramble',exact:true}).click();
   await page.getByRole('button',{name:'Start recording',exact:true}).click();
   await page.getByRole('button',{name:'Stop & save',exact:true}).click();
@@ -129,10 +129,10 @@ try{
   await page.locator('#rambleClose').click();
   assert.match(await page.locator('#dropsRambleStatus').textContent(),/Saved: ideas\/ramble.md/);
   if(shots)await page.screenshot({path:shots+'/drops.png'});
-  await page.locator('#spaceButler').click();
-  await page.locator('#spaceAgents').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
   assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
-  await page.locator('#spaceButler').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   offline=true;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.locator('#homeSummary').filter({hasText:'Overview unavailable'}).waitFor();
@@ -149,9 +149,10 @@ try{
   for(const viewport of [{width:320,height:568},{width:375,height:812},{width:812,height:375}]){
     await page.setViewportSize(viewport);
     for(const id of ['#spaceButler','#spaceAgents','#spaceDrops']){
-      await page.locator(id).click();
-      const nav=await page.locator('#spaces').boundingBox();
-      assert.ok(nav.y>=0 && nav.y+nav.height<=viewport.height+1,'navigation fits above the viewport edge');
+      await page.locator('#spacesOpen').click();await page.locator(id).click();
+      const nav=await page.locator('#spacesOpen').boundingBox();
+      assert.ok(nav.y>=0 && nav.y+nav.height<=viewport.height+1,'the sections button fits inside the viewport');
+      assert.equal(await page.locator('#spaces').isVisible(),false,'picking a section closes the menu');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'no horizontal document overflow');
       if(id==='#spaceAgents'){
         await page.getByRole('button',{name:'Keys',exact:true}).click();
@@ -163,11 +164,11 @@ try{
         await page.locator('#compactKeys [data-k="enter"]').click();
         await page.getByRole('button',{name:'hide terminal keys'}).click();
         if(viewport.height<500){
-          // A composer tap keeps the draft focused, so the layout (and the phone keyboard) holds still under the finger.
+          // Opening the keys hides the draft and drops its focus, so the phone keyboard closes.
           await page.locator('#draft').focus();await page.locator('header').waitFor({state:'hidden'});
           await page.getByRole('button',{name:'Keys',exact:true}).click();
-          assert.equal(await page.evaluate(()=>document.activeElement.id),'draft','tapping a composer button keeps the draft focused');
-          assert.equal(await page.locator('header').isVisible(),false,'the header does not jump back mid-tap');
+          assert.notEqual(await page.evaluate(()=>document.activeElement.id),'draft','opening the keys takes focus off the draft');
+          assert.equal(await page.locator('#draft').isVisible(),false,'the draft is hidden while the keys are open');
           await page.getByRole('button',{name:'hide terminal keys'}).click();await page.locator('#draft').blur();
         }
       }
@@ -177,7 +178,7 @@ try{
   await page.goto('http://ayeaye.test/?pane=desk%2Ftwo');
   await page.getByLabel('Message cook:tests').waitFor();
   assert.equal(await page.locator('#spaceAgents').getAttribute('aria-current'),'page','pane notification link enters Work');
-  await page.locator('#spaceDrops').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.goBack();
   await page.getByLabel('Message cook:tests').waitFor();
   transcript=true;
@@ -201,7 +202,7 @@ try{
   await page.goto('http://ayeaye.test/?car=1');
   await page.locator('#carLeave').scrollIntoViewIfNeeded();
   await page.locator('#carLeave').click();
-  assert.equal(await page.locator('#spaces').isVisible(),true);
+  assert.equal(await page.locator('#spacesOpen').isVisible(),true);
   await page.goto('http://ayeaye.test/?talk=1');
   await page.locator('#voiceStart[data-state=listening]').waitFor();
   assert.equal(new URL(page.url()).search,'','talk=1 is dropped so a reload does not re-listen');

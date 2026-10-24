@@ -65,8 +65,8 @@ try{
   await page.evaluate(()=>media.deny=true);await page.locator('#speechReplay').click();await state('Tap Play');
   assert.match(await page.locator('#chatHistory').innerText(),/Ready for review/);
   await page.evaluate(()=>media.deny=false);await page.locator('#speechPause').click();await state('Speaking');
-  await page.locator('#spaceDrops').click();assert.equal(await page.evaluate(()=>media.created.length===media.revoked.length),true);
-  await page.locator('#spaceButler').click();await page.locator('#voiceStart').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();assert.equal(await page.evaluate(()=>media.created.length===media.revoked.length),true);
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();await page.locator('#voiceStart').click();
   // Two sentences: first requested alone, rest only after the first response returned; Stop cancels the rest.
   await page.locator('#speechStop').click();mode='hold';held=[];const base=calls.length;
   reply('First part. Second part here.');await state('Generating…');while(!held.length)await page.waitForTimeout(20);
