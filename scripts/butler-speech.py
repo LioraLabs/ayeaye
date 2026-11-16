@@ -39,6 +39,12 @@ def serve():
             self.end_headers()
             self.wfile.write(data)
 
+        def do_GET(self):
+            # llama-swap waits on this before it forwards the first /tts.
+            if self.path != '/health':
+                return self.reply(404, b'{"error":"not found"}')
+            self.reply(200, b'{"ok":true}')
+
         def do_POST(self):
             if self.path != '/tts':
                 return self.reply(404, b'{"error":"not found"}')

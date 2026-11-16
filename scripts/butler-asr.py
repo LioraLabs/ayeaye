@@ -16,7 +16,7 @@ import random
 import urllib.request
 import uuid
 
-MODELS = os.path.expanduser("~/.local/share/ayeaye/speech/models")
+MODELS = "/home/alex/nvme2/srv/kokoro"  # Kokoro weights (README there)
 
 
 def transcribe(url, model, wav, key):
