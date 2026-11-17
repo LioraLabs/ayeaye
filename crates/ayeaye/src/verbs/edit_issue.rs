@@ -300,7 +300,9 @@ impl Plan {
     fn of(shown: &Value) -> Plan {
         let mut tasks: Vec<Vec<(bool, String)>> = vec![vec![]];
         let mut headed = false;
-        let description = shown["description"].as_str().unwrap_or_default();
+        let description = shown[ayeaye_core::board::DESCRIPTION]
+            .as_str()
+            .unwrap_or_default();
         let plan = description.split_once("## Plan").map_or("", |(_, p)| p);
         for line in plan.lines().skip(1) {
             if line.starts_with("## ") {

@@ -1165,7 +1165,8 @@ async fn work_context(app: &App) -> serde_json::Value {
             for row in rows {
                 if let Some(object) = row.as_object_mut() {
                     object.retain(|key, _| {
-                        !matches!(key.as_str(), "description" | "spec" | "plan" | "activity")
+                        key != ayeaye_core::board::DESCRIPTION
+                            && !matches!(key.as_str(), "spec" | "plan" | "activity")
                     });
                     for field in object.values_mut() {
                         if let Some(text) = field.as_str() {

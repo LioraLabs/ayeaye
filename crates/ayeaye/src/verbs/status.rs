@@ -463,7 +463,7 @@ fn flatten(json: &str) -> String {
     };
     fields
         .iter()
-        .filter(|(k, _)| *k != "description")
+        .filter(|(k, _)| *k != ayeaye_core::board::DESCRIPTION)
         .filter_map(|(k, v)| match v {
             Value::String(s) => Some(format!("{k}: {s}")),
             Value::Number(_) | Value::Bool(_) => Some(format!("{k}: {v}")),

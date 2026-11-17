@@ -9,6 +9,9 @@
 /// Canonical board collection field shared with the HTTP shell.
 pub const MILESTONES: &str = "milestones";
 
+/// The issue field holding its free-text description, as cliban names it.
+pub const DESCRIPTION: &str = "description";
+
 /// The rows in a stream of cliban's NDJSON.
 ///
 /// Every line that is one well-formed JSON value, trimmed, in order; blank

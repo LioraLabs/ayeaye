@@ -425,7 +425,7 @@ const BRIEF_KEYS: [&str; 10] = [
     "path",
     "url",
     "query",
-    "description",
+    crate::board::DESCRIPTION,
     "prompt",
 ];
 
