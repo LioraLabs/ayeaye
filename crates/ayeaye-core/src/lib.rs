@@ -35,7 +35,6 @@ pub mod peer;
 pub mod process;
 pub mod projects;
 pub mod prompt;
-pub mod quoting;
 pub mod risk;
 pub mod route;
 pub mod service;

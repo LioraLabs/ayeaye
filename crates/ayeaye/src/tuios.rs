@@ -11,12 +11,54 @@
 use std::fmt;
 use std::time::Duration;
 
-use ayeaye_core::tuios::{self as core, Agent};
+use ayeaye_core::agent::Agent as Spawnable;
+use ayeaye_core::peer::{HostName, PaneId};
+use ayeaye_core::tuios::{self as core, Agent, Started};
 
 use crate::command::{self, Failed};
+use crate::config::Settings;
 
 /// How long tuios gets to answer; the same five seconds tmux gets.
 pub const LIMIT: Duration = Duration::from_secs(5);
+
+/// How long tuios waits for a started agent to reach its prompt.
+const READY_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// How long a start gets before it is killed: the ready timeout plus a margin,
+/// so tuios answers (naming its pane) before this fires, and both stay under
+/// the 30 s a forwarded request gets.
+const START_LIMIT: Duration = Duration::from_secs(READY_TIMEOUT.as_secs() + 5);
+
+fn ready_timeout() -> String {
+    format!("--ready-timeout={}", READY_TIMEOUT.as_millis())
+}
+
+/// What a qualified pane id names, as far as this host's TuiOS is concerned.
+pub enum Named {
+    /// Not a qualified id, or a machine this registry does not know.
+    Unroutable,
+    /// A machine that is not this one; its name.
+    Elsewhere(String),
+    /// A pane on this machine that is not a TuiOS window (a tmux pane).
+    NotWindow(HostName, PaneId),
+    /// A TuiOS window id on this machine, looked up in what tuios just listed.
+    Window(Result<Option<Agent>, Trouble>),
+}
+
+/// Read a qualified id once: where it points, and for a TuiOS window whether
+/// tuios lists it. The only way a client id reaches a window.
+pub async fn resolve(settings: &Settings, qualified: &str) -> Named {
+    let Ok((peer, id)) = settings.peers.route(qualified) else {
+        return Named::Unroutable;
+    };
+    if !peer.is_here() {
+        return Named::Elsewhere(peer.name().as_str().to_string());
+    }
+    if !core::is_window_id(id.pane()) {
+        return Named::NotWindow(peer.name().clone(), id);
+    }
+    Named::Window(settings.tuios.agent(id.pane()).await)
+}
 
 /// A tuios to ask.
 #[derive(Debug, Clone)]
@@ -122,6 +164,98 @@ impl Tuios {
         self.ask(&["close-window", "-s", &agent.session, &agent.window])
             .await
             .map(drop)
+    }
+
+    /// Start an agent in a session (made if missing) and say which window it is.
+    ///
+    /// The prompt is the agent's own argv after `--`, not `--prompt` or a queued
+    /// message: those are lost when the agent stops on a question first (Claude
+    /// in a new folder asks whether to trust it), while an argv prompt runs once
+    /// the person answers. A blocked start is still `Ok`, with `waits` set: its
+    /// pane exists and must be named. An empty prompt starts the agent bare.
+    pub async fn start_agent(
+        &self,
+        agent: Spawnable,
+        session: &str,
+        cwd: &str,
+        prompt: &str,
+    ) -> Result<Started, Trouble> {
+        let mut args = vec![
+            "start-agent".to_string(),
+            agent.command().to_string(),
+            format!("--session={session}"),
+            format!("--cwd={cwd}"),
+            ready_timeout(),
+            "--json".to_string(),
+        ];
+        if !prompt.is_empty() {
+            args.extend(["--".to_string(), prompt.to_string()]);
+        }
+        self.started(args).await
+    }
+
+    /// Start an agent as a child of `parent`, in the parent's session, so list-agents
+    /// shows the link. Blocked comes back as in [`Tuios::start_agent`].
+    pub async fn delegate(
+        &self,
+        parent: &Agent,
+        agent: Spawnable,
+        cwd: &str,
+        prompt: &str,
+    ) -> Result<Started, Trouble> {
+        // The task is delegate's one positional: words after `--` go to the
+        // agent. A leading space keeps a task that starts with `-` from being
+        // read as a flag.
+        let task = if prompt.starts_with('-') {
+            format!(" {prompt}")
+        } else {
+            prompt.to_string()
+        };
+        self.started(vec![
+            "delegate".to_string(),
+            task,
+            format!("--parent={}", parent.window),
+            format!("--session={}", parent.session),
+            format!("--agent={}", agent.command()),
+            format!("--cwd={cwd}"),
+            ready_timeout(),
+            "--json".to_string(),
+        ])
+        .await
+    }
+
+    /// Queue a message for the agent: tuios types it once the agent is at rest,
+    /// never over a prompt it waits on.
+    pub async fn queue(&self, agent: &Agent, text: &str) -> Result<(), Trouble> {
+        self.ask(&[
+            "queue",
+            &format!("--session={}", agent.session),
+            &format!("--window={}", agent.window),
+            "--json",
+            "--",
+            text,
+        ])
+        .await
+        .map(drop)
+    }
+
+    /// Run start-agent or delegate. A blocked start exits 1 but prints the JSON
+    /// naming its pane, so stdout is read whatever the exit code.
+    async fn started(&self, args: Vec<String>) -> Result<Started, Trouble> {
+        let mut argv = self.argv.clone();
+        argv.extend(args);
+        let ran = command::run(&argv, START_LIMIT.max(self.limit))
+            .await
+            .map_err(Trouble::NotRun)?;
+        match core::started(&ran.stdout) {
+            Ok(started) => Ok(started),
+            Err(_) if !ran.ok => Err(Trouble::Refused(if ran.stderr.trim().is_empty() {
+                ran.stdout
+            } else {
+                ran.stderr
+            })),
+            Err(why) => Err(Trouble::Unreadable(why)),
+        }
     }
 
     /// Write `key=value` pairs into the agent's rail meta, as AyeAye's source.

@@ -1,12 +1,12 @@
 //! Starting an agent in a pane, and stopping one.
 //!
-//! Nothing here runs tmux, opens a directory or types anything. This is what
+//! Nothing here runs TuiOS, opens a directory or types anything. This is what
 //! there is to decide — which agents may be started, what the session is
-//! called, which subcommand makes the pane, and what gets typed into it — and
+//! called, what a prompt may hold, and what each answer and refusal says — and
 //! the shell above turns the answers into subprocesses.
 
+use crate::json;
 use crate::peer::PaneId;
-use crate::{json, quoting};
 
 /// One agent this daemon knows how to start.
 ///
@@ -108,11 +108,10 @@ pub fn session_name(dir: &str, tmux_yaml: Option<&str>) -> String {
 /// and this keeps it usable. `bin/ayeaye:1403` folds only the dot.
 ///
 /// **This is not what stops a project from reaching another project's session.**
-/// That is [`create`] targeting the session *id*, and it has to be: folding is a
-/// list of characters, the list was wrong twice (the daemon's omits the colon;
-/// adding the colon still left a project called `$0` resolving to a session
-/// id), and a defence that is a list of characters is a defence that is one
-/// character out of date.
+/// TuiOS gets the name as one `--session=` argv word, so nothing here can make
+/// it read as another flag or a second word. The fold is for TuiOS's own sake:
+/// it reads `HOST:SESSION` as another machine, so a name with a colon would
+/// start the agent somewhere else; the dot is folded as it always was.
 const SEPARATORS: &[char] = &[':', '.'];
 
 /// The `session_name:` a project declares, if it declares one.
@@ -128,140 +127,54 @@ fn declared_name(tmux_yaml: &str) -> Option<&str> {
         .filter(|declared| !declared.is_empty())
 }
 
-/// What appeared when the pane was made.
-///
-/// Two values, so it is two values everywhere. The panel says "new {created}
-/// in {session}", and a free-form label would let a caller announce a window it
-/// did not make — which is the same failure [`Creation`] bundles the argv and the
-/// label to prevent, one layer further out.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Created {
-    /// The project had no session, so this made one.
-    Session,
-    /// The project's session was already there, so this made a window in it.
-    Window,
-}
-
-impl Created {
-    /// What the panel calls it.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Created::Session => "session",
-            Created::Window => "window",
-        }
-    }
-}
-
-/// How to make the pane, and what to call what was made.
-///
-/// The two halves are read back through methods rather than taken from fields,
-/// so the label a caller reports is the label that belongs to the argv it ran.
-/// A `pub` field would have let a caller run [`Creation::argv`] and then hand
-/// [`spawned_body`] the other variant.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Creation {
-    argv: Vec<String>,
-    created: Created,
-}
-
-impl Creation {
-    /// The tmux arguments, after the program itself.
-    pub fn argv(&self) -> &[String] {
-        &self.argv
-    }
-
-    /// What the panel is told appeared.
-    pub fn created(&self) -> Created {
-        self.created
-    }
-}
-
-/// Make a pane for this project: a window in its session, or the session.
-///
-/// An existing session gets a window rather than a second session, so
-/// everything started in one project stays under one name. The argv and the
-/// label are one answer rather than two, because a caller that derived the
-/// label separately could report a window it did not make.
-///
-/// `existing` is the **session id** tmux gave that session — `$3` — and not its
-/// name. See [`crate::tmux::Session`] for what goes wrong when a name is used as
-/// a target instead; the short version is that a session name is whatever a
-/// directory was called, and tmux's target grammar reads several characters in
-/// one as syntax.
-pub fn create(session: &str, dir: &str, existing: Option<&str>) -> Creation {
-    let (mut argv, created) = if let Some(id) = existing {
-        (
-            vec!["new-window".to_string(), "-t".to_string(), id.to_string()],
-            Created::Window,
-        )
-    } else {
-        (
-            vec![
-                "new-session".to_string(),
-                "-d".to_string(),
-                "-s".to_string(),
-                session.to_string(),
-            ],
-            Created::Session,
-        )
-    };
-    // `-c` starts it in the project; `-P -F` makes tmux print the pane it made,
-    // which is the only way to know which pane to type into afterwards.
-    for word in ["-c", dir, "-P", "-F", "#{pane_id}"] {
-        argv.push(word.to_string());
-    }
-    Creation { argv, created }
-}
-
-/// The line typed into the pane's shell to start the agent.
-///
-/// Both agents take an opening prompt as an argument, which is what sidesteps
-/// guessing how long a TUI takes to boot before anything can be pasted into
-/// it. The prompt is collapsed to one line first — the daemon's
-/// `" ".join(prompt.split())` — because this is a *command line*, and then
-/// quoted, which is where a prompt that cannot be typed is refused.
-///
-/// The agent is an [`Agent`] rather than a command string: the program half of
-/// this line is the half that must never be spellable by a caller. The prompt
-/// is expected to have been cut to [`PROMPT_LIMIT`] already — that is a fact
-/// about the request rather than about the command line, so it belongs to
-/// whoever read the body.
-pub fn command_line(agent: Agent, prompt: &str) -> Result<String, quoting::Unquotable> {
-    let collapsed = one_line(prompt);
-    if collapsed.is_empty() {
-        return Ok(agent.command.to_string());
-    }
-    Ok(format!("{} {}", agent.command, quoting::quote(&collapsed)?))
-}
-
 /// Every run of whitespace becomes one space, and the ends lose theirs.
 ///
 /// `bin/ayeaye`'s `" ".join(prompt.split())`, with one difference worth naming:
 /// Python counts the C0 separators `\x1c`–`\x1f` as whitespace and Rust does
-/// not, so those survive this and are refused by the quoting instead. That is
-/// the safe direction — a byte nobody typed on purpose is refused rather than
-/// silently becoming a space.
-fn one_line(prompt: &str) -> String {
+/// not, so those survive this and the caller refuses any control character left
+/// over. That is the safe direction — a byte nobody typed on purpose is refused
+/// rather than silently becoming a space.
+pub fn one_line(prompt: &str) -> String {
     prompt.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
+/// Whether the text holds a character a terminal would act on.
+pub fn carries_control(text: &str) -> bool {
+    text.chars().any(char::is_control)
+}
+
+/// The prompt an agent is started with: cut to [`PROMPT_LIMIT`], collapsed to one
+/// line, or the sentence saying why it cannot be one.
+pub fn prompt(raw: &str) -> Result<String, &'static str> {
+    let one = one_line(within_limit(raw));
+    if carries_control(&one) {
+        return Err(refused::CONTROL_IN_PROMPT);
+    }
+    Ok(one)
 }
 
 /// What the panel is told after an agent has been started.
 ///
-/// The pane id is **qualified** — `desktop/%7`, not `%7`. `bin/ayeaye` answers
-/// with the bare id because it has only ever had one machine; here every id
-/// `/api/panes` hands out carries its host, and `share/app.html` takes this
-/// field as its selection (`sel = d.pane`) and then compares it against those.
-/// A bare id would select a pane the panel could never find again.
-///
-/// Which is why the argument is a [`PaneId`] and not a string: the shell above
-/// holds the bare `%7` tmux printed, and handing that straight through has to
-/// be a thing it cannot do rather than a thing it must remember not to.
-pub fn spawned_body(pane: &PaneId, session: &str, made: &Creation, agent: Agent) -> String {
+/// The pane id is **qualified** — `desktop/<window uuid>` — because every id
+/// `/api/panes` hands out carries its host and the panel takes this field as
+/// its selection; hence a [`PaneId`] and not a string. `waits` is present only
+/// when the agent is not at its prompt: the pane exists either way, and a
+/// blocked start must still name it.
+pub fn started_body(
+    pane: &PaneId,
+    session: &str,
+    created_session: bool,
+    agent: Agent,
+    waits: Option<&str>,
+) -> String {
+    let waits = waits.map_or(String::new(), |why| {
+        format!(",\"waits\":{}", json::string(why))
+    });
     format!(
-        "{{\"pane\":{},\"session\":{},\"created\":{},\"agent\":{}}}",
+        "{{\"pane\":{},\"session\":{},\"created\":{},\"agent\":{}{waits}}}",
         json::string(&pane.qualified()),
         json::string(session),
-        json::string(made.created().as_str()),
+        json::string(if created_session { "session" } else { "window" }),
         json::string(agent.name()),
     )
 }
@@ -313,30 +226,14 @@ pub mod refused {
         format!("{host} is another machine, and reaching one is not built yet")
     }
 
-    /// tmux ran and made nothing. `bin/ayeaye:1904`.
-    pub fn nothing_was_created(created: super::Created) -> String {
-        format!("tmux would not create the {}", created.as_str())
-    }
+    /// A prompt holding a control character that collapsing whitespace left.
+    pub const CONTROL_IN_PROMPT: &str = "the prompt cannot carry control characters";
 
-    /// The pane was made and the agent could not be started in it.
-    ///
-    /// The daemon has no counterpart because it never checks: it types and
-    /// moves on. This one names the pane on purpose. By the time it can happen
-    /// the pane really exists, so a refusal that said only "it did not work"
-    /// would leave a pane running on somebody's machine that nothing had told
-    /// them about — and the panel's next poll would show it with no explanation
-    /// of where it came from.
-    pub fn started_but_could_not_type(
-        created: super::Created,
-        pane: &crate::peer::PaneId,
-        why: &str,
-    ) -> String {
-        format!(
-            "started the {} as {} but could not type into it: {why}",
-            created.as_str(),
-            pane.qualified()
-        )
-    }
+    /// Text typed into a pane holding a control character.
+    pub const CONTROL_IN_TEXT: &str = "text cannot carry control characters";
+
+    /// A delegated task with nothing to do.
+    pub const EMPTY_TASK: &str = "a delegated agent needs a prompt: the task is empty";
 
     /// tmux refused the kill, quoting what it said. `bin/ayeaye:1939` for a
     /// tmux that could not be run at all, `:1941` for the empty-stderr
@@ -355,15 +252,10 @@ pub mod refused {
 #[cfg(test)]
 mod tests {
     use super::{
-        AGENTS, Agent, Created, PROMPT_LIMIT, agent, command_line, create, killed_body, refused,
-        session_name, spawned_body, within_limit,
+        AGENTS, Agent, PROMPT_LIMIT, agent, killed_body, one_line, prompt, refused, session_name,
+        started_body, within_limit,
     };
     use crate::peer::{HostName, PaneId};
-    use crate::quoting::Unquotable;
-
-    fn argv(session: &str, dir: &str, existing: Option<&str>) -> Vec<String> {
-        create(session, dir, existing).argv().to_vec()
-    }
 
     fn claude() -> Agent {
         agent("claude").expect("claude is an agent")
@@ -510,139 +402,23 @@ mod tests {
         assert_eq!(within_limit(&exactly), exactly);
     }
 
-    // AYEAYE-51 — the two subcommands, transcribed from `bin/ayeaye`'s
-    // `spawn_agent`. `-P -F #{pane_id}` is what makes tmux print the pane it
-    // made, which is the only way to know which pane to type into; `-c` is what
-    // starts it in the project rather than wherever the daemon happens to be.
     #[test]
-    fn a_project_with_no_session_gets_one_and_a_project_with_one_gets_a_window() {
+    fn a_prompt_collapses_to_one_line() {
         assert_eq!(
-            argv("ayeaye", "/home/alex/dev/ayeaye", None),
-            [
-                "new-session",
-                "-d",
-                "-s",
-                "ayeaye",
-                "-c",
-                "/home/alex/dev/ayeaye",
-                "-P",
-                "-F",
-                "#{pane_id}"
-            ]
+            one_line("  fix\n  the\ttests \r\n please  "),
+            "fix the tests please"
         );
-        assert_eq!(
-            create("ayeaye", "/home/alex/dev/ayeaye", None).created(),
-            Created::Session
-        );
+        assert_eq!(one_line("   \n "), "");
     }
 
-    // AYEAYE-51 — an existing session is targeted by tmux's **id**, never by
-    // its name. A name is whatever a directory was called, and a tmux target is
-    // a grammar: `session:window.pane`, plus a leading `$` for a session id.
-    // Three ways that goes wrong, every one reproduced against a real tmux on a
-    // private socket, and none of them prevented by `=`:
-    //
-    // - a project called `work:9` targets `=work:9`, which opens **window 9 of
-    //   `work`** — somebody else's session;
-    // - a project called `$0` targets `=$0`, which resolves the *session id*
-    //   `$0` — again somebody else's session;
-    // - a project whose name matches a *window* name elsewhere resolves that
-    //   window instead, because `=name` is a window target and the window
-    //   lookup runs first. That one always ends in `index N in use` rather than
-    //   a stolen window — a refusal, not a hijack — but it is the same mistake.
-    //
-    // An id is tmux's own and reads as nothing else, and tmux resolves `$1` as
-    // an id even when a different session is *named* `$1`, which is what makes
-    // this a closure rather than a longer list. A fold of awkward characters is
-    // not a substitute: that list was wrong twice.
     #[test]
-    fn an_existing_session_is_targeted_by_its_id_and_never_by_its_name() {
+    fn a_prompt_is_cut_collapsed_and_refused_with_a_control_character() {
+        assert_eq!(prompt(" a\n b "), Ok("a b".to_string()));
+        assert_eq!(prompt("   "), Ok(String::new()));
+        assert_eq!(prompt("a\u{1b}b"), Err(refused::CONTROL_IN_PROMPT));
         assert_eq!(
-            argv("ayeaye", "/home/alex/dev/ayeaye", Some("$3")),
-            [
-                "new-window",
-                "-t",
-                "$3",
-                "-c",
-                "/home/alex/dev/ayeaye",
-                "-P",
-                "-F",
-                "#{pane_id}"
-            ]
-        );
-        assert_eq!(
-            create("ayeaye", "/home/alex/dev/ayeaye", Some("$3")).created(),
-            Created::Window
-        );
-        // The session name does not reach the *target* when the session already
-        // exists, which is what makes the three failures above impossible
-        // rather than merely unlikely. It is the only argument position where a
-        // name is read as a grammar; the directory below it is a value, and a
-        // project really can be called `$0`.
-        let hostile = argv("$0", "/dev/$0", Some("$7"));
-        assert_eq!(hostile[..3], ["new-window", "-t", "$7"]);
-        assert_eq!(hostile[3..5], ["-c", "/dev/$0"]);
-    }
-
-    // AYEAYE-51 — "spawn takes a project path, an agent, and an **optional**
-    // prompt". No prompt is the agent on its own; a prompt is one argument
-    // after it, whatever the prompt happens to contain.
-    #[test]
-    fn a_prompt_becomes_one_argument_and_no_prompt_becomes_none() {
-        assert_eq!(command_line(claude(), "").unwrap(), "claude");
-        // A prompt of nothing but whitespace is no prompt. `bin/ayeaye` tests
-        // the *raw* prompt (`if prompt:`) and so types `claude ''` here — an
-        // empty argument the agent then has to interpret. This tests what is
-        // left after collapsing, which is the thing that was actually asked
-        // for. A deliberate divergence, and the better half of it.
-        assert_eq!(command_line(claude(), "   \n  ").unwrap(), "claude");
-        assert_eq!(
-            command_line(claude(), "fix the tests").unwrap(),
-            "claude 'fix the tests'"
-        );
-        assert_eq!(
-            command_line(
-                agent("codex").unwrap(),
-                "run $(id) && rm -rf ~; echo 'done'"
-            )
-            .unwrap(),
-            r"codex 'run $(id) && rm -rf ~; echo '\''done'\'''"
-        );
-    }
-
-    // AYEAYE-51 — a prompt arrives from a phone keyboard, so it arrives with
-    // line breaks in it. This is a command line: the collapse is what stops the
-    // first newline submitting half a prompt, and it happens before the quoting
-    // rather than after, or the quoting would be refusing text the user never
-    // meant as separate lines.
-    #[test]
-    fn a_prompt_written_over_several_lines_is_collapsed_into_one() {
-        assert_eq!(
-            command_line(claude(), "  fix\n  the\ttests \r\n please  ").unwrap(),
-            "claude 'fix the tests please'"
-        );
-    }
-
-    // AYEAYE-51 — and what the collapse does not reach is refused rather than
-    // typed. An escape byte is not whitespace, so it survives into the quoting,
-    // and there it has no spelling that a terminal reads as text.
-    #[test]
-    fn a_prompt_that_cannot_be_typed_is_refused_with_its_reason() {
-        assert_eq!(
-            command_line(claude(), "fix \u{1b}[31mthe\u{1b}[0m tests").unwrap_err(),
-            Unquotable::Control('\u{1b}')
-        );
-        assert_eq!(
-            command_line(claude(), r"escape the \n in the regex").unwrap_err(),
-            Unquotable::Backslash
-        );
-        // The one place the collapse and Python's `split()` disagree: Python
-        // counts the C0 separators as whitespace and would quietly turn this
-        // into a space. Here it survives the collapse and is refused, which is
-        // the safe direction and the reason the difference is acceptable.
-        assert_eq!(
-            command_line(claude(), "fix\u{1c}the tests").unwrap_err(),
-            Unquotable::Control('\u{1c}')
+            prompt(&"a".repeat(PROMPT_LIMIT + 9)).unwrap().len(),
+            PROMPT_LIMIT
         );
     }
 
@@ -656,14 +432,6 @@ mod tests {
         assert_eq!(refused::NO_SUCH_DIRECTORY, "no such directory");
         assert_eq!(refused::NO_SUCH_PANE, "no such pane");
         assert_eq!(
-            refused::nothing_was_created(Created::Session),
-            "tmux would not create the session"
-        );
-        assert_eq!(
-            refused::nothing_was_created(Created::Window),
-            "tmux would not create the window"
-        );
-        assert_eq!(
             refused::could_not_kill("can't find pane: %99\n"),
             "could not kill pane: can't find pane: %99"
         );
@@ -673,51 +441,29 @@ mod tests {
             refused::could_not_kill("  \n"),
             "could not kill pane: tmux refused the request"
         );
-        // And the one refusal that has to name the pane: by the time it can
-        // happen the pane exists, so a refusal that did not say which one would
-        // leave a pane running that nothing had told anybody about.
-        assert_eq!(
-            refused::started_but_could_not_type(
-                Created::Window,
-                &pane("desktop", "%7"),
-                "tmux: gave up after 5s"
-            ),
-            "started the window as desktop/%7 but could not type into it: \
-             tmux: gave up after 5s"
-        );
     }
 
-    // AYEAYE-51 — the body `share/app.html` reads after a spawn: it announces
-    // "new {created} in {session}" and then selects `d.pane`. The id is
-    // qualified, because that is what the pane list it will compare against
-    // hands out — a bare one would select a pane the panel can never find.
+    // The body `share/app.html` reads after a spawn: the id is qualified, and
+    // `waits` appears only when the agent is not at its prompt.
     #[test]
-    fn a_spawn_answers_with_a_qualified_pane_and_what_was_made() {
+    fn a_start_answers_with_a_qualified_pane_and_what_was_made() {
+        let window = "6084c1fd-cdda-4cf6-a155-1a482036692b";
         assert_eq!(
-            spawned_body(
-                &pane("desktop", "%7"),
-                "ayeaye",
-                &create("ayeaye", "/home/alex/dev/ayeaye", Some("$3")),
-                claude()
-            ),
-            concat!(
-                r#"{"pane":"desktop/%7","session":"ayeaye","#,
-                r#""created":"window","agent":"claude"}"#
+            started_body(&pane("desktop", window), "ayeaye", true, claude(), None),
+            format!(
+                r#"{{"pane":"desktop/{window}","session":"ayeaye","created":"session","agent":"claude"}}"#
             )
         );
-        // A session name comes from a directory somebody made, and a directory
-        // name can hold a quote. It goes through the escaping like any other
-        // text, or one oddly-named project answers with a body nothing parses.
         assert_eq!(
-            spawned_body(
-                &pane("Alex's Mac", "%1"),
+            started_body(
+                &pane("desktop", window),
                 r#"say "hi""#,
-                &create("say_hi", "/dev/say.hi", None),
-                agent("codex").expect("codex is an agent")
+                false,
+                claude(),
+                Some("waits")
             ),
-            concat!(
-                r#"{"pane":"Alex's Mac/%1","session":"say \"hi\"","#,
-                r#""created":"session","agent":"codex"}"#
+            format!(
+                r#"{{"pane":"desktop/{window}","session":"say \"hi\"","created":"window","agent":"claude","waits":"waits"}}"#
             )
         );
     }

@@ -265,8 +265,8 @@ impl Tmux {
     /// Every live session's name, for callers that do not target by id.
     ///
     /// What the project picker asks to say which projects are already open.
-    /// Spawning wants [`Tmux::sessions`] instead, because it targets a session
-    /// by its id and a name is not a target.
+    /// Spawning no longer asks tmux: it goes through TuiOS, which takes the
+    /// session name as one argv word.
     pub async fn session_names(&self) -> Result<Vec<String>, Trouble> {
         Ok(self
             .sessions()

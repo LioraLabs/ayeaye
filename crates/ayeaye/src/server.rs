@@ -835,11 +835,10 @@ async fn tuios_agent(
     settings: &Settings,
     qualified: &str,
 ) -> Option<Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>> {
-    let (peer, id) = settings.peers.route(qualified).ok()?;
-    if !peer.is_here() || !ayeaye_core::tuios::is_window_id(id.pane()) {
-        return None;
+    match crate::tuios::resolve(settings, qualified).await {
+        crate::tuios::Named::Window(found) => Some(found),
+        _ => None,
     }
-    Some(settings.tuios.agent(id.pane()).await)
 }
 
 /// A TuiOS agent's screen, in the whole-text shape. The grid is unknown (0, 0),
@@ -882,18 +881,28 @@ async fn tuios_send(
             return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
         }
     };
-    // No prompt parsing for TuiOS: its own state says whether it is blocked.
-    if from_voice(asked) && ayeaye_core::tuios::needs_input(&agent) {
+    let queued = asked.get("queue").is_some_and(json::Value::truthy);
+    // No prompt parsing for TuiOS: its own state says whether it is blocked. A
+    // queued message never types over a prompt, so it waits instead of refusing.
+    if !queued && from_voice(asked) && ayeaye_core::tuios::needs_input(&agent) {
         return refused(
             StatusCode::FORBIDDEN,
             "desk-only: this agent is waiting for an answer",
         );
     }
-    if text.chars().any(char::is_control) {
+    if ayeaye_core::agent::carries_control(text) {
         return refused(
             StatusCode::BAD_REQUEST,
-            "text cannot carry control characters",
+            ayeaye_core::agent::refused::CONTROL_IN_TEXT,
         );
+    }
+    // Queued: tuios types it once the agent is at rest, never over a prompt it
+    // waits on. Without `queue`, typing stays direct (phone, prompt answers).
+    if queued {
+        return match settings.tuios.queue(&agent, text).await {
+            Ok(()) => body_of(StatusCode::OK, r#"{"ok":true,"queued":true}"#.to_string()),
+            Err(trouble) => refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
+        };
     }
     if let Err(trouble) = settings.tuios.send_text(&agent, text).await {
         return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
@@ -1313,7 +1322,7 @@ async fn send(settings: &Settings, body: Body) -> Response {
     let Some(text) = prompt::paste(text) else {
         return refused(
             StatusCode::BAD_REQUEST,
-            "text cannot carry control characters",
+            ayeaye_core::agent::refused::CONTROL_IN_TEXT,
         );
     };
     // Same recomputed verdict as `/api/answer`, and the same reason: a

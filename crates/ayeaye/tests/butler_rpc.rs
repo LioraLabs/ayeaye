@@ -262,53 +262,49 @@ fn write_executable(path: &std::path::Path, body: &str) {
     assert!(written.success());
 }
 
-/// Makes every pane the private server opens from now on run `/bin/sh` with a
-/// `PATH` holding only a stand-in `claude` and `codex`, which record their
-/// arguments in the returned log. `default-command` rather than the
-/// environment, because tmux starts a login shell and `/etc/profile` rewrites
-/// `PATH`; and `PATH` holds nothing else, so a missing stand-in is a failed
-/// test and never the machine's real agent starting. Call it before anything
-/// can spawn.
-fn stand_in_agents(private: &common::Private, root: &std::path::Path) -> PathBuf {
-    let bin = root.join("agents");
-    std::fs::create_dir_all(&bin).unwrap();
-    for name in ["claude", "codex"] {
-        write_executable(
-            &bin.join(name),
-            "#!/bin/sh\nprintf '%s\\n' \"$#\" \"$@\" > \"$STAND_IN_ARGV\"\n",
-        );
-    }
-    let log = root.join("argv");
-    private
-        .tmux(&[
-            "set-option",
-            "-g",
-            "default-command",
-            &format!(
-                "PATH={} STAND_IN_ARGV={} /bin/sh",
-                bin.display(),
-                log.display()
-            ),
-        ])
-        .unwrap();
-    log
+/// A tuios that is a script: it logs each call one word per line, ended by a
+/// `---` line, and answers from the fixtures. `agents` is what `list-agents`
+/// prints: a fixture name, or `None` for an empty list.
+fn fake_tuios(root: &std::path::Path, agents: Option<&str>) -> (ayeaye::tuios::Tuios, PathBuf) {
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/tuios");
+    let fx = |name: &str| fixtures.join(name).display().to_string();
+    let log = root.join("tuios.log");
+    let listing = match agents {
+        Some(name) => format!("cat '{}'", fx(name)),
+        None => "echo '{\"success\":true,\"agents\":[]}'".to_string(),
+    };
+    let script = root.join("tuios");
+    write_executable(
+        &script,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho --- >> '{}'\ncase \"$1\" in\n  list-agents) {listing} ;;\n  start-agent) cat '{}' ;;\n  delegate) cat '{}' ;;\nesac\n",
+            log.display(),
+            log.display(),
+            fx("start-agent.json"),
+            fx("delegate.json"),
+        ),
+    );
+    let tuios = ayeaye::tuios::Tuios::spelled(&[script.to_str().unwrap()], Duration::from_secs(5));
+    (tuios, log)
 }
 
-/// The arguments a stand-in agent recorded, once it has run.
-async fn recorded_argv(log: &std::path::Path) -> Vec<String> {
-    for _ in 0..200 {
-        if let Ok(text) = std::fs::read_to_string(log) {
-            let lines: Vec<String> = text.lines().map(str::to_string).collect();
-            if lines.len() > 1 {
-                return lines;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!(
-        "the stand-in agent never recorded its arguments in {}",
-        log.display()
-    );
+/// Every call the fake tuios logged, one word per element, except the
+/// overview's `list-agents` reads.
+fn tuios_calls(log: &std::path::Path) -> Vec<Vec<String>> {
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    text.split("\n---\n")
+        .map(|call| call.lines().map(str::to_string).collect::<Vec<_>>())
+        .filter(|call| call.first().is_some_and(|verb| verb != "list-agents"))
+        .collect()
+}
+
+/// The start-agent or delegate calls: the ones that make a pane.
+fn tuios_starts(log: &std::path::Path) -> Vec<Vec<String>> {
+    tuios_calls(log)
+        .into_iter()
+        .filter(|call| call[0] == "start-agent" || call[0] == "delegate")
+        .collect()
 }
 
 struct Fakes {
@@ -1203,8 +1199,8 @@ struct Shell {
     f: Fixture,
     fakes: Fakes,
     private: common::Private,
-    /// Where the stand-in agents record what they were started with.
-    argv: PathBuf,
+    /// Where the fake tuios logs its calls.
+    tuios: PathBuf,
     /// The router's id for the work pane, and what Butler calls it.
     id: String,
     label: String,
@@ -1223,7 +1219,7 @@ impl Shell {
             N.fetch_add(1, Ordering::Relaxed)
         }));
         std::fs::create_dir_all(&root).unwrap();
-        let argv = stand_in_agents(&private, &root);
+        let (tuios, tuios_log) = fake_tuios(&root, None);
         make_agent(&private, &root);
         let (id, label) = private_pane(&private);
         let fakes = Fakes::new(&root);
@@ -1240,13 +1236,16 @@ impl Shell {
                 ..Limits::default()
             },
         );
-        let f =
-            Fixture::serve_with(root.clone(), manager, private.layer(), agent_home(&root)).await;
+        let mut settings = settings();
+        settings.tmux = private.layer();
+        settings.tuios = tuios;
+        settings.agents = agent_home(&root);
+        let f = Fixture::serve_settings(root.clone(), manager, settings).await;
         let shell = Shell {
             f,
             fakes,
             private,
-            argv,
+            tuios: tuios_log,
             id,
             label,
         };
@@ -1652,34 +1651,29 @@ async fn a_handoff_new_one_starts_an_agent_and_types_nothing() {
             .starts_with("Started a claude in work"),
         "{v}"
     );
-    assert_eq!(t.windows(), windows + 1);
-    assert_eq!(recorded_argv(&t.argv).await, ["1", HANDOFF_PROMPT]);
+    // The agent starts through tuios, in a session named for the project, and
+    // nothing is typed into the running tmux agent.
+    assert_eq!(t.windows(), windows);
+    let calls = tuios_calls(&t.tuios);
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    let start = &calls[0];
+    assert_eq!(start[..3], ["start-agent", "claude", "--session=work"]);
+    assert!(
+        start[3].starts_with("--cwd=") && start[3].ends_with("/dev/work"),
+        "{start:?}"
+    );
+    assert_eq!(
+        start[4..],
+        ["--ready-timeout=20000", "--json", "--", HANDOFF_PROMPT]
+    );
     assert!(!t.typed_prompt());
     t.f.close().await;
 }
 
-// Starting an agent, over a private tmux server.
+// Starting an agent, through a fake tuios.
 
-#[tokio::test]
-async fn a_spawn_is_read_back_and_started_only_after_a_yes() {
-    if !common::have_tmux() {
-        return;
-    }
-    let Some(private) = common::Private::named("butler-spawn") else {
-        return;
-    };
-    let root = std::env::temp_dir().join(format!("ayeaye-spawn-{}", std::process::id()));
-    let checkouts = root.join("dev");
-    std::fs::create_dir_all(checkouts.join("gyroid")).unwrap();
-    let argv = stand_in_agents(&private, &root);
-    let fakes = Fakes::new(&root);
-    let prompt = "Add a gyroid primitive to the gyroid project.";
-    fakes.script(json!({
-        "intent": {"spawn_agent": 0.9, "out_of_scope": 0.1},
-        "target": {"checkout:gyroid": 0.9},
-        "reply": prompt,
-    }));
-    let manager = Manager::route(
+fn spawn_manager(fakes: &Fakes, checkouts: PathBuf) -> Arc<Manager> {
+    Manager::route(
         fakes.pipeline(fakes.port).with_checkouts(Some(checkouts)),
         Limits {
             confirmation: Duration::from_secs(30),
@@ -1687,14 +1681,25 @@ async fn a_spawn_is_read_back_and_started_only_after_a_yes() {
             notice: Duration::from_secs(60),
             ..Limits::default()
         },
-    );
-    let f = Fixture::serve_with(
-        root.clone(),
-        manager,
-        private.layer(),
-        ayeaye::session::Agents::under("/nonexistent/home"),
     )
-    .await;
+}
+
+#[tokio::test]
+async fn a_spawn_is_read_back_and_started_only_after_a_yes() {
+    let root = std::env::temp_dir().join(format!("ayeaye-spawn-{}", std::process::id()));
+    let checkouts = root.join("dev");
+    std::fs::create_dir_all(checkouts.join("gyroid")).unwrap();
+    let (tuios, log) = fake_tuios(&root, None);
+    let fakes = Fakes::new(&root);
+    let prompt = "Add a gyroid primitive to the gyroid project.";
+    fakes.script(json!({
+        "intent": {"spawn_agent": 0.9, "out_of_scope": 0.1},
+        "target": {"checkout:gyroid": 0.9},
+        "reply": prompt,
+    }));
+    let mut settings = settings();
+    settings.tuios = tuios;
+    let f = Fixture::serve_settings(root.clone(), spawn_manager(&fakes, checkouts), settings).await;
     assert_eq!(f.post("start", json!({})).await.0, 202);
 
     let v = say(&f, "start a codex on gyroid to add a gyroid primitive").await;
@@ -1708,7 +1713,7 @@ async fn a_spawn_is_read_back_and_started_only_after_a_yes() {
     assert_eq!(held.len(), 1, "{v}");
     assert_eq!(held[0]["title"], "Start a codex in gyroid");
     assert_eq!(held[0]["message"], prompt);
-    assert!(!private.sessions().contains(&"gyroid".to_string()));
+    assert!(tuios_starts(&log).is_empty(), "started before the yes");
 
     let v = say(&f, "yes").await;
     assert!(
@@ -1718,19 +1723,68 @@ async fn a_spawn_is_read_back_and_started_only_after_a_yes() {
             .starts_with("Started a codex in gyroid"),
         "{v}"
     );
-    assert!(private.sessions().contains(&"gyroid".to_string()));
-    assert_eq!(recorded_argv(&argv).await, ["1", prompt]);
-    let (status, overview) = f
-        .request("GET", "/api/overview", json!({}), true, None, None)
-        .await;
-    assert_eq!(status, 200);
+    // The name is one word and so is the prompt, after `--`.
+    let starts = tuios_starts(&log);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let start = &starts[0];
+    assert_eq!(start[..3], ["start-agent", "codex", "--session=gyroid"]);
     assert!(
-        overview["panes"]
-            .as_array()
+        start[3].starts_with("--cwd=") && start[3].ends_with("/dev/gyroid"),
+        "{start:?}"
+    );
+    assert_eq!(
+        start[4..],
+        ["--ready-timeout=20000", "--json", "--", prompt]
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_handoff_new_one_beside_a_tuios_agent_delegates_under_it() {
+    let root = std::env::temp_dir().join(format!("ayeaye-delegate-{}", std::process::id()));
+    let checkouts = root.join("dev");
+    std::fs::create_dir_all(checkouts.join("probe")).unwrap();
+    let (tuios, log) = fake_tuios(&root, Some("list-agents.json"));
+    let fakes = Fakes::new(&root);
+    fakes.script(json!({"intent": {"out_of_scope": 0.9, "status": 0.1}, "reply": HANDOFF_PROMPT}));
+    let mut settings = settings();
+    settings.tuios = tuios;
+    let f = Fixture::serve_settings(root.clone(), spawn_manager(&fakes, checkouts), settings).await;
+    assert_eq!(f.post("start", json!({})).await.0, 202);
+
+    let v = say(&f, "frobnicate the probe files").await;
+    let offer = last(&v)["text"].as_str().unwrap().to_string();
+    assert!(offer.contains("or start a new claude in probe?"), "{offer}");
+    let v = say(&f, "new one").await;
+    assert!(
+        last(&v)["text"]
+            .as_str()
             .unwrap()
+            .starts_with("Started a claude in probe"),
+        "{v}"
+    );
+    let starts = tuios_starts(&log);
+    assert_eq!(starts.len(), 1, "{starts:?}");
+    let start = &starts[0];
+    assert_eq!(start[..2], ["delegate", HANDOFF_PROMPT]);
+    // Either listed agent in the project's session is a fair parent.
+    assert!(
+        [
+            "--parent=9cf206ec-841c-4920-a020-a4c7305d5bd0",
+            "--parent=e9eea3f1-77e6-4d38-b8ba-b7e6b31c42c9"
+        ]
+        .contains(&start[2].as_str()),
+        "{start:?}"
+    );
+    assert_eq!(start[3], "--session=probe");
+    assert_eq!(start[4], "--agent=claude");
+    // Nothing was typed into the parent.
+    assert!(
+        tuios_calls(&log)
             .iter()
-            .any(|p| p["session"] == "gyroid"),
-        "{overview}"
+            .all(|call| !call[0].starts_with("send-")),
+        "{:?}",
+        tuios_calls(&log)
     );
     f.close().await;
 }

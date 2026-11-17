@@ -1,7 +1,7 @@
 //! Starting an agent, and stopping one: the parts that touch the machine.
 //!
 //! Every decision here comes from `ayeaye_core::agent` — which agents exist,
-//! what the session is called, what tmux is asked, what gets typed, and what
+//! what the session is called, what tuios is asked, and what
 //! each refusal says. What is left is the effects: reading a request body,
 //! looking at a directory, running tmux, and turning the answer into a status
 //! and a body.
@@ -18,6 +18,7 @@ use ayeaye_core::peer::{HostName, Peer};
 
 use crate::config::Settings;
 use crate::tmux::Trouble;
+use crate::tuios::{self, Named};
 
 /// A status code and the body that goes with it.
 ///
@@ -51,9 +52,11 @@ impl Answered {
     }
 }
 
-/// Start an agent in a new pane, and say which pane it is.
+/// Start an agent in TuiOS, and say which pane it is.
 ///
-/// `{"dir": …, "agent": …, "prompt": …, "host": …}`, the last two optional.
+/// `{"dir": …, "agent": …, "prompt": …, "host": …, "parent": …}`, the last three
+/// optional. With a `parent` (a listed TuiOS agent's qualified id) the new agent is
+/// delegated under it.
 pub async fn spawn(settings: &Settings, body: &[u8]) -> Answered {
     let Some(request) = Request::read(body) else {
         return Answered::refused(bad_request::BAD_JSON);
@@ -71,57 +74,65 @@ pub async fn spawn(settings: &Settings, body: &[u8]) -> Answered {
         return Answered::refused(refused::NO_SUCH_DIRECTORY);
     }
 
-    // Before tmux is asked for anything. A prompt that cannot be typed is a
-    // refusal, and refusing it after making the pane would leave an empty pane
-    // behind for a request that failed.
-    let prompt = agent::within_limit(request.field("prompt").unwrap_or_default());
-    let command_line = match agent::command_line(agent, prompt) {
-        Ok(line) => line,
-        Err(unquotable) => return Answered::refused(unquotable.to_string()),
+    // Before TuiOS is asked for anything: a refusal after the pane exists would
+    // leave an empty pane behind for a request that failed.
+    let prompt = match agent::prompt(request.field("prompt").unwrap_or_default()) {
+        Ok(prompt) => prompt,
+        Err(said) => return Answered::refused(said),
     };
+    let parent = request.field("parent").filter(|parent| !parent.is_empty());
+    if parent.is_some() && prompt.is_empty() {
+        return Answered::refused(refused::EMPTY_TASK);
+    }
 
     let session = agent::session_name(dir, tmux_yaml(dir).await.as_deref());
-    let live = match settings.tmux.sessions().await {
-        Ok(live) => live,
+    let started = match parent {
+        None => {
+            settings
+                .tuios
+                .start_agent(agent, &session, dir, &prompt)
+                .await
+        }
+        Some(named) => match tuios::resolve(settings, named).await {
+            Named::Window(Ok(Some(parent))) => {
+                settings.tuios.delegate(&parent, agent, dir, &prompt).await
+            }
+            Named::Window(Err(trouble)) => return Answered::refused(trouble.to_string()),
+            Named::Elsewhere(host) => {
+                return Answered::refused(refused::not_reachable_yet(&host));
+            }
+            Named::Window(Ok(None)) | Named::NotWindow(..) | Named::Unroutable => {
+                return Answered::refused(refused::NO_SUCH_PANE);
+            }
+        },
+    };
+    let started = match started {
+        Ok(started) => started,
         Err(trouble) => return Answered::refused(trouble.to_string()),
     };
-    // Matched by name, targeted by id. The match is an exact string comparison
-    // made here, where it is a comparison and not a tmux target — tmux never
-    // sees this name again, which is what makes a project directory called
-    // `$0` or `work:9` unable to reach somebody else's session.
-    let existing = live
-        .iter()
-        .find(|live| live.name == session)
-        .map(|live| live.id.as_str());
-    let made = agent::create(&session, dir, existing);
-
-    let printed = match settings.tmux.ask(&borrowed(made.argv())).await {
-        Ok(printed) => printed,
-        Err(trouble) => return Answered::refused(trouble.to_string()),
-    };
-    // tmux prints the pane it made, and that print is the only way to know
-    // which one it was. An empty answer means nothing was made, whatever the
-    // exit status said.
-    let Ok(pane) = ayeaye_core::peer::PaneId::new(here.clone(), printed.trim()) else {
-        return Answered::refused(refused::nothing_was_created(made.created()));
-    };
-
-    if let Err(trouble) = type_into(settings, pane.pane(), &command_line).await {
-        return Answered::refused(refused::started_but_could_not_type(
-            made.created(),
-            &pane,
-            &trouble.to_string(),
+    // The pane exists, ready or blocked, so the answer names it either way.
+    let Ok(pane) = ayeaye_core::peer::PaneId::new(here.clone(), &started.window) else {
+        return Answered::refused(format!(
+            "tuios made an unusable window id {:?}",
+            started.window
         ));
-    }
+    };
 
     // Starting an agent somewhere is the strongest possible signal that this
     // is one of your projects, so it is what teaches the picker — the daemon's
-    // own placement, after the typing and before the body. The directory goes
+    // own placement, after the start and before the body. The directory goes
     // exactly as the request spelled it; `store::key_for` is the one place
     // that decides what the row is called.
     note_pick(settings, dir).await;
 
-    Answered::done(agent::spawned_body(&pane, &session, &made, agent))
+    // The session tuios reports, which for a delegation is the parent's.
+    Answered::done(agent::started_body(
+        &pane,
+        &started.session,
+        started.created_session,
+        agent,
+        started.waits.as_deref(),
+    ))
 }
 
 /// Kill one pane, if it is a pane this server just listed.
@@ -137,24 +148,24 @@ pub async fn kill(settings: &Settings, body: &[u8]) -> Answered {
 
     // The machine is read out of the id the client handed back, rather than out
     // of a second field beside it that could disagree with it.
-    let Ok((peer, id)) = settings.peers.route(named) else {
-        return Answered::refused(refused::NO_SUCH_PANE);
-    };
-    if !peer.is_here() {
-        return Answered::refused(refused::not_reachable_yet(peer.name().as_str()));
-    }
-
-    if ayeaye_core::tuios::is_window_id(id.pane()) {
+    let (host, id) = match tuios::resolve(settings, named).await {
+        Named::Unroutable => return Answered::refused(refused::NO_SUCH_PANE),
+        Named::Elsewhere(host) => return Answered::refused(refused::not_reachable_yet(&host)),
         // Membership again: only a window tuios just listed is closed.
-        return match settings.tuios.agent(id.pane()).await {
-            Err(trouble) => Answered::refused(trouble.to_string()),
-            Ok(None) => Answered::refused(refused::NO_SUCH_PANE),
-            Ok(Some(found)) => match settings.tuios.close(&found).await {
-                Ok(()) => Answered::done(agent::killed_body()),
-                Err(trouble) => Answered::refused(refused::could_not_kill(&trouble.to_string())),
-            },
-        };
-    }
+        Named::Window(found) => {
+            return match found {
+                Err(trouble) => Answered::refused(trouble.to_string()),
+                Ok(None) => Answered::refused(refused::NO_SUCH_PANE),
+                Ok(Some(found)) => match settings.tuios.close(&found).await {
+                    Ok(()) => Answered::done(agent::killed_body()),
+                    Err(trouble) => {
+                        Answered::refused(refused::could_not_kill(&trouble.to_string()))
+                    }
+                },
+            };
+        }
+        Named::NotWindow(host, id) => (host, id),
+    };
 
     // **Membership, not syntax.** `%1` is a well-formed pane id on every
     // machine there is, so a check that the target merely *looks* like one
@@ -170,7 +181,7 @@ pub async fn kill(settings: &Settings, body: &[u8]) -> Answered {
     // tmux that could not be asked says so, because "there is no such pane" and
     // "I could not look" are opposite answers — and only one of them means the
     // pane is safe.
-    let listed = match settings.tmux.panes(peer.name()).await {
+    let listed = match settings.tmux.panes(&host).await {
         Ok(listed) => listed,
         Err(trouble) => return Answered::refused(trouble.to_string()),
     };
@@ -218,24 +229,6 @@ fn this_machine<'s>(settings: &'s Settings, named: Option<&str>) -> Result<&'s H
     }
 }
 
-/// Type the command line into the pane, then press Enter.
-///
-/// Two calls, as the daemon makes them. `-l` sends the line literally, so
-/// nothing in it is read as a key name — and it is only ever the agent's own
-/// command followed by an already-quoted argument, so it can never begin with
-/// the `-` that would make tmux read it as an option.
-async fn type_into(settings: &Settings, pane: &str, command_line: &str) -> Result<(), Trouble> {
-    settings
-        .tmux
-        .ask(&["send-keys", "-t", pane, "-l", command_line])
-        .await?;
-    settings
-        .tmux
-        .ask(&["send-keys", "-t", pane, "Enter"])
-        .await?;
-    Ok(())
-}
-
 /// Record the pick in the store the picker ranks by.
 ///
 /// Best effort in every direction, as `store::note_pick` itself is: a settings
@@ -276,10 +269,6 @@ async fn is_dir(path: &str) -> bool {
 pub(crate) async fn tmux_yaml(dir: &str) -> Option<String> {
     let path = std::path::Path::new(dir).join(".tmux.yaml");
     tokio::fs::read_to_string(path).await.ok()
-}
-
-fn borrowed(argv: &[String]) -> Vec<&str> {
-    argv.iter().map(String::as_str).collect()
 }
 
 /// One request body, read as an object of strings.

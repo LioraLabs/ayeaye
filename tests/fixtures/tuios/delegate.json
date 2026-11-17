@@ -1,0 +1,34 @@
+{
+  "agent": "claude-code",
+  "command": "/home/alex/.local/bin/claude",
+  "created_session": false,
+  "cwd": "/home/alex/dev/ayeaye",
+  "delegated": true,
+  "invisible_removed": 0,
+  "isolation": "shared",
+  "message": "command executed",
+  "mode": "async",
+  "name": "Claude Code",
+  "next": "End your turn now. tuios wakes you when the child agent finishes. Do not wait or poll.",
+  "parent": {
+    "session": "ay187probe",
+    "window": "6084c1fd-cdda-4cf6-a155-1a482036692b"
+  },
+  "path_from": "caller",
+  "prompt_status": "sent",
+  "pty_id": "db7b1f8b-2a4d-4673-91e0-4a8d355f2090",
+  "ready": true,
+  "ready_by": "idle",
+  "role": "general",
+  "root": {
+    "session": "ay187probe",
+    "window": "6084c1fd-cdda-4cf6-a155-1a482036692b"
+  },
+  "session": "ay187probe",
+  "session_id": "181195d8-767d-4e94-896d-7fd3f658095f",
+  "start_outcome": "ready",
+  "state": "idle",
+  "success": true,
+  "window_id": "47d9a0c5-1f43-428d-a964-dffb4c82c7ef",
+  "workspace": 1
+}

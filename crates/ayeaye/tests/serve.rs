@@ -1025,396 +1025,6 @@ async fn a_machine_with_no_tmux_server_answers_an_empty_list() {
     assert_eq!(answer.body_text(), r#"{"host":"desktop","panes":[]}"#);
 }
 
-/// Where this test binary keeps the files it has to put on a disk.
-///
-/// One directory per run of the suite, so two runs cannot read each other's,
-/// and everything under it is written **once, before any test forks**. Rust
-/// integration tests run as threads in one process: a `fork` in one thread
-/// while another still holds a script open for writing hands the child an
-/// inherited write handle to the file it is about to exec, and Linux answers
-/// `ETXTBSY`. That failure reads as a bug in the code under test and only
-/// appears under load, which is why the stand-in is written from a `OnceLock`
-/// rather than per test.
-fn stand_in_root() -> &'static std::path::Path {
-    static SCRATCH: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
-    SCRATCH.get_or_init(|| {
-        let root = std::env::temp_dir().join(format!("ayeaye-51-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("bin")).expect("a scratch directory");
-
-        // A stand-in `claude`, which records the arguments it was given and
-        // exits. A stand-in that *answers* would prove less: what this has to
-        // show is that the prompt arrived as one argument, byte for byte, and
-        // only the argv can show that.
-        //
-        // One argument per line, and the log is written whole in one `printf`,
-        // so a reader either sees nothing or sees all of it.
-        let claude = root.join("bin/claude");
-        std::fs::write(
-            &claude,
-            // Where it records is `$AYEAYE_51_ARGV`, set per test through the
-            // pane's own environment. One shared log would be appended to by
-            // whichever spawn test ran beside this one -- and the tests run as
-            // threads in one process, so "what the agent was given" would
-            // become a claim about the whole file rather than about this test.
-            "#!/bin/sh\nprintf '%s\\n' \"$#\" \"$@\" > \"$AYEAYE_51_ARGV\"\n",
-        )
-        .expect("the stand-in agent should be writable");
-        std::fs::set_permissions(
-            &claude,
-            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o755),
-        )
-        .expect("the stand-in agent should be executable");
-        root
-    })
-}
-
-/// What the stand-in agent recorded, once it has run.
-///
-/// Polled rather than read once: the command is *typed into a shell*, so
-/// between the response and the argv landing there is a shell to read the line
-/// and a process to start. Giving up is a failure with what was there.
-async fn recorded_argv(log: &std::path::Path) -> Vec<String> {
-    for _ in 0..200 {
-        if let Ok(text) = std::fs::read_to_string(log) {
-            let lines: Vec<String> = text.lines().map(str::to_string).collect();
-            // The first line is `$#`, so a log with that many lines after it is
-            // a complete one rather than a half-written one.
-            if lines.first().and_then(|count| count.parse::<usize>().ok())
-                == Some(lines.len().saturating_sub(1))
-            {
-                return lines;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    }
-    panic!(
-        "the agent never recorded its arguments in {}",
-        log.display()
-    );
-}
-
-// AYEAYE-51 — the whole of a spawn, from the seam a phone reads: a real socket,
-// a real tmux, a real project directory, and an agent that really starts in it.
-// The prompt is the part only this can prove — it is typed into a shell, and
-// what the shell made of it is visible nowhere but in the argv the agent was
-// given.
-#[tokio::test]
-async fn spawning_starts_the_agent_in_the_project_with_the_prompt_as_one_argument() {
-    let Some(tmux) = common::Private::named("serve-spawn") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    // Every pane this server opens runs `/bin/sh` with a `PATH` holding
-    // *nothing but* the stand-in, and this option is set on a tmux server this
-    // test started on a socket of its own.
-    //
-    // Both halves are load-bearing, and both were learned the hard way here:
-    //
-    // - `default-command` rather than `set-environment PATH`, because tmux
-    //   starts a **login** shell by default and `/etc/profile` rewrites `PATH`.
-    //   An earlier version of this test set the environment, watched the
-    //   profile overwrite it, and started the machine's real `claude`.
-    // - `PATH` holding only the stand-in, rather than the stand-in in front of
-    //   the real one. This test asserts what an agent was given, and the agent
-    //   it must never reach is the real one on the machine running the suite.
-    //   Prepending would make that a matter of ordering; replacing makes
-    //   "the stand-in is missing" a `claude: not found` and a failed test
-    //   instead of somebody's actual agent starting in a temporary directory.
-    let log = stand_in_root().join("argv-spawn");
-    tmux.tmux(&[
-        "set-option",
-        "-g",
-        "default-command",
-        &format!(
-            "PATH={} AYEAYE_51_ARGV={} /bin/sh",
-            stand_in_root().join("bin").display(),
-            log.display()
-        ),
-    ]);
-
-    let project = stand_in_root().join("ayeaye-51-project");
-    std::fs::create_dir_all(&project).expect("a project directory");
-
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    // An apostrophe, a double quote, a `$`, a backtick and a glob: everything
-    // a shell would act on if the quoting were not doing its job.
-    let prompt = "it's a \"test\" of $HOME and `id` and *.rs";
-    let answer = server
-        .post_as_us(
-            "/api/spawn",
-            &format!(
-                r#"{{"dir":{},"agent":"claude","prompt":{}}}"#,
-                serde_json::to_string(&project.to_string_lossy().into_owned()).unwrap(),
-                serde_json::to_string(prompt).unwrap()
-            ),
-        )
-        .await;
-
-    assert_eq!(answer.status, 200, "{}", answer.body_text());
-    let body = answer.body_text();
-    assert!(
-        body.contains(r#""pane":"desktop/%"#),
-        "the pane has to be qualified, or the panel cannot select it: {body}"
-    );
-    assert!(
-        body.contains(r#""session":"ayeaye-51-project""#),
-        "the session is named after the project: {body}"
-    );
-    assert!(
-        body.contains(r#""created":"session""#) && body.contains(r#""agent":"claude""#),
-        "{body}"
-    );
-
-    // The agent really ran, in that directory, with the prompt as exactly one
-    // argument — unsplit, unexpanded, and byte for byte what was sent.
-    let argv = recorded_argv(&log).await;
-    assert_eq!(argv, ["1", prompt], "the agent was given {argv:?}");
-
-    // And the panel can see the pane it was told about.
-    let panes = server
-        .request("GET", "/api/panes", &[("X-Voice-Token", TOKEN)])
-        .await
-        .body_text();
-    let pane = body
-        .split(r#""pane":""#)
-        .nth(1)
-        .and_then(|rest| rest.split('"').next())
-        .expect("a pane id in the reply");
-    assert!(
-        panes.contains(&format!(r#""id":"{pane}""#)),
-        "the spawned pane is not in the pane list: {panes}"
-    );
-}
-
-// AYEAYE-51 — the second agent for a project joins the first one's session
-// rather than starting a second, and it does so **by that session's id**.
-//
-// Found at the final gate. A tmux target is a grammar — `session:window.pane`,
-// with a leading `$` meaning a session id — so a session *name* used as a
-// target is a directory's name being read as syntax. This is the case that
-// proves it: the machine already has a session whose tmux id is `$0`, and the
-// project is a directory literally called `$0`. Targeting by name sends the
-// second window into `important-work`; targeting by id sends it where it
-// belongs. Verified against a real tmux before it was written.
-#[tokio::test]
-async fn a_second_agent_joins_its_own_session_even_when_the_project_is_named_like_a_target() {
-    let Some(tmux) = common::Private::named("serve-spawn-twice") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    tmux.tmux(&[
-        "set-option",
-        "-g",
-        "default-command",
-        &format!(
-            "PATH={} AYEAYE_51_ARGV={} /bin/sh",
-            stand_in_root().join("bin").display(),
-            stand_in_root().join("argv-twice").display()
-        ),
-    ]);
-    // The session that must not gain a window. It is the first session on this
-    // server, so tmux calls it `$0` — which is also what the project below is
-    // called.
-    let hijackable = tmux
-        .output(&["list-sessions", "-F", "#{session_name}\t#{session_id}"])
-        .expect("the private server's own session");
-    assert!(
-        hijackable.contains("work\t$0"),
-        "this test needs `work` to be session $0: {hijackable}"
-    );
-
-    let project = stand_in_root().join("$0");
-    std::fs::create_dir_all(&project).expect("a project directory");
-    let body = format!(
-        r#"{{"dir":{},"agent":"claude"}}"#,
-        serde_json::to_string(&project.to_string_lossy().into_owned()).unwrap()
-    );
-
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    let first = server.post_as_us("/api/spawn", &body).await;
-    assert_eq!(first.status, 200, "{}", first.body_text());
-    assert!(
-        first.body_text().contains(r#""created":"session""#),
-        "{}",
-        first.body_text()
-    );
-
-    let second = server.post_as_us("/api/spawn", &body).await;
-    assert_eq!(second.status, 200, "{}", second.body_text());
-    assert!(
-        second.body_text().contains(r#""created":"window""#),
-        "the second agent should join the first one's session: {}",
-        second.body_text()
-    );
-
-    // Where the windows actually are. Asked of tmux by listing everything, not
-    // by naming a session — naming one is the very thing under test.
-    let windows = tmux
-        .output(&["list-windows", "-a", "-F", "#{session_name}"])
-        .expect("the window list");
-    let in_session = |name: &str| windows.lines().filter(|line| *line == name).count();
-    assert_eq!(
-        in_session("work"),
-        1,
-        "session `work` gained a window that belongs to the project: {windows}"
-    );
-    assert_eq!(
-        in_session("$0"),
-        2,
-        "both agents should be in the project's own session: {windows}"
-    );
-}
-
-// AYEAYE-71 — starting an agent somewhere is the strongest signal that this is
-// one of your projects, so a spawn teaches the picker: the row lands in the
-// pick store on disk, under the key `bin/ayeaye` would write for the same
-// directory. Asserted on the file, not on a spy — the file is the interface
-// the two daemons share, and it is what AYEAYE-50 reads back for ranking.
-#[tokio::test]
-async fn a_spawn_records_the_pick_where_the_picker_reads_it() {
-    let Some(tmux) = common::Private::named("serve-spawn-pick") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    // The stand-in PATH, as every spawn test sets it: what gets typed into the
-    // pane is `claude`, and the one this machine really has must stay out of
-    // reach.
-    tmux.tmux(&[
-        "set-option",
-        "-g",
-        "default-command",
-        &format!(
-            "PATH={} AYEAYE_51_ARGV={} /bin/sh",
-            stand_in_root().join("bin").display(),
-            stand_in_root().join("argv-pick").display()
-        ),
-    ]);
-    let project = stand_in_root().join("ayeaye-71-project");
-    std::fs::create_dir_all(&project).expect("a project directory");
-
-    let store = stand_in_root()
-        .join("ayeaye-71-state")
-        .join("projects.json");
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    settings.store = Some(store.clone());
-    let server = Server::start(settings).await;
-
-    // The directory is spelled with the trailing slash `_recents_key` strips,
-    // so a row under the slashless key is proof the store's own `key_for`
-    // produced it rather than the request's spelling landing raw.
-    let spelled = format!("{}/", project.to_string_lossy());
-    let answer = server
-        .post_as_us(
-            "/api/spawn",
-            &format!(
-                r#"{{"dir":{},"agent":"claude"}}"#,
-                serde_json::to_string(&spelled).unwrap()
-            ),
-        )
-        .await;
-    assert_eq!(answer.status, 200, "{}", answer.body_text());
-
-    // On disk by the time the response has left, as the daemon writes it:
-    // `note_project_pick` runs before `spawn_agent` returns its body.
-    let written = std::fs::read_to_string(&store).unwrap_or_default();
-    let key = project.to_string_lossy();
-    assert!(
-        written.contains(&format!(r#""{key}":{{"n":1"#)),
-        "the pick store should hold one row under {key}: {written:?}"
-    );
-
-    // And a store that cannot be written costs ranking and nothing else: a
-    // directory where the file should be refuses every write, and the spawn
-    // response never hears about it.
-    let blocked = stand_in_root()
-        .join("ayeaye-71-blocked")
-        .join("projects.json");
-    std::fs::create_dir_all(&blocked).expect("a directory where the file should be");
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    settings.store = Some(blocked);
-    let second = Server::start(settings).await;
-    let answer = second
-        .post_as_us(
-            "/api/spawn",
-            &format!(
-                r#"{{"dir":{},"agent":"claude"}}"#,
-                serde_json::to_string(&project.to_string_lossy().into_owned()).unwrap()
-            ),
-        )
-        .await;
-    assert_eq!(
-        answer.status,
-        200,
-        "an unwritable store must not reach the response: {}",
-        answer.body_text()
-    );
-}
-
-// AYEAYE-51 — the prompt is the most attacker-influenceable string in the app,
-// and the quoting can refuse it. A refusal is a stated 400 that says what to do
-// about it, and nothing is started: a pane left behind by a request that failed
-// is a pane nobody knows about.
-#[tokio::test]
-async fn a_prompt_that_cannot_be_typed_starts_nothing_and_says_why() {
-    let Some(tmux) = common::Private::named("serve-unquotable") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let project = stand_in_root().join("ayeaye-51-unquotable");
-    std::fs::create_dir_all(&project).expect("a project directory");
-
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    let answer = server
-        .post_as_us(
-            "/api/spawn",
-            &format!(
-                r#"{{"dir":{},"agent":"claude","prompt":"escape the \\n in it"}}"#,
-                serde_json::to_string(&project.to_string_lossy().into_owned()).unwrap()
-            ),
-        )
-        .await;
-    assert_eq!(answer.status, 400);
-    let said = answer.body_text();
-    assert!(said.contains("backslash"), "{said}");
-    assert!(said.contains("take it out"), "{said}");
-
-    // Nothing was made. The pane list is the only thing that can say so, and it
-    // is what the panel would be reading a moment later. This server was
-    // started with one session of one pane, so anything else is a pane a
-    // refused request left behind.
-    //
-    // Asserted against that known state rather than against a reading taken
-    // before the request: two live readings can differ because *either* of them
-    // failed, and comparing them turns a tmux that was busy into a failure
-    // claiming a pane was created. The `error` check is what keeps this test
-    // honest about which of the two happened.
-    let after = server
-        .request("GET", "/api/panes", &[("X-Voice-Token", TOKEN)])
-        .await
-        .body_text();
-    assert!(
-        !after.contains(r#""error""#),
-        "the pane list could not be read, so this test proves nothing: {after}"
-    );
-    assert_eq!(
-        after.matches(r#""id""#).count(),
-        1,
-        "a refused spawn left a pane behind: {after}"
-    );
-    assert!(after.contains(r#""session":"work""#), "{after}");
-}
-
 // AYEAYE-51 — the agent is an allowlist and the directory has to exist. Both
 // refusals are the daemon's own words, because they are put on screen unchanged
 // by a page this ticket does not touch.
@@ -4042,6 +3652,14 @@ const TUIOS_CHILD: &str = "e9eea3f1-77e6-4d38-b8ba-b7e6b31c42c9";
 
 /// A server whose tuios is a script, and the file it logs its argv to.
 async fn server_on_fake_tuios(what: &str) -> (Server, std::path::PathBuf) {
+    server_on_fake_tuios_with(what, |_| {}).await
+}
+
+/// [`server_on_fake_tuios`], with the settings adjusted before it starts.
+async fn server_on_fake_tuios_with(
+    what: &str,
+    adjust: impl FnOnce(&mut Settings),
+) -> (Server, std::path::PathBuf) {
     use std::os::unix::fs::PermissionsExt;
     let dir = scratch().join(format!("tuios-{what}"));
     std::fs::create_dir_all(&dir).expect("a scratch directory");
@@ -4050,12 +3668,19 @@ async fn server_on_fake_tuios(what: &str) -> (Server, std::path::PathBuf) {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/fixtures/tuios/list-agents.json");
     let script = dir.join("tuios");
+    let fixtures = fixture.parent().expect("the fixtures directory");
+    let fx = |name: &str| fixtures.join(name).display().to_string();
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$1\" in\n  list-agents) cat '{}' ;;\n  capture-pane) echo \"screen of $5\" ;;\nesac\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho --- >> '{}'\ncase \"$1\" in\n  list-agents) cat '{}' ;;\n  capture-pane) echo \"screen of $5\" ;;\n  start-agent) case \"$*\" in *trust*) cat '{}'; exit 1 ;; esac; cat '{}' ;;\n  delegate) cat '{}' ;;\n  queue) cat '{}' ;;\nesac\n",
             log.display(),
-            fixture.display()
+            log.display(),
+            fixture.display(),
+            fx("start-agent-blocked.json"),
+            fx("start-agent.json"),
+            fx("delegate.json"),
+            fx("queue.json"),
         ),
     )
     .expect("a fake tuios");
@@ -4063,11 +3688,28 @@ async fn server_on_fake_tuios(what: &str) -> (Server, std::path::PathBuf) {
     let mut settings = settings_on_port(0);
     settings.tuios =
         ayeaye::tuios::Tuios::spelled(&[script.to_str().expect("a path")], Duration::from_secs(5));
+    adjust(&mut settings);
     (Server::start(settings).await, log)
 }
 
-fn tuios_said(log: &std::path::Path) -> String {
-    std::fs::read_to_string(log).unwrap_or_default()
+/// Every call the fake tuios logged, one word per element, except the
+/// `list-agents` reads that every request makes.
+fn tuios_calls(log: &std::path::Path) -> Vec<Vec<String>> {
+    let text = std::fs::read_to_string(log).unwrap_or_default();
+    text.split("\n---\n")
+        .map(|call| call.lines().map(str::to_string).collect::<Vec<_>>())
+        .filter(|call| call.first().is_some_and(|verb| verb != "list-agents"))
+        .collect()
+}
+
+/// Whether tuios was asked exactly these words, in one call.
+fn tuios_was_asked(log: &std::path::Path, words: &[&str]) -> bool {
+    tuios_calls(log).iter().any(|call| call == words)
+}
+
+/// Whether any call began with this verb.
+fn tuios_ran(log: &std::path::Path, verb: &str) -> bool {
+    tuios_calls(log).iter().any(|call| call[0] == verb)
 }
 
 #[tokio::test]
@@ -4106,7 +3748,7 @@ async fn fitting_a_tuios_agent_is_a_quiet_no_op() {
         .await;
     assert_eq!(fit.status, 200, "{}", fit.body_text());
     assert!(!fit.body_text().contains("error"), "{}", fit.body_text());
-    assert!(!tuios_said(&log).contains("resize"));
+    assert!(!tuios_ran(&log, "resize"));
     let ghost = server
         .post_as_us(
             "/api/resize",
@@ -4143,16 +3785,29 @@ async fn sending_to_a_tuios_agent_types_in_its_session_and_presses_enter_when_as
         )
         .await;
     assert_eq!(sent.status, 200, "{}", sent.body_text());
-    let said = tuios_said(&log);
     assert!(
-        said.contains(&format!(
-            "send-text -s probe -w {TUIOS_PARENT} -- -hello there"
-        )),
-        "{said}"
+        tuios_was_asked(
+            &log,
+            &[
+                "send-text",
+                "-s",
+                "probe",
+                "-w",
+                TUIOS_PARENT,
+                "--",
+                "-hello there"
+            ]
+        ),
+        "{:?}",
+        tuios_calls(&log)
     );
     assert!(
-        said.contains(&format!("send-keys -s probe -w {TUIOS_PARENT} Enter")),
-        "{said}"
+        tuios_was_asked(
+            &log,
+            &["send-keys", "-s", "probe", "-w", TUIOS_PARENT, "Enter"]
+        ),
+        "{:?}",
+        tuios_calls(&log)
     );
 
     // No enter asked for, none pressed.
@@ -4163,7 +3818,7 @@ async fn sending_to_a_tuios_agent_types_in_its_session_and_presses_enter_when_as
             &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"again"}}"#),
         )
         .await;
-    assert!(!tuios_said(&log).contains("send-keys"));
+    assert!(!tuios_ran(&log, "send-keys"));
 }
 
 #[tokio::test]
@@ -4186,10 +3841,10 @@ async fn an_unlisted_tuios_window_is_no_such_pane_and_nothing_is_typed() {
         "{}",
         killed.body_text()
     );
-    let said = tuios_said(&log);
     assert!(
-        !said.contains("send-text") && !said.contains("close-window"),
-        "{said}"
+        !tuios_ran(&log, "send-text") && !tuios_ran(&log, "close-window"),
+        "{:?}",
+        tuios_calls(&log)
     );
 }
 
@@ -4203,7 +3858,7 @@ async fn a_voice_send_to_a_tuios_agent_that_needs_input_is_desk_only() {
         )
         .await;
     assert_eq!(sent.status, 403);
-    assert!(!tuios_said(&log).contains("send-text"));
+    assert!(!tuios_ran(&log, "send-text"));
 }
 
 #[tokio::test]
@@ -4217,8 +3872,285 @@ async fn killing_a_tuios_agent_closes_its_window_in_its_session() {
         .await;
     assert_eq!(killed.status, 200, "{}", killed.body_text());
     assert!(
-        tuios_said(&log).contains(&format!("close-window -s probe {TUIOS_PARENT}")),
-        "{}",
-        tuios_said(&log)
+        tuios_was_asked(&log, &["close-window", "-s", "probe", TUIOS_PARENT]),
+        "{:?}",
+        tuios_calls(&log)
     );
+}
+
+const STARTED_WINDOW: &str = "6084c1fd-cdda-4cf6-a155-1a482036692b";
+
+/// A project directory a spawn can start in.
+fn project_dir(name: &str) -> String {
+    let dir = scratch().join("spawn-projects").join(name);
+    std::fs::create_dir_all(&dir).expect("a project directory");
+    dir.to_string_lossy().into_owned()
+}
+
+fn spawn_body(dir: &str, extra: &str) -> String {
+    format!(
+        r#"{{"dir":{},"agent":"claude"{extra}}}"#,
+        serde_json::to_string(dir).unwrap()
+    )
+}
+
+#[tokio::test]
+async fn spawning_starts_a_tuios_agent_with_the_prompt_after_the_dashes() {
+    let (server, log) = server_on_fake_tuios("spawn").await;
+    let dir = project_dir("-ayeaye-spawn");
+    let answer = server
+        .post_as_us(
+            "/api/spawn",
+            &spawn_body(&dir, r#","prompt":"  fix\n\tthe   tests  ""#),
+        )
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    let said = answer.body_text();
+    assert!(
+        said.contains(&format!(r#""pane":"desktop/{STARTED_WINDOW}""#)),
+        "{said}"
+    );
+    assert!(said.contains(r#""session":"ay187probe""#), "{said}");
+    assert!(said.contains(r#""created":"session""#), "{said}");
+    assert!(said.contains(r#""agent":"claude""#), "{said}");
+    assert!(!said.contains("waits"), "{said}");
+    // One `--session=` word even when the project name starts with a dash.
+    assert!(
+        tuios_was_asked(
+            &log,
+            &[
+                "start-agent",
+                "claude",
+                "--session=-ayeaye-spawn",
+                &format!("--cwd={dir}"),
+                "--ready-timeout=20000",
+                "--json",
+                "--",
+                "fix the tests"
+            ]
+        ),
+        "{:?}",
+        tuios_calls(&log)
+    );
+}
+
+#[tokio::test]
+async fn a_blocked_start_is_still_a_pane_and_says_what_it_waits_on() {
+    let (server, _) = server_on_fake_tuios("spawn-blocked").await;
+    let dir = project_dir("trust-me");
+    let answer = server
+        .post_as_us("/api/spawn", &spawn_body(&dir, r#","prompt":"go""#))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    let said = answer.body_text();
+    assert!(
+        said.contains("desktop/83959747-9242-45f4-9a0e-6c1ae2b4a18d"),
+        "{said}"
+    );
+    assert!(said.contains(r#""waits":"#), "{said}");
+}
+
+#[tokio::test]
+async fn a_prompt_with_a_control_character_starts_nothing() {
+    let (server, log) = server_on_fake_tuios("spawn-control").await;
+    let dir = project_dir("ayeaye-control");
+    let answer = server
+        .post_as_us(
+            "/api/spawn",
+            &spawn_body(&dir, r#","prompt":"ring \u0007 it""#),
+        )
+        .await;
+    assert_eq!(answer.status, 400);
+    assert!(
+        answer.body_text().contains("control characters"),
+        "{}",
+        answer.body_text()
+    );
+    assert!(!tuios_ran(&log, "start-agent"));
+}
+
+#[tokio::test]
+async fn a_spawn_records_the_pick_where_the_picker_reads_it() {
+    let dir = project_dir("ayeaye-pick");
+    let store = scratch().join("spawn-pick-state").join("projects.json");
+    let _ = std::fs::remove_file(&store);
+    let (server, _) = server_on_fake_tuios_with("spawn-pick", |settings| {
+        settings.store = Some(store.clone());
+    })
+    .await;
+    // The trailing slash is stripped by the store's own key.
+    let answer = server
+        .post_as_us("/api/spawn", &spawn_body(&format!("{dir}/"), ""))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    let written = std::fs::read_to_string(&store).unwrap_or_default();
+    assert!(
+        written.contains(&format!(r#""{dir}":{{"n":1"#)),
+        "{written:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_spawn_with_a_listed_parent_is_delegated_under_it() {
+    let (server, log) = server_on_fake_tuios("spawn-parent").await;
+    let dir = project_dir("ayeaye-parent");
+    let answer = server
+        .post_as_us(
+            "/api/spawn",
+            &spawn_body(
+                &dir,
+                &format!(r#","parent":"desktop/{TUIOS_PARENT}","prompt":"go""#),
+            ),
+        )
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    assert!(
+        answer
+            .body_text()
+            .contains("47d9a0c5-1f43-428d-a964-dffb4c82c7ef")
+    );
+    assert!(
+        tuios_was_asked(
+            &log,
+            &[
+                "delegate",
+                "go",
+                &format!("--parent={TUIOS_PARENT}"),
+                "--session=probe",
+                "--agent=claude",
+                &format!("--cwd={dir}"),
+                "--ready-timeout=20000",
+                "--json"
+            ]
+        ),
+        "{:?}",
+        tuios_calls(&log)
+    );
+    assert!(!tuios_ran(&log, "start-agent"), "{:?}", tuios_calls(&log));
+}
+
+#[tokio::test]
+async fn a_parent_that_is_not_listed_or_not_a_tuios_window_is_refused() {
+    let (server, log) = server_on_fake_tuios("spawn-noparent").await;
+    let dir = project_dir("ayeaye-noparent");
+    for parent in [
+        "desktop/11111111-2222-3333-4444-555555555555".to_string(),
+        "desktop/%3".to_string(),
+        format!("gpu-box/{TUIOS_PARENT}"),
+    ] {
+        let answer = server
+            .post_as_us(
+                "/api/spawn",
+                &spawn_body(&dir, &format!(r#","parent":"{parent}","prompt":"go""#)),
+            )
+            .await;
+        assert_eq!(answer.status, 400, "{parent}");
+    }
+    let answer = server
+        .post_as_us(
+            "/api/spawn",
+            &spawn_body(
+                &dir,
+                r#","parent":"desktop/11111111-2222-3333-4444-555555555555","prompt":"go""#,
+            ),
+        )
+        .await;
+    assert!(
+        answer.body_text().contains("no such pane"),
+        "{}",
+        answer.body_text()
+    );
+    assert!(
+        !tuios_ran(&log, "delegate") && !tuios_ran(&log, "start-agent"),
+        "{:?}",
+        tuios_calls(&log)
+    );
+}
+
+#[tokio::test]
+async fn a_queued_send_goes_through_tuios_queue_and_types_nothing() {
+    let (server, log) = server_on_fake_tuios("send-queue").await;
+    let sent = server
+        .post_as_us(
+            "/api/send",
+            &format!(
+                r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"-later","enter":true,"queue":true}}"#
+            ),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.body_text());
+    assert!(
+        sent.body_text().contains(r#""queued":true"#),
+        "{}",
+        sent.body_text()
+    );
+    assert!(
+        tuios_was_asked(
+            &log,
+            &[
+                "queue",
+                "--session=probe",
+                &format!("--window={TUIOS_PARENT}"),
+                "--json",
+                "--",
+                "-later"
+            ]
+        ),
+        "{:?}",
+        tuios_calls(&log)
+    );
+    assert!(
+        !tuios_ran(&log, "send-text") && !tuios_ran(&log, "send-keys"),
+        "{:?}",
+        tuios_calls(&log)
+    );
+}
+
+#[tokio::test]
+async fn a_voice_send_that_is_queued_waits_instead_of_being_desk_only() {
+    let (server, log) = server_on_fake_tuios("voice-queue").await;
+    let sent = server
+        .post_as_us(
+            "/api/send",
+            &format!(
+                r#"{{"pane":"desktop/{TUIOS_CHILD}","text":"yes","origin":"voice","queue":true}}"#
+            ),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.body_text());
+    assert!(sent.body_text().contains(r#""queued":true"#));
+    assert!(tuios_ran(&log, "queue") && !tuios_ran(&log, "send-text"));
+}
+
+#[tokio::test]
+async fn a_delegated_task_cannot_be_empty_and_a_dash_cannot_be_a_flag() {
+    let (server, log) = server_on_fake_tuios("spawn-task").await;
+    let dir = project_dir("ayeaye-task");
+    let parent = format!(r#","parent":"desktop/{TUIOS_PARENT}""#);
+    for prompt in ["", r#","prompt":"   ""#] {
+        let answer = server
+            .post_as_us(
+                "/api/spawn",
+                &spawn_body(&dir, &format!("{parent}{prompt}")),
+            )
+            .await;
+        assert_eq!(answer.status, 400, "{prompt}");
+        assert!(
+            answer.body_text().contains("the task is empty"),
+            "{}",
+            answer.body_text()
+        );
+    }
+    assert!(!tuios_ran(&log, "delegate"), "{:?}", tuios_calls(&log));
+
+    let answer = server
+        .post_as_us(
+            "/api/spawn",
+            &spawn_body(&dir, &format!(r#"{parent},"prompt":"--force it""#)),
+        )
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    let calls = tuios_calls(&log);
+    let delegate = calls.iter().find(|call| call[0] == "delegate").unwrap();
+    assert_eq!(delegate[1], " --force it", "{delegate:?}");
 }

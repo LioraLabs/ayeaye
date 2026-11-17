@@ -169,6 +169,61 @@ pub fn attention(text: &str) -> Result<Vec<Attention>, String> {
         .collect())
 }
 
+/// What `tuios start-agent` and `tuios delegate` answered: the pane that now
+/// exists, and whether the agent is at its prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Started {
+    /// The new window's id, a full uuid.
+    pub window: String,
+    pub session: String,
+    /// True when this start made the session.
+    pub created_session: bool,
+    pub ready: bool,
+    /// Why the task has not started yet, when the agent is not ready.
+    pub waits: Option<String>,
+}
+
+/// Read the JSON of `start-agent` or `delegate`. A blocked start still has a
+/// pane, so it is a `Started` with `waits`; JSON without a `window_id` is
+/// refused, because there is no pane to name. `start-agent` says `outcome`,
+/// `delegate` says `start_outcome`; anything but "ready" is a wait.
+pub fn started(text: &str) -> Result<Started, String> {
+    let v = json::parse(text).map_err(|e| format!("tuios output is not JSON: {e:?}"))?;
+    let window = self::text(&v, "window_id");
+    if window.is_empty() {
+        let said = v
+            .get("message")
+            .and_then(Value::text)
+            .unwrap_or("no window_id");
+        return Err(format!("tuios started no window: {said}"));
+    }
+    let outcome = ["outcome", "start_outcome"]
+        .iter()
+        .map(|k| self::text(&v, k))
+        .find(|o| !o.is_empty())
+        .unwrap_or_else(|| {
+            if flag(&v, "ready") {
+                "ready"
+            } else {
+                "unknown"
+            }
+            .into()
+        });
+    let waits = (outcome != "ready").then(|| match self::text(&v, "blocked_by").as_str() {
+        "approval" => "is waiting on a question of its own (for Claude in a new folder: whether to trust it); answer it and the task runs".to_string(),
+        "auth" => "is waiting for you to sign in; do that and the task runs".to_string(),
+        "question" => "is waiting on a question of its own; answer it and the task runs".to_string(),
+        _ => format!("is not ready yet ({outcome}); check it before relying on the task"),
+    });
+    Ok(Started {
+        window,
+        session: self::text(&v, "session"),
+        created_session: flag(&v, "created_session"),
+        ready: waits.is_none(),
+        waits,
+    })
+}
+
 /// Whether a pane id (the part after "host/") is a TuiOS window id (a uuid,
 /// 8-4-4-4-12 hex) rather than a tmux `%N`.
 pub fn is_window_id(pane: &str) -> bool {
@@ -256,6 +311,9 @@ mod tests {
 
     const AGENTS: &str = include_str!("../../../tests/fixtures/tuios/list-agents.json");
     const ATTENTION: &str = include_str!("../../../tests/fixtures/tuios/list-attention.json");
+    const STARTED: &str = include_str!("../../../tests/fixtures/tuios/start-agent.json");
+    const BLOCKED: &str = include_str!("../../../tests/fixtures/tuios/start-agent-blocked.json");
+    const DELEGATED: &str = include_str!("../../../tests/fixtures/tuios/delegate.json");
     const PARENT: &str = "9cf206ec-841c-4920-a020-a4c7305d5bd0";
 
     fn agent(state: &str, last: &str) -> Agent {
@@ -412,4 +470,39 @@ mod tests {
     }
 
     const PARENT_CHILD: &str = "e9eea3f1-77e6-4d38-b8ba-b7e6b31c42c9";
+
+    #[test]
+    fn reads_a_ready_start() {
+        let s = started(STARTED).unwrap();
+        assert_eq!(s.window, "6084c1fd-cdda-4cf6-a155-1a482036692b");
+        assert_eq!(s.session, "ay187probe");
+        assert!(s.created_session && s.ready && s.waits.is_none());
+    }
+
+    #[test]
+    fn a_blocked_start_keeps_its_pane_and_says_what_it_waits_on() {
+        let s = started(BLOCKED).unwrap();
+        assert_eq!(s.window, "83959747-9242-45f4-9a0e-6c1ae2b4a18d");
+        assert!(!s.ready && !s.created_session);
+        assert!(s.waits.unwrap().contains("trust"));
+    }
+
+    #[test]
+    fn reads_a_delegation() {
+        let s = started(DELEGATED).unwrap();
+        assert_eq!(s.window, "47d9a0c5-1f43-428d-a964-dffb4c82c7ef");
+        assert!(s.ready && s.waits.is_none());
+    }
+
+    #[test]
+    fn json_without_a_window_is_refused() {
+        assert!(
+            started(r#"{"success":false,"message":"no"}"#)
+                .unwrap_err()
+                .contains("no")
+        );
+        assert!(started("nope").is_err());
+        let odd = started(r#"{"window_id":"w","outcome":"timeout"}"#).unwrap();
+        assert!(!odd.ready && odd.waits.unwrap().contains("timeout"));
+    }
 }

@@ -1,0 +1,19 @@
+{
+  "agent": "claude-code",
+  "command": "/home/alex/.local/bin/claude",
+  "created_session": true,
+  "cwd": "/home/alex/dev/ayeaye",
+  "message": "command executed",
+  "name": "probe",
+  "outcome": "ready",
+  "path_from": "caller",
+  "pty_id": "7b815415-3a22-4eb1-bab7-b9331d58e112",
+  "ready": true,
+  "ready_by": "idle",
+  "session": "ay187probe",
+  "session_id": "181195d8-767d-4e94-896d-7fd3f658095f",
+  "state": "idle",
+  "success": true,
+  "window_id": "6084c1fd-cdda-4cf6-a155-1a482036692b",
+  "workspace": 1
+}

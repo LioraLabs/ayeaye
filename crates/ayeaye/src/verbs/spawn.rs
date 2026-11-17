@@ -2,7 +2,7 @@
 //! checkouts, with an opening prompt the phraser model writes from the user's
 //! words and the named issue's spec alone. The prompt is vetted before it is
 //! offered, and the start goes through the daemon's own `/api/spawn`; this
-//! file never runs tmux or an agent.
+//! file never runs TuiOS or an agent.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -209,27 +209,35 @@ pub(super) async fn compose(
 }
 
 /// Start the confirmed agent (a spawn, or a hand-off to a new one) through this
-/// daemon's `/api/spawn`, once, and say only what the app answered.
+/// daemon's `/api/spawn`, once, and say only what the app answered. `parent` is
+/// a running TuiOS agent's pane id to start the new one under.
 pub async fn execute(
     dir: &str,
     agent: &str,
     place: &str,
     prompt: &str,
+    parent: Option<&str>,
     app: Option<&App>,
 ) -> String {
     let Some(app) = app else {
         return "I can't reach the app to start that.".into();
     };
-    let body = json!({"dir": dir, "agent": agent, "prompt": prompt});
+    let mut body = json!({"dir": dir, "agent": agent, "prompt": prompt});
+    if let Some(parent) = parent {
+        body["parent"] = json!(parent);
+    }
     let unsure = |why: &str| {
         format!(
-            "I'm not sure the {agent} started in {place}: {why}. I won't retry it; check tmux before asking again."
+            "I'm not sure the {agent} started in {place}: {why}. I won't retry it; check TuiOS before asking again."
         )
     };
     match app.post(SPAWN, &body).await {
         Ok((200, said)) if said["pane"].is_string() => format!(
-            "Started a {agent} in {place}, in the {} session.",
-            said["session"].as_str().unwrap_or("tmux")
+            "Started a {agent} in {place}, in the {} session.{}",
+            said["session"].as_str().unwrap_or("tuios"),
+            said["waits"]
+                .as_str()
+                .map_or(String::new(), |waits| format!(" It {waits}."))
         ),
         Ok((status, said)) if (400..500).contains(&status) => format!(
             "I didn't start it: {}.",
@@ -576,7 +584,7 @@ pub(super) mod tests {
     }
 
     async fn started(app: Option<&App>) -> String {
-        execute("/dev/root/gyroid", "codex", "gyroid", "Add it.", app).await
+        execute("/dev/root/gyroid", "codex", "gyroid", "Add it.", None, app).await
     }
 
     #[tokio::test]
@@ -591,6 +599,16 @@ pub(super) mod tests {
             started(Some(&up)).await,
             "Started a codex in gyroid, in the gyroid session."
         );
+        let waiting = fake_daemon(vec![(
+            "/api/spawn",
+            r#"{"pane":"d/w","session":"gyroid","waits":"is waiting on a question of its own"}"#
+                .into(),
+        )])
+        .await;
+        assert_eq!(
+            started(Some(&waiting)).await,
+            "Started a codex in gyroid, in the gyroid session. It is waiting on a question of its own."
+        );
         let no = fake_daemon(vec![]).await;
         assert_eq!(started(Some(&no)).await, "I didn't start it: not found.");
         let down = App::new("http://127.0.0.1:1".into(), Some("t".into()));
@@ -599,5 +617,24 @@ pub(super) mod tests {
                 .await
                 .starts_with("I'm not sure the codex started in gyroid:")
         );
+    }
+
+    #[tokio::test]
+    async fn a_parent_is_posted_only_when_given() {
+        let (app, seen) = crate::verbs::fake_daemon_logged(vec![(
+            "/api/spawn",
+            200,
+            r#"{"pane":"d/w","session":"gyroid"}"#.into(),
+        )])
+        .await;
+        execute("/d", "codex", "g", "Add it.", Some("desktop/w"), Some(&app)).await;
+        execute("/d", "codex", "g", "Add it.", None, Some(&app)).await;
+        let seen = seen.lock().unwrap();
+        assert!(
+            seen[0].2.contains(r#""parent":"desktop/w""#),
+            "{}",
+            seen[0].2
+        );
+        assert!(!seen[1].2.contains("parent"), "{}", seen[1].2);
     }
 }

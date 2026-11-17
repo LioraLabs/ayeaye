@@ -1,0 +1,22 @@
+{
+  "agent": "claude-code",
+  "blocked_by": "approval",
+  "command": "/home/alex/.local/bin/claude",
+  "created_session": false,
+  "cwd": "/tmp/ay187-trust-x1",
+  "message": "command executed",
+  "name": "trust2",
+  "outcome": "blocked",
+  "path_from": "caller",
+  "prompt_note": "The agent was not ready, so the prompt was not typed. Send it with send-text once it is.",
+  "prompt_status": "not_sent",
+  "pty_id": "947005e5-5f4f-4d9a-bfcd-b15324838ae4",
+  "ready": false,
+  "reason": "The agent is waiting on a prompt of its own, and the person has to answer it first. The pane is kept: read the prompt with peek-prompt, and wait for the agent with wait-for agent-state --until idle.",
+  "session": "ay187probe",
+  "session_id": "181195d8-767d-4e94-896d-7fd3f658095f",
+  "state": "needs_input",
+  "success": true,
+  "window_id": "83959747-9242-45f4-9a0e-6c1ae2b4a18d",
+  "workspace": 1
+}

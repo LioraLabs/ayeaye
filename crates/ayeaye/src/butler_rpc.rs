@@ -706,8 +706,7 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
             },
             Yes,
         ) => send(pane, to, text, app).await,
-        // A spawn always starts a new agent, so "new one" is a yes to it; a
-        // hand-off reads it as a fresh agent instead of the running one.
+        // A spawn always starts a new agent, so "new one" is a yes to it.
         (
             Write::Spawn {
                 dir,
@@ -717,17 +716,26 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
                 ..
             },
             Yes | NewAgent,
-        )
-        | (
+        ) => crate::verbs::spawn::execute(dir, agent, place, prompt, None, app.as_ref()).await,
+        // A hand-off reads it as a fresh agent instead of the running one; a
+        // running TuiOS agent becomes its parent.
+        (
             Write::Handoff {
                 dir,
                 agent,
                 place,
                 prompt,
+                pane,
                 ..
             },
             _,
-        ) => crate::verbs::spawn::execute(dir, agent, place, prompt, app.as_ref()).await,
+        ) => {
+            let parent = pane.as_ref().map(|(id, _)| id.as_str()).filter(|id| {
+                ayeaye_core::peer::PaneId::parse(id)
+                    .is_ok_and(|id| ayeaye_core::tuios::is_window_id(id.pane()))
+            });
+            crate::verbs::spawn::execute(dir, agent, place, prompt, parent, app.as_ref()).await
+        }
         (Write::Move { key, to, note, .. }, Yes) => {
             match pipeline.cliban().move_issue(key, to, note).await {
                 Ok(_) => format!("Moved {key} to {to}."),
@@ -845,7 +853,7 @@ fn sending(confirmed: &Confirmed) -> String {
             ..
         } if confirmed.reply() == confirm::Reply::Yes => unsure(to, "the send was interrupted"),
         Write::Spawn { agent, place, .. } | Write::Handoff { agent, place, .. } => format!(
-            "I'm not sure the {agent} started in {place}: it was interrupted. I won't retry it; check tmux before asking again."
+            "I'm not sure the {agent} started in {place}: it was interrupted. I won't retry it; check TuiOS before asking again."
         ),
         Write::Move { key, .. } => format!(
             "I'm not sure {key} moved: it was interrupted. I won't retry it; check the board."
@@ -872,11 +880,15 @@ async fn send(pane: &str, to: &str, text: &str, app: Option<crate::verbs::App>) 
     match app {
         None => "I can't reach the app to send that.".to_string(),
         Some(app) => {
-            let body = json!({"pane":pane,"text":text,"enter":true,"origin":"voice"});
+            let body = json!({"pane":pane,"text":text,"enter":true,"queue":true,"origin":"voice"});
             match app.post(ayeaye_core::http::route::SEND, &body).await {
                 Ok((status, said)) => {
                     if status == 200 && said["ok"] == true {
-                        format!("Sent to the {to}.")
+                        if said["queued"] == true {
+                            format!("Queued for the {to}; it goes in when it is at rest.")
+                        } else {
+                            format!("Sent to the {to}.")
+                        }
                     } else if (400..500).contains(&status) {
                         let why = said["error"].as_str().unwrap_or("the app refused it");
                         format!("I didn't send it: {}.", why.trim_end_matches('.'))
@@ -1439,5 +1451,27 @@ mod tests {
             "Kept demo-7-x: /elsewhere/r is outside /checkouts."
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_tell_asks_for_the_queue_and_says_when_it_was_queued() {
+        let (app, seen) = crate::verbs::fake_daemon_logged(vec![(
+            "/api/send",
+            200,
+            r#"{"ok":true,"queued":true}"#.into(),
+        )])
+        .await;
+        assert_eq!(
+            send("d/w", "codex", "hi", Some(app)).await,
+            "Queued for the codex; it goes in when it is at rest."
+        );
+        assert!(seen.lock().unwrap()[0].2.contains(r#""queue":true"#));
+        let (typed, _) =
+            crate::verbs::fake_daemon_logged(vec![("/api/send", 200, r#"{"ok":true}"#.into())])
+                .await;
+        assert_eq!(
+            send("d/%1", "codex", "hi", Some(typed)).await,
+            "Sent to the codex."
+        );
     }
 }
