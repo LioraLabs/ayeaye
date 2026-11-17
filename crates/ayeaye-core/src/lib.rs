@@ -17,6 +17,7 @@ pub mod chat;
 pub mod cleanup;
 pub mod confirm;
 pub mod dictation;
+pub mod drop_feed;
 pub mod files;
 pub mod fit;
 pub mod health;

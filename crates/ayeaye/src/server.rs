@@ -666,6 +666,9 @@ async fn api(settings: &Settings, uri: &Uri) -> Option<(StatusCode, String)> {
     if let Some(answered) = session::answer(settings, uri.path(), uri.query()).await {
         return Some(answered);
     }
+    if let Some(answered) = crate::drops::answer(settings, uri.path(), uri.query()).await {
+        return Some(answered);
+    }
     crate::transcript::answer(settings, uri.path(), uri.query()).await
 }
 

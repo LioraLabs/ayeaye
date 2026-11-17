@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use crate::{command, health::SecretConfig};
+use axum::http::StatusCode;
+use ayeaye_core::drop_feed::{self, Drop, Filter};
+
+use crate::{command, config::Settings, health::SecretConfig};
 
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
 const SERVER: &str = "https://paste.gilbert.haus/";
@@ -127,9 +130,243 @@ pub(crate) async fn upload_with(
     Ok(link.to_string())
 }
 
+const TOPIC_STREAM: &str = "https://ntfy.gilbert.haus/drops/json";
+const STORE: &str = "drops.jsonl";
+const DEFAULT_LIMIT: usize = 100;
+
+/// Append one drop to the store, once: a replayed id is skipped, and a store
+/// over the cap is rewritten (temp file, then rename) to its newest lines.
+pub(crate) fn store_drop(dir: &Path, drop: &Drop) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(STORE);
+    let mut have = std::fs::read_to_string(&path).unwrap_or_default();
+    if have
+        .lines()
+        .filter_map(drop_feed::from_record)
+        .any(|seen| seen.id == drop.id)
+    {
+        return Ok(());
+    }
+    let line = format!("{}\n", drop.to_json());
+    // One write call per drop; a torn tail is a line `from_record` skips.
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?
+        .write_all(line.as_bytes())?;
+    have.push_str(&line);
+    if let Some(kept) = drop_feed::capped(&have) {
+        let temp = dir.join(format!("{STORE}.tmp"));
+        std::fs::write(&temp, kept)?;
+        std::fs::rename(&temp, &path)?;
+    }
+    Ok(())
+}
+
+fn last_id(dir: &Path) -> Option<String> {
+    std::fs::read_to_string(dir.join(STORE))
+        .ok()?
+        .lines()
+        .rev()
+        .find_map(drop_feed::from_record)
+        .map(|drop| drop.id)
+}
+
+/// The drops answer for a query string, from the store in `dir`.
+pub(crate) fn feed(dir: Option<&Path>, query: Option<&str>) -> String {
+    let mut filter = Filter::All;
+    let mut limit = DEFAULT_LIMIT;
+    for (key, value) in form_urlencoded::parse(query.unwrap_or("").as_bytes()) {
+        match (&*key, &*value) {
+            ("agent", "none") => filter = Filter::NoAgent,
+            ("agent", id) if !id.is_empty() => filter = Filter::Agent(id.to_string()),
+            ("session", id) if !id.is_empty() => filter = Filter::Session(id.to_string()),
+            ("limit", n) => limit = n.parse().unwrap_or(DEFAULT_LIMIT).min(drop_feed::CAP),
+            _ => {}
+        }
+    }
+    let lines = dir
+        .and_then(|dir| std::fs::read_to_string(dir.join(STORE)).ok())
+        .unwrap_or_default();
+    drop_feed::newest_first(&lines, &filter, limit)
+}
+
+/// `GET /api/drops`, newest first, optionally `agent=<id>|none` and `limit=`.
+pub async fn answer(
+    _settings: &Settings,
+    path: &str,
+    query: Option<&str>,
+) -> Option<(StatusCode, String)> {
+    (path == "/api/drops").then_some(())?;
+    Some((
+        StatusCode::OK,
+        feed(crate::config::state_dir().as_deref(), query),
+    ))
+}
+
+/// Read the ntfy token the way `announce` does: one line of plain token characters.
+fn read_token(file: &Path) -> Option<String> {
+    let token = std::fs::read_to_string(file).ok()?;
+    let token = token.trim_end_matches(['\r', '\n']);
+    (!token.is_empty()
+        && token.len() <= 4096
+        && token
+            .bytes()
+            .all(|c| (0x21..=0x7e).contains(&c) && c != b'"' && c != b'\\'))
+    .then(|| token.to_string())
+}
+
+/// Follow the drops topic for as long as the process lives, filing each drop.
+/// Reconnects with backoff; with no token file it says so once and stops.
+pub fn follow() {
+    let Some(dir) = crate::config::state_dir() else {
+        return;
+    };
+    let Some(token_file) =
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache/homelab/ntfy-token"))
+    else {
+        return;
+    };
+    tokio::spawn(async move {
+        let mut wait = 5;
+        loop {
+            let Some(token) = read_token(&token_file) else {
+                eprintln!(
+                    "ayeaye: no usable ntfy token at {}; drops are not followed",
+                    token_file.display()
+                );
+                return;
+            };
+            if stream_once(&dir, &token).await {
+                wait = 5;
+            }
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            wait = (wait * 2).min(60);
+        }
+    });
+}
+
+/// One connection. True when it delivered at least one line.
+async fn stream_once(dir: &Path, token: &str) -> bool {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let path = std::env::temp_dir().join(format!(
+        "ayeaye-follow-{}-{}",
+        std::process::id(),
+        SERIAL.fetch_add(1, Ordering::Relaxed)
+    ));
+    // Removed when this returns, however it returns.
+    let Ok(key) = SecretConfig::header_at(path, &format!("Authorization: Bearer {token}")) else {
+        return false;
+    };
+    let url = format!(
+        "{TOPIC_STREAM}?since={}",
+        last_id(dir).unwrap_or_else(|| "12h".to_string())
+    );
+    let Ok(mut child) = tokio::process::Command::new("curl")
+        // ntfy keepalives every ~45 s; two minutes of silence is a dead link.
+        .args(["-q", "-sS", "-N", "--fail", "--proto", "=https"])
+        .args(["--speed-limit", "1", "--speed-time", "120", "-K"])
+        .arg(key.path())
+        .args(["--", &url])
+        .stdout(std::process::Stdio::piped())
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+    else {
+        return false;
+    };
+    let Some(out) = child.stdout.take() else {
+        return false;
+    };
+    let mut lines = BufReader::new(out).lines();
+    let mut any = false;
+    while let Ok(Some(line)) = lines.next_line().await {
+        any = true;
+        if let Some(mut drop) = drop_feed::from_ntfy(&line) {
+            matched(&mut drop).await;
+            if let Err(why) = store_drop(dir, &drop) {
+                eprintln!("ayeaye: cannot store a drop: {why}");
+            }
+        }
+    }
+    any
+}
+
+/// A drop from this machine with a Claude session but no TuiOS window gets
+/// the window whose agent runs that session, when this machine's TuiOS knows one.
+async fn matched(drop: &mut Drop) {
+    let Some(session) = drop.claude.clone().filter(|_| drop.tuios.is_none()) else {
+        return;
+    };
+    // `drop` names its host by `uname -n`; another machine's windows are not ours to ask about.
+    let here = command::run(&["uname", "-n"], Duration::from_secs(5)).await;
+    if !here.is_ok_and(|ran| ran.ok && Some(ran.stdout.trim()) == drop.host.as_deref()) {
+        return;
+    }
+    let argv = ["tuios", "list-agents", "--all-sessions", "--json"];
+    if let Ok(ran) = command::run(&argv, Duration::from_secs(5)).await
+        && ran.ok
+    {
+        drop.tuios = drop_feed::window_for_session(&ran.stdout, &session);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_store_appends_once_caps_and_answers() {
+        let dir = std::env::temp_dir().join(format!("ayeaye-feed-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(feed(Some(&dir), None), r#"{"drops":[]}"#);
+        let line = |id: &str, tags: &str| {
+            drop_feed::from_ntfy(&format!(
+                r#"{{"id":"{id}","time":1,"event":"message","message":"m","tags":[{tags}]}}"#
+            ))
+            .unwrap()
+        };
+        let mine = line("first", r#""host:h","tuios:w1","claude:s1""#);
+        store_drop(&dir, &mine).unwrap();
+        store_drop(&dir, &mine).unwrap();
+        store_drop(&dir, &line("anon", "")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join(STORE))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+        assert_eq!(last_id(&dir).as_deref(), Some("anon"));
+        assert_eq!(
+            feed(Some(&dir), Some("agent=none"))
+                .matches(r#""id""#)
+                .count(),
+            1
+        );
+        for query in ["agent=h%2Fw1&limit=5", "session=s1"] {
+            let one = feed(Some(&dir), Some(query));
+            assert!(
+                one.contains(r#""id":"first""#) && !one.contains("anon"),
+                "{one}"
+            );
+        }
+        for i in 0..drop_feed::CAP + 5 {
+            store_drop(&dir, &line(&format!("n{i}"), "")).unwrap();
+        }
+        let stored = std::fs::read_to_string(dir.join(STORE)).unwrap();
+        assert_eq!(stored.lines().count(), drop_feed::CAP);
+        assert!(!dir.join(format!("{STORE}.tmp")).exists());
+        assert_eq!(
+            feed(Some(&dir), Some("limit=9999"))
+                .matches(r#""id""#)
+                .count(),
+            drop_feed::CAP
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[tokio::test]
     async fn upload_uses_stdin_private_config_and_validates_server_response() {
         use std::os::unix::fs::PermissionsExt;
