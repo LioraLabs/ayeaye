@@ -22,6 +22,7 @@ pub const VERB: Verb = Verb {
 const STATES: &[State] = &[
     State::Blocked,
     State::Waiting,
+    State::Done,
     State::Working,
     State::Running,
     State::Delegating,
@@ -41,11 +42,13 @@ fn run<'a>(
 pub(crate) fn said(state: Option<State>) -> &'static str {
     match state {
         Some(State::Blocked) => "stopped on a question for you",
-        Some(State::Waiting) => "finished its turn and is waiting for you",
+        Some(s) if s.turn_is_yours() => "finished its turn and is waiting for you",
         Some(State::Working) => "is working",
         Some(State::Running) => "is running a tool",
         Some(State::Delegating) => "is waiting on background agents of its own",
         Some(State::Gone) => "is gone; its transcript can't be read",
+        // Taken by the guard above; named so a new state fails to compile here.
+        Some(State::Waiting | State::Done) => unreachable!("turn_is_yours"),
         None => "is in a state I don't know",
     }
 }
@@ -125,7 +128,7 @@ pub(crate) fn idle<'a>(
     agents(overview, scope)
         .into_iter()
         .filter(|a| match a.state {
-            Some(State::Waiting) => a.age.is_some_and(|age| age >= older_than),
+            Some(s) if s.turn_is_yours() => a.age.is_some_and(|age| age >= older_than),
             Some(State::Gone) => a.age.is_none_or(|age| age >= older_than),
             _ => false,
         })

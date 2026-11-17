@@ -672,14 +672,16 @@ fn every_state_draws_a_labelled_shape() {
         &format!("{esc}\nconst STATE_LABEL = {source}"),
         r#"
 const shape = s => stateGlyph(s).replace(/^<svg[^>]*>|<\/svg>$/g,'');
-for(const s of ['working','running','waiting','delegating','blocked','gone']){
+for(const s of ['working','running','waiting','done','delegating','blocked','gone']){
   const svg = stateGlyph(s);
   assert.match(svg, new RegExp(`role="img" aria-label="${STATE_LABEL[s]}"`), s);
   assert.ok(shape(s).length, s+' has a shape');
 }
 assert.equal(shape('working'), shape('running'), 'a tool call is still working');
-const meanings = ['blocked','working','waiting','delegating','gone'].map(shape);
+const meanings = ['blocked','working','waiting','done','delegating','gone'].map(shape);
 assert.equal(new Set(meanings).size, meanings.length, 'each meaning has its own shape');
+assert.equal(shape('done'), '<circle cx="6" cy="6" r="5" fill="currentColor"/>', 'done is the filled disc');
+assert.ok(!shape('gone').includes('<circle'), 'gone is not a disc or ring');
 assert.equal(stateGlyph(undefined), '', 'no state, no glyph');
 assert.match(stateGlyph('mystery'), /aria-label="mystery"/, 'an unknown state still gets a label');
 "#,

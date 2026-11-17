@@ -43,6 +43,9 @@ pub struct Card {
     /// never sets it — the shell computes it afterwards, once, only for the
     /// panes worth the cost, and mutates it in.
     pub summary: Option<String>,
+    /// The backend-neutral prompt object, already written (TuiOS cards): when
+    /// set, [`body`] writes it as `"prompt"` in place of [`prompt::object`].
+    pub neutral: Option<String>,
     /// Where a TuiOS agent sits (tree, card, board); `None` for every other
     /// pane and for relayed cards, whose spoke already wrote it.
     pub tree: Option<crate::hierarchy::Place>,
@@ -130,6 +133,7 @@ impl Card {
                 .get("summary")
                 .and_then(json::Value::text)
                 .map(str::to_owned),
+            neutral: None,
             tree: None,
         })
     }
@@ -167,6 +171,7 @@ impl Card {
             prompt,
             risk: None,
             summary: None,
+            neutral: None,
             tree: None,
         }
     }
@@ -352,12 +357,13 @@ fn card_object(card: &Card) -> String {
             None => "null".to_string(),
         },
         json::string(&card.last),
-        match &card.prompt {
-            Some(prompt) => card.risk.as_deref().map_or_else(
+        match (&card.neutral, &card.prompt) {
+            (Some(neutral), _) => neutral.clone(),
+            (None, Some(prompt)) => card.risk.as_deref().map_or_else(
                 || prompt::object(prompt),
                 |risk| prompt::object_with_risk(prompt, risk)
             ),
-            None => "null".to_string(),
+            (None, None) => "null".to_string(),
         },
         named(card.summary.as_deref()),
         card.tree

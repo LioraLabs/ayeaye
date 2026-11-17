@@ -269,7 +269,7 @@
   .glyph{width:12px;height:12px;flex:none;vertical-align:-1px}
   .glyph.working{color:var(--green)}
   .glyph.running{color:var(--yellow)}
-  .glyph.waiting{color:var(--blue)}
+  .glyph.waiting,.glyph.done{color:var(--blue)}
   .glyph.blocked{color:var(--orange)}
   .glyph.delegating{color:var(--mauve)}
   .glyph.gone{color:var(--faint)}
@@ -283,7 +283,7 @@
   .st.running{color:var(--yellow);border-color:rgba(196,178,138,.28);
               background:rgba(196,178,138,.08)}
   .st.running .glyph{animation:breathe 2.4s var(--ease) infinite}
-  .st.waiting{color:var(--blue);border-color:rgba(139,164,176,.28);
+  .st.waiting,.st.done{color:var(--blue);border-color:rgba(139,164,176,.28);
               background:rgba(139,164,176,.08)}
   .st.blocked{color:var(--orange);border-color:rgba(182,146,123,.35);
               background:rgba(182,146,123,.1)}
@@ -1077,7 +1077,7 @@ function renderHome(d, error=''){
     select.value=dashboardScope;
   });
   const agents=d.panes.filter(p=>p.session!==BUTLER_SESSION && (!dashboardScope || sameHost(paneHost(p),dashboardScope)));
-  const waiting=agents.filter(p=>p.state==='waiting' || p.state==='blocked');
+  const waiting=agents.filter(p=>p.state==='waiting' || p.state==='done' || p.state==='blocked');
   const hostErrors=(d.hosts||[]).filter(h=>h.error && (!dashboardScope || sameHost(h.host,dashboardScope)));
   $('#homeSummary').textContent='';
   $('#waitingCount').textContent=waiting.length;
@@ -2365,6 +2365,7 @@ function typedRow(p, key, placeholder, badge){
 // options[{key,label,description,effect,scope,recommended}], other}. Agent
 // text only ever enters through textContent.
 function buildAskKind(p, prompt){
+  if(prompt.id) p = Object.assign({}, p, {promptId: prompt.id});
   const ask = document.createElement('div');
   ask.className = 'ask';
   const choice = prompt.kind === 'choice';
@@ -2516,18 +2517,19 @@ const STALE_AFTER = 300;
 // declared once, ahead of both, rather than as two copies that could drift
 // apart on the day somebody renames one of them.
 const STATE_LABEL = {working:'working', running:'tool running',
-                      waiting:'waiting on you', delegating:'agents working',
+                      waiting:'waiting on you', done:'done', delegating:'agents working',
                       blocked:'needs you', gone:'gone'};
 
 // The one place a state becomes a shape: triangle needs you, half disc is
 // working, ring is idle (the turn is yours), ring with a dot is delegating,
-// filled disc is done. Colour comes from CSS and only repeats the shape.
+// filled disc is done, a cross is gone (unreadable). Colour comes from CSS and only repeats the shape.
 const STATE_SHAPE = {
   blocked:'<path d="M6 1.2 11.2 10.5H.8z" fill="currentColor"/>',
   working:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1.4a4.6 4.6 0 0 0 0 9.2z" fill="currentColor"/>',
   waiting:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
   delegating:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="6" r="2" fill="currentColor"/>',
-  gone:'<circle cx="6" cy="6" r="5" fill="currentColor"/>'};
+  done:'<circle cx="6" cy="6" r="5" fill="currentColor"/>',
+  gone:'<path d="M2.5 2.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'};
 STATE_SHAPE.running = STATE_SHAPE.working;
 // /api/panes carries no state; the overview poll does, so the session header
 // reads it from here.
@@ -2873,7 +2875,7 @@ async function press(pane, key){
   try{
     const r = await fetch('/api/answer', {method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({pane: pane.id, key})});
+      body: JSON.stringify({pane: pane.id, key, prompt: pane.promptId})});
     const d = await r.json();
     if(d.error){ msg(d.error, true); return false; }
     // Redraw quickly so a toggled checkbox or moved cursor is visible; the
@@ -3661,18 +3663,18 @@ function carExpire(){
 function carHold(opt){
   const timer = setTimeout(carExpire, 15000);
   timer.unref?.();
-  carHeld = {pane: carPane.id, key: opt.key, label: opt.label, timer};
+  carHeld = {pane: carPane.id, prompt: carPane.prompt.id, key: opt.key, label: opt.label, timer};
   speak(`${opt.label}. say yes to confirm, or no to cancel.`);
 }
 
 // The one place that ever posts an answer to `/api/answer`, shared by an
 // immediate `voice` match and a `confirm` hold's second reply -- so the two
 // can never drift in how a 403's body or a network failure gets spoken.
-async function carPress(pane, key){
+async function carPress(pane, key, prompt){
   carSending = true;
   try{
     const r = await fetch('/api/answer', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({pane, key, origin: 'voice'})});
+      body: JSON.stringify({pane, key, prompt, origin: 'voice'})});
     if(r.ok){ speak('sent'); return; }
     const d = await r.json().catch(()=>({}));
     speak(r.status===403 && d.error ? d.error : 'failed');
@@ -3695,7 +3697,7 @@ async function carAnswer(text){
   if(risk === 'confirm') return carHold(opt);
 
   speak(`answering ${opt.key}: ${opt.label}`);
-  return carPress(carPane.id, opt.key);
+  return carPress(carPane.id, opt.key, carPane.prompt.id);
 }
 
 // What `sendClip` hands dictated text to, in car mode. A held confirmation
@@ -3725,7 +3727,7 @@ async function carSend(text){
     const words = carNormalize(text).split(' ').filter(Boolean);
     const hasYes = words.some(w => CAR_YES_WORDS.includes(w));
     const hasNo = words.some(w => CAR_NO_WORDS.includes(w));
-    if(hasYes && !hasNo) return carPress(held.pane, held.key);
+    if(hasYes && !hasNo) return carPress(held.pane, held.key, held.prompt);
     return speak('cancelled');
   }
   if(carPane && carPane.prompt) return carAnswer(text);

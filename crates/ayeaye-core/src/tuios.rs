@@ -6,6 +6,8 @@
 use crate::json::{self, Value};
 use crate::overview::Card;
 use crate::peer::{HostName, PaneId};
+use crate::prompt::{Choice, Prompt};
+use crate::risk;
 use crate::session::Kind;
 use crate::session::status::State;
 use crate::tmux::Pane;
@@ -83,13 +85,8 @@ fn link(v: &Value, name: &str) -> Option<Link> {
     (!session.is_empty() && !window.is_empty()).then_some(Link { session, window })
 }
 
-/// The envelope check shared by both lists: JSON, `success` not false, and the
-/// array under `key`.
-pub(crate) fn list<'a>(
-    text: &str,
-    key: &str,
-    parsed: &'a mut Option<Value>,
-) -> Result<&'a [Value], String> {
+/// The envelope check shared by every tuios answer: JSON, and `success` not false.
+fn envelope(text: &str) -> Result<Value, String> {
     let value = json::parse(text).map_err(|e| format!("tuios output is not JSON: {e:?}"))?;
     if value.get("success").is_some_and(|s| !s.truthy()) {
         let said = value
@@ -98,7 +95,16 @@ pub(crate) fn list<'a>(
             .unwrap_or("no message");
         return Err(format!("tuios said it failed: {said}"));
     }
-    match parsed.insert(value).get(key) {
+    Ok(value)
+}
+
+/// The envelope check shared by both lists, and the array under `key`.
+pub(crate) fn list<'a>(
+    text: &str,
+    key: &str,
+    parsed: &'a mut Option<Value>,
+) -> Result<&'a [Value], String> {
+    match parsed.insert(envelope(text)?).get(key) {
         Some(Value::List(items)) => Ok(items),
         _ => Err(format!("tuios output has no `{key}` array")),
     }
@@ -167,6 +173,287 @@ pub fn attention(text: &str) -> Result<Vec<Attention>, String> {
             })
         })
         .collect())
+}
+
+/// A prompt read off `tuios peek-prompt`: its id, the plain question for
+/// notify/risk, and the backend-neutral prompt object the clients render.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Peeked {
+    /// TuiOS's `prompt_id`.
+    pub id: String,
+    pub prompt: Prompt,
+    pub object: String,
+}
+
+struct Opt {
+    key: String,
+    label: String,
+    description: Option<String>,
+    effect: Option<&'static str>,
+    scope: Option<String>,
+    recommended: bool,
+}
+
+fn is_rule(line: &str, ch: char) -> bool {
+    let t = line.trim();
+    !t.is_empty() && t.chars().all(|c| c == ch)
+}
+
+fn is_hint(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with("Enter to select") || t.starts_with("Esc to cancel")
+}
+
+/// `❯ 2. label` or `  2. label` as (number, label).
+fn option_row(line: &str) -> Option<(&str, &str)> {
+    let t = line.trim_start();
+    let t = t.strip_prefix('❯').unwrap_or(t).trim_start();
+    let end = t.find(|c: char| !c.is_ascii_digit())?;
+    let rest = t[end..].strip_prefix(". ")?;
+    (end > 0).then_some((&t[..end], rest.trim()))
+}
+
+fn strs(v: &Value, name: &str) -> Vec<String> {
+    match v.get(name) {
+        Some(Value::List(items)) => items
+            .iter()
+            .filter_map(|i| i.text().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Read `tuios peek-prompt --json`: `None` when the pane is not waiting on a
+/// prompt TuiOS can answer, `Err` when the output is not a tuios answer.
+/// `attention` (the pane's list-attention item) tells a question from an
+/// approval, which peek calls both "approval"; without it the offered actions do.
+pub fn prompt(peek_text: &str, attention: Option<&Attention>) -> Result<Option<Peeked>, String> {
+    let peek = envelope(peek_text)?;
+    match peek.get("found") {
+        None => return Err("tuios peek-prompt output has no `found`".into()),
+        Some(f) if !f.truthy() => return Ok(None),
+        Some(_) => {}
+    }
+    if !flag(&peek, "answerable") {
+        return Ok(None);
+    }
+    let lines = strs(&peek, "lines");
+    let permission = match attention.map(|a| a.kind.as_str()) {
+        Some("question") => false,
+        Some("approval") => true,
+        _ => strs(&peek, "actions").iter().any(|a| a == "approve"),
+    };
+
+    // Option rows with the indented rows under them.
+    // A row that ran to the screen's edge was wrapped mid-token: its
+    // continuation joins with no space. The pane width is the longest row.
+    let width = lines
+        .iter()
+        .map(|l| l.trim_end().chars().count())
+        .max()
+        .unwrap_or(0);
+    let glue = |line: &str| {
+        if line.trim_end().chars().count() + 1 >= width {
+            ""
+        } else {
+            " "
+        }
+    };
+    let mut rows: Vec<(usize, String, String, Vec<(&str, &str)>)> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if let Some((n, label)) = option_row(line) {
+            rows.push((i, n.into(), label.into(), Vec::new()));
+        } else if let Some(row) = rows.last_mut()
+            && line.starts_with(' ')
+            && !line.trim().is_empty()
+            && !is_hint(line)
+            && !is_rule(line, '─')
+            && !is_rule(line, '╌')
+            && row.0 + row.3.len() + 1 == i
+        {
+            row.3.push((glue(&lines[i - 1]), line.trim()));
+        }
+    }
+    let first_row = rows.first().map(|r| r.0);
+    if rows.is_empty() {
+        // shortcut: labels only, no descriptions or wrapped rows; the screen layout was not recognised.
+        if let Some(Value::List(items)) = peek.get("options") {
+            for o in items {
+                let (n, label) = (
+                    match o.get("n") {
+                        Some(Value::Number(n)) => Some(*n),
+                        _ => None,
+                    },
+                    text(o, "label"),
+                );
+                if let (Some(n), false) = (n, label.is_empty()) {
+                    rows.push((0, (n as i64).to_string(), label, Vec::new()));
+                }
+            }
+        }
+    }
+
+    let above = &lines[..first_row.unwrap_or(0).min(lines.len())];
+    let mut opts: Vec<Opt> = rows
+        .into_iter()
+        .map(|(_, key, label, conts)| {
+            let joined: String = conts.iter().map(|(g, t)| format!("{g}{t}")).collect();
+            let (mut label, mut description) = (label, None);
+            if permission {
+                if !joined.is_empty() {
+                    label = format!("{label}{joined}");
+                }
+            } else if !joined.is_empty() {
+                description = Some(joined.trim().to_string());
+            }
+            Opt {
+                key,
+                label,
+                description,
+                effect: None,
+                scope: None,
+                recommended: false,
+            }
+        })
+        .collect();
+
+    let (tool, summary, question, command, other);
+    if permission {
+        let rules: Vec<usize> = (0..above.len())
+            .filter(|&i| is_rule(&above[i], '╌'))
+            .collect();
+        question = text(&peek, "message");
+        command = match rules[..] {
+            [a, b, ..] => Some(
+                above[a + 1..b]
+                    .iter()
+                    .map(|l| l.trim())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            _ => None,
+        };
+        summary = rules.first().and_then(|&a| {
+            above[..a]
+                .iter()
+                .rev()
+                .map(|l| l.trim())
+                .find(|l| !l.is_empty())
+                .map(String::from)
+        });
+        tool = attention
+            .and_then(|a| a.summary.strip_prefix("approve "))
+            .and_then(|s| s.split_once(':'))
+            .map(|(t, _)| t.trim().to_string())
+            .filter(|t| !t.is_empty());
+        other = None;
+        let mut once = false;
+        for o in &mut opts {
+            let low = o.label.to_lowercase();
+            if low.contains("always")
+                || low.contains("don't ask again")
+                || low.contains("don’t ask again")
+            {
+                o.effect = Some("always");
+                o.scope = ["for: ", "access to "]
+                    .iter()
+                    .find_map(|m| o.label.split_once(m).map(|(_, s)| s.trim().to_string()))
+                    .map(|s| {
+                        s.strip_suffix(" from this project")
+                            .unwrap_or(&s)
+                            .to_string()
+                    });
+            } else if o.label.starts_with("No") {
+                o.effect = Some("deny");
+            } else if o.label == "Yes" && !once {
+                once = true;
+                o.effect = Some("once");
+            }
+        }
+    } else {
+        tool = Some("AskUserQuestion".to_string());
+        summary = above
+            .iter()
+            .find_map(|l| l.trim().strip_prefix('☐'))
+            .map(|s| s.trim().to_string());
+        question = above
+            .iter()
+            .rev()
+            .map(|l| l.trim())
+            .find(|l| !l.is_empty() && !l.starts_with('☐') && !is_rule(l, '─') && !is_rule(l, '╌'))
+            .unwrap_or("")
+            .to_string();
+        command = None;
+        for o in &mut opts {
+            if let Some(l) = o.label.strip_suffix(" (Recommended)") {
+                o.label = l.to_string();
+                o.recommended = true;
+            }
+        }
+        other = opts
+            .iter()
+            .position(|o| o.label == "Type something.")
+            .map(|i| opts.remove(i));
+    }
+
+    let plain = Prompt {
+        question: match &command {
+            Some(c) => format!("{question}\n{c}"),
+            None => question.clone(),
+        },
+        options: opts
+            .iter()
+            .map(|o| Choice {
+                key: o.key.clone(),
+                label: o.label.clone(),
+            })
+            .collect(),
+    };
+    let opt = |v: &Option<String>| v.as_deref().map_or("null".to_string(), json::string);
+    let mut object = format!(
+        r#"{{"id":{},"kind":{},"tool":{},"summary":{},"question":{},"command":{},"options":["#,
+        json::string(&text(&peek, "prompt_id")),
+        json::string(if permission { "permission" } else { "choice" }),
+        opt(&tool),
+        opt(&summary),
+        json::string(&question),
+        opt(&command),
+    );
+    for (i, o) in opts.iter().enumerate() {
+        object.push_str(&format!(
+            r#"{}{{"key":{},"label":{}"#,
+            if i > 0 { "," } else { "" },
+            json::string(&o.key),
+            json::string(&o.label)
+        ));
+        if let Some(d) = &o.description {
+            object.push_str(&format!(r#","description":{}"#, json::string(d)));
+        }
+        if let Some(e) = o.effect {
+            object.push_str(&format!(r#","effect":{}"#, json::string(e)));
+        }
+        if let Some(s) = &o.scope {
+            object.push_str(&format!(r#","scope":{}"#, json::string(s)));
+        }
+        if o.recommended {
+            object.push_str(r#","recommended":true"#);
+        }
+        object.push('}');
+    }
+    object.push_str(&format!(
+        r#"],"other":{},"risk":{}}}"#,
+        other.map_or("null".to_string(), |o| format!(
+            r#"{{"key":{},"label":{}}}"#,
+            json::string(&o.key),
+            json::string(&o.label)
+        )),
+        json::string(risk::classify(&plain).as_str()),
+    ));
+    Ok(Some(Peeked {
+        id: text(&peek, "prompt_id"),
+        prompt: plain,
+        object,
+    }))
 }
 
 /// What `tuios start-agent` and `tuios delegate` answered: the pane that now
@@ -241,7 +528,8 @@ fn word(state: &str) -> Option<State> {
     match state {
         "needs_input" | "errored" => Some(State::Blocked),
         "working" => Some(State::Working),
-        "idle" | "done" | "limit_reached" => Some(State::Waiting),
+        "done" => Some(State::Done),
+        "idle" | "limit_reached" => Some(State::Waiting),
         _ => None,
     }
 }
@@ -301,8 +589,36 @@ pub fn card(host: &HostName, agent: &Agent) -> Option<Card> {
         prompt: None,
         risk: None,
         summary: None,
+        neutral: None,
         tree: None,
     })
+}
+
+/// The attention item that means the agent is stopped on a prompt: an approval
+/// or a question. Other kinds (mail, finished, errored...) do not block it.
+pub fn asking<'a>(attention: &'a [Attention], window: &str) -> Option<&'a Attention> {
+    attention
+        .iter()
+        .find(|a| a.window == window && matches!(a.kind.as_str(), "approval" | "question"))
+}
+
+/// [`card`] with the inbox applied: an agent with an approval or question in
+/// `attention` is Blocked, and carries the prompt TuiOS peeked, if any.
+pub fn inbox_card(
+    host: &HostName,
+    agent: &Agent,
+    attention: &[Attention],
+    peeked: Option<&Peeked>,
+) -> Option<Card> {
+    let mut card = card(host, agent)?;
+    if asking(attention, &agent.window).is_some() {
+        card.state = Some(State::Blocked);
+        if let Some(peeked) = peeked {
+            card.prompt = Some(peeked.prompt.clone());
+            card.neutral = Some(peeked.object.clone());
+        }
+    }
+    Some(card)
 }
 
 #[cfg(test)]
@@ -414,7 +730,7 @@ mod tests {
             ("errored", "", Some(State::Blocked)),
             ("working", "", Some(State::Working)),
             ("idle", "", Some(State::Waiting)),
-            ("done", "", Some(State::Waiting)),
+            ("done", "", Some(State::Done)),
             ("limit_reached", "", Some(State::Waiting)),
             ("unknown", "working", Some(State::Working)),
             ("unknown", "needs_input", Some(State::Blocked)),
@@ -467,6 +783,135 @@ mod tests {
         assert_eq!(card.kind, Some(Kind::Claude));
         assert_eq!(card.state, Some(State::Blocked));
         assert_eq!(card.pane.name, "child");
+    }
+
+    const PEEK_APPROVAL: &str = include_str!("../../../tests/fixtures/tuios/peek-approval.json");
+    const PEEK_QUESTION: &str = include_str!("../../../tests/fixtures/tuios/peek-question.json");
+    const PEEK_NONE: &str = include_str!("../../../tests/fixtures/tuios/peek-none.json");
+    const ATTENTION_APPROVAL: &str =
+        include_str!("../../../tests/fixtures/tuios/list-attention-approval.json");
+
+    fn field(v: &Value, name: &str) -> String {
+        text(v, name)
+    }
+
+    fn options(v: &Value) -> &[Value] {
+        match v.get("options") {
+            Some(Value::List(o)) => o,
+            _ => panic!("no options"),
+        }
+    }
+
+    #[test]
+    fn permission_prompt() {
+        let att = attention(ATTENTION_APPROVAL).unwrap();
+        let p = prompt(PEEK_APPROVAL, att.first()).unwrap().unwrap();
+        assert_eq!(p.id, "3238f3e4bf6294dd");
+        let v = json::parse(&p.object).unwrap();
+        assert_eq!(field(&v, "id"), "3238f3e4bf6294dd");
+        assert_eq!(field(&v, "kind"), "permission");
+        assert_eq!(field(&v, "tool"), "Bash");
+        assert_eq!(field(&v, "command"), "date > stamp.txt && ls -la");
+        assert_eq!(
+            field(&v, "summary"),
+            "Write date to stamp.txt and list directory"
+        );
+        assert_eq!(field(&v, "question"), "Do you want to proceed?");
+        assert_eq!(field(&v, "risk"), "desk");
+        let o = options(&v);
+        let keys: Vec<_> = o.iter().map(|o| field(o, "key")).collect();
+        assert_eq!(keys, ["1", "2", "3", "4"]);
+        assert_eq!(field(&o[0], "effect"), "once");
+        assert_eq!(field(&o[1], "effect"), "always");
+        assert!(field(&o[1], "label").contains("for-the-prompt-width/probe"));
+        assert_eq!(
+            field(&o[1], "scope"),
+            "/home/alex/dev/probe/a-long-folder-name-that-wraps-over-the-line-for-the-prompt-width/probe"
+        );
+        assert_eq!(field(&o[2], "effect"), "");
+        assert_eq!(field(&o[3], "effect"), "deny");
+        assert_eq!(p.prompt.options.len(), 4);
+        assert_eq!(
+            p.prompt.question,
+            "Do you want to proceed?\ndate > stamp.txt && ls -la"
+        );
+    }
+
+    #[test]
+    fn question_prompt() {
+        let att = Attention {
+            id: "1".into(),
+            kind: "question".into(),
+            window: "w".into(),
+            session: "probe".into(),
+            name: "perm".into(),
+            harness: "claude-code".into(),
+            summary: "ask".into(),
+            parent: None,
+            root: None,
+        };
+        let p = prompt(PEEK_QUESTION, Some(&att)).unwrap().unwrap();
+        let v = json::parse(&p.object).unwrap();
+        assert_eq!(field(&v, "kind"), "choice");
+        assert_eq!(field(&v, "tool"), "AskUserQuestion");
+        assert_eq!(field(&v, "question"), "Which colour should the badge be?");
+        assert_eq!(field(&v, "summary"), "Badge colour");
+        let o = options(&v);
+        assert_eq!(o.len(), 4);
+        assert_eq!(field(&o[0], "label"), "Red");
+        assert_eq!(field(&o[0], "description"), "Warm");
+        assert_eq!(o[0].get("recommended").map(Value::truthy), Some(true));
+        assert_eq!(field(&o[1], "description"), "Calm");
+        assert_eq!(field(&o[2], "description"), "Fresh");
+        assert_eq!(
+            (field(&o[3], "key").as_str(), field(&o[3], "label").as_str()),
+            ("5", "Chat about this")
+        );
+        let other = v.get("other").unwrap();
+        assert_eq!(
+            (field(other, "key").as_str(), field(other, "label").as_str()),
+            ("4", "Type something.")
+        );
+        // No attention item: the offered actions (no "approve") say it is a choice.
+        let q = prompt(PEEK_QUESTION, None).unwrap().unwrap();
+        assert_eq!(q.object, p.object);
+    }
+
+    #[test]
+    fn unrecognised_layout_keeps_option_labels() {
+        let p = prompt(
+            r#"{"found":true,"answerable":true,"actions":["choose"],"lines":["???"],"options":[{"n":1,"label":"A"}],"prompt_id":"x"}"#,
+            None,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            p.prompt.options,
+            [Choice {
+                key: "1".into(),
+                label: "A".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn prompt_none_and_refusals() {
+        assert_eq!(prompt(PEEK_NONE, None), Ok(None));
+        assert!(prompt("nope", None).unwrap_err().contains("not JSON"));
+        assert!(
+            prompt(r#"{"success":false,"message":"x"}"#, None)
+                .unwrap_err()
+                .contains("failed")
+        );
+        assert!(
+            prompt(r#"{"success":true}"#, None)
+                .unwrap_err()
+                .contains("found")
+        );
+        assert_eq!(
+            prompt(r#"{"found":true,"answerable":false}"#, None),
+            Ok(None)
+        );
     }
 
     const PARENT_CHILD: &str = "e9eea3f1-77e6-4d38-b8ba-b7e6b31c42c9";

@@ -285,8 +285,13 @@ fn capped(text: &str, limit: usize) -> String {
 pub fn body(prompt: Option<&Prompt>) -> String {
     match prompt {
         None => r#"{"prompt":null}"#.to_string(),
-        Some(prompt) => format!(r#"{{"prompt":{}}}"#, object(prompt)),
+        Some(prompt) => wrapped(&object(prompt)),
     }
+}
+
+/// An already-written prompt object (a TuiOS card's) in `{"prompt": …}`.
+pub fn wrapped(object: &str) -> String {
+    format!(r#"{{"prompt":{object}}}"#)
 }
 
 /// One prompt as a bare JSON object, without the `{"prompt": …}` wrapper.

@@ -278,7 +278,7 @@ fn fake_tuios(root: &std::path::Path, agents: Option<&str>) -> (ayeaye::tuios::T
     write_executable(
         &script,
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho --- >> '{}'\ncase \"$1\" in\n  list-agents) {listing} ;;\n  start-agent) cat '{}' ;;\n  delegate) cat '{}' ;;\nesac\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho --- >> '{}'\ncase \"$1\" in\n  list-agents) {listing} ;;\n  list-attention) echo '{{\"success\":true,\"items\":[]}}' ;;\n  start-agent) cat '{}' ;;\n  delegate) cat '{}' ;;\nesac\n",
             log.display(),
             log.display(),
             fx("start-agent.json"),
@@ -290,12 +290,16 @@ fn fake_tuios(root: &std::path::Path, agents: Option<&str>) -> (ayeaye::tuios::T
 }
 
 /// Every call the fake tuios logged, one word per element, except the
-/// overview's `list-agents` reads.
+/// overview's read-only `list-agents`, `list-attention` and `peek-prompt`.
 fn tuios_calls(log: &std::path::Path) -> Vec<Vec<String>> {
     let text = std::fs::read_to_string(log).unwrap_or_default();
     text.split("\n---\n")
         .map(|call| call.lines().map(str::to_string).collect::<Vec<_>>())
-        .filter(|call| call.first().is_some_and(|verb| verb != "list-agents"))
+        .filter(|call| {
+            call.first().is_some_and(|verb| {
+                !["list-agents", "list-attention", "peek-prompt"].contains(&verb.as_str())
+            })
+        })
         .collect()
 }
 

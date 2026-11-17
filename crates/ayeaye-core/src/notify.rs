@@ -101,7 +101,10 @@ pub fn changes<'cards>(
             continue;
         };
         let id = card.pane.id.qualified();
-        if seen.get(&id).is_some_and(|was| *was != key) && wanted.contains(&key.state) {
+        // A finished turn is news wherever a waiting one is.
+        let news = wanted.contains(&key.state)
+            || (key.state.turn_is_yours() && wanted.contains(&State::Waiting));
+        if seen.get(&id).is_some_and(|was| *was != key) && news {
             fresh.push(card);
         }
         current.insert(id, key);
@@ -128,7 +131,7 @@ pub struct Message {
 fn note(state: State) -> (&'static str, u8) {
     match state {
         State::Blocked => ("needs you", 4),
-        State::Waiting => ("finished its turn", 3),
+        s if s.turn_is_yours() => ("finished its turn", 3),
         // A state somebody configured in beyond the defaults still reads as
         // something on a lock screen.
         _ => ("needs you", 3),
@@ -289,6 +292,25 @@ mod tests {
                 "from {from:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_finished_turn_notifies_like_a_waiting_one() {
+        assert_eq!(
+            sweep(&[plain(State::Working), plain(State::Done)]),
+            [vec![], vec![State::Done]]
+        );
+    }
+
+    #[test]
+    fn a_configured_done_fires_on_done_only() {
+        let only_done = wanted("done");
+        let working = [card("%1", Some(State::Working), None)];
+        let (_, seen) = changes(&working, &Seen::new(), &only_done);
+        let done = [card("%1", Some(State::Done), None)];
+        assert_eq!(changes(&done, &seen, &only_done).0.len(), 1);
+        let waiting = [card("%1", Some(State::Waiting), None)];
+        assert!(changes(&waiting, &seen, &only_done).0.is_empty());
     }
 
     // AYEAYE-49 — idempotent across polls: a session left waiting notifies

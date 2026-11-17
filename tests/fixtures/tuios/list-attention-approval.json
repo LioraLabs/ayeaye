@@ -1,0 +1,34 @@
+{
+  "boot_id": "5af7b9332a05e861",
+  "counts": {
+    "approval": 1,
+    "ask": 0,
+    "errored": 0,
+    "finished": 0,
+    "held_mail": 0,
+    "mail": 0,
+    "outbox": 0,
+    "plan": 0,
+    "question": 0,
+    "resume": 0
+  },
+  "items": [
+    {
+      "harness": "claude-code",
+      "id": "1",
+      "kind": "approval",
+      "name": "perm [b8b027f5]",
+      "seq": 1,
+      "session": "probe",
+      "since": 1794953077446058800,
+      "summary": "approve Bash: date \u003e stamp.txt \u0026\u0026 ls -la",
+      "window": "b8b027f5-3ea8-4b26-9f13-022450a9f7fc",
+      "workspace": 1
+    }
+  ],
+  "message": "command executed",
+  "seq": 51,
+  "success": true,
+  "total": 1,
+  "with_parent": 0
+}

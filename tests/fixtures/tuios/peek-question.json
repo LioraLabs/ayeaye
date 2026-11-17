@@ -1,0 +1,64 @@
+{
+  "actions": [
+    "deny",
+    "choose"
+  ],
+  "answerable": true,
+  "blocked": true,
+  "found": true,
+  "harness": "claude-code",
+  "kind": "approval",
+  "lines": [
+    "❯ Use the AskUserQuestion tool to ask me which colour badge to use, with",
+    "  three options: Red (recommended, warm), Blue (calm), Green (fresh). Do",
+    "  nothing else.",
+    "──────────────────────────────────────────────────────────────────────────────",
+    " ☐ Badge colour",
+    "Which colour should the badge be?",
+    "❯ 1. Red (Recommended)",
+    "     Warm",
+    "  2. Blue",
+    "     Calm",
+    "  3. Green",
+    "     Fresh",
+    "  4. Type something.",
+    "──────────────────────────────────────────────────────────────────────────────",
+    "  5. Chat about this",
+    "Enter to select · ↑/↓ to navigate · Esc to cancel"
+  ],
+  "message": "Enter to select · ↑/↓ to navigate · Esc to cancel",
+  "name": "perm",
+  "options": [
+    {
+      "label": "Red (Recommended)",
+      "n": 1
+    },
+    {
+      "label": "Blue",
+      "n": 2
+    },
+    {
+      "label": "Green",
+      "n": 3
+    },
+    {
+      "label": "Type something.",
+      "n": 4
+    },
+    {
+      "label": "Chat about this",
+      "n": 5
+    }
+  ],
+  "prompt_id": "f399ebe829761c83",
+  "reason": "",
+  "rule": 3,
+  "session": "probe",
+  "source": "screen",
+  "state": "needs_input",
+  "state_at": 1794953182428647700,
+  "success": true,
+  "untrusted": true,
+  "waiting_ms": 47670,
+  "window": "b8b027f5-3ea8-4b26-9f13-022450a9f7fc"
+}

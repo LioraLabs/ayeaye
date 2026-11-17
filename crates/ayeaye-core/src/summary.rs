@@ -65,7 +65,8 @@ Never use markdown, backticks, or quotation marks. Reply with the one sentence a
 /// listener who is not looking at the screen needs to hear about; every other
 /// state is the agent still working, which is not news yet.
 pub fn announceable(card: &Card) -> bool {
-    matches!(card.state, Some(State::Blocked) | Some(State::Waiting))
+    card.state
+        .is_some_and(|s| s == State::Blocked || s.turn_is_yours())
 }
 
 /// The deterministic sentence: the floor [`settle`] never falls below.
@@ -90,7 +91,7 @@ pub fn template(card: &Card) -> String {
                 format!("{agent} in {pane} is asking: {clause}.")
             }
         }
-        Some(State::Waiting) => {
+        Some(s) if s.turn_is_yours() => {
             let clause = hearable_clause(&card.last, CLAUSE_BUDGET);
             if clause.is_empty() {
                 format!("{agent} in {pane} finished its turn.")

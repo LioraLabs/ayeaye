@@ -9,11 +9,14 @@
 //! a window this server just listed.
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use ayeaye_core::agent::Agent as Spawnable;
 use ayeaye_core::peer::{HostName, PaneId};
-use ayeaye_core::tuios::{self as core, Agent, Started};
+use ayeaye_core::tuios::{self as core, Agent, Attention, Peeked, Started};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::watch;
 
 use crate::command::{self, Failed};
 use crate::config::Settings;
@@ -65,6 +68,59 @@ pub async fn resolve(settings: &Settings, qualified: &str) -> Named {
 pub struct Tuios {
     argv: Vec<String>,
     limit: Duration,
+    /// What [`Tuios::follow`] last read; `None` until it has, and again while
+    /// it cannot read. Shared by clones.
+    latest: Arc<watch::Sender<Option<Arc<Snapshot>>>>,
+}
+
+/// Everything the board needs from TuiOS, read together.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub agents: Vec<Agent>,
+    pub attention: Vec<Attention>,
+    /// The peeked prompt of each window that has an approval or question.
+    pub prompts: Vec<(String, Peeked)>,
+}
+
+impl Snapshot {
+    /// One agent's card, with its inbox item and peeked prompt applied.
+    pub fn card(
+        &self,
+        here: &ayeaye_core::peer::HostName,
+        agent: &Agent,
+    ) -> Option<ayeaye_core::overview::Card> {
+        let peeked = self
+            .prompts
+            .iter()
+            .find(|(window, _)| *window == agent.window)
+            .map(|(_, peeked)| peeked);
+        core::inbox_card(here, agent, &self.attention, peeked)
+    }
+}
+
+/// The event types the follower listens to.
+const EVENTS: &str =
+    "agent-state,agent-message,attention,window-created,window-closed,window-exit,session-closed";
+/// Events that arrive within this long of each other are one refresh.
+const COALESCE: Duration = Duration::from_millis(100);
+/// The most a burst of events may delay the next read.
+const COALESCE_CAP: Duration = Duration::from_secs(1);
+/// How long the follower waits before it subscribes again.
+const RESTART: Duration = Duration::from_secs(3);
+/// How long `respond` waits for the pane to move on: under [`LIMIT`].
+const RESPOND_WAIT_MS: &str = "3000";
+
+/// A running `tuios subscribe`: its lines, and the child, killed on drop.
+pub struct Subscription {
+    _child: tokio::process::Child,
+    lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+}
+
+impl Subscription {
+    /// The next line tuios printed; `None` when the stream ended.
+    pub async fn next(&mut self) -> std::io::Result<Option<String>> {
+        self.lines.next_line().await
+    }
 }
 
 impl Default for Tuios {
@@ -79,6 +135,7 @@ impl Tuios {
         Tuios {
             argv: vec!["tuios".to_string()],
             limit: LIMIT,
+            latest: Arc::default(),
         }
     }
 
@@ -88,6 +145,7 @@ impl Tuios {
         Tuios {
             argv: argv.iter().map(|word| word.to_string()).collect(),
             limit,
+            latest: Arc::default(),
         }
     }
 
@@ -164,6 +222,186 @@ impl Tuios {
         self.ask(&["close-window", "-s", &agent.session, &agent.window])
             .await
             .map(drop)
+    }
+
+    /// Every attention item of every session.
+    pub async fn attention(&self) -> Result<Vec<Attention>, Trouble> {
+        let said = self.ask(&["list-attention", "--json"]).await?;
+        core::attention(&said).map_err(Trouble::Unreadable)
+    }
+
+    /// The prompt this agent is stopped on, if TuiOS can answer one.
+    pub async fn peek(
+        &self,
+        agent: &Agent,
+        attention: Option<&Attention>,
+    ) -> Result<Option<Peeked>, Trouble> {
+        let said = self
+            .ask(&[
+                "peek-prompt",
+                "-s",
+                &agent.session,
+                "-w",
+                &agent.window,
+                "--json",
+            ])
+            .await?;
+        core::prompt(&said, attention).map_err(Trouble::Unreadable)
+    }
+
+    /// Choose option `n` of the prompt `prompt_id`. TuiOS refuses when the
+    /// prompt has changed; its message is passed through.
+    pub async fn respond(&self, agent: &Agent, prompt_id: &str, n: &str) -> Result<(), Trouble> {
+        let said = self
+            .ask(&[
+                "respond",
+                "-s",
+                &agent.session,
+                "-w",
+                &agent.window,
+                "--prompt-id",
+                prompt_id,
+                "choose",
+                n,
+                "--json",
+                "--timeout",
+                RESPOND_WAIT_MS,
+            ])
+            .await;
+        // On exit 1 tuios prints {"error":...,"success":false}: say its words.
+        let text = match said {
+            Ok(text) | Err(Trouble::Refused(text)) => text,
+            Err(other) => return Err(other),
+        };
+        let value = serde_json::from_str::<serde_json::Value>(&text).ok();
+        if value.as_ref().and_then(|v| v.get("success")) == Some(&serde_json::Value::Bool(true)) {
+            return Ok(());
+        }
+        Err(Trouble::Refused(
+            value
+                .and_then(|v| Some(v.get("error")?.as_str()?.to_string()))
+                .unwrap_or(text),
+        ))
+    }
+
+    /// Start `tuios subscribe`: one JSON object per line, forever.
+    pub fn subscribe(&self) -> Result<Subscription, Trouble> {
+        let mut command = tokio::process::Command::new(&self.argv[0]);
+        command
+            .args(&self.argv[1..])
+            .args(["subscribe", "--types", EVENTS])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        let mut child = command
+            .spawn()
+            .map_err(|why| Trouble::NotRun(Failed::NotStarted(why.to_string())))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| Trouble::Unreadable("tuios subscribe has no stdout".to_string()))?;
+        Ok(Subscription {
+            _child: child,
+            lines: BufReader::new(stdout).lines(),
+        })
+    }
+
+    /// Read agents, attention and the prompts of agents that are asking.
+    pub async fn refresh(&self) -> Result<Snapshot, Trouble> {
+        let agents = self.agents().await?;
+        let attention = self.attention().await?;
+        let mut prompts = Vec::new();
+        for agent in &agents {
+            let Some(item) = core::asking(&attention, &agent.window) else {
+                continue;
+            };
+            // A peek that fails costs that agent its prompt, not the board.
+            match self.peek(agent, Some(item)).await {
+                Ok(Some(peeked)) => prompts.push((agent.window.clone(), peeked)),
+                Ok(None) => {}
+                Err(trouble) => eprintln!("ayeaye: {trouble}"),
+            }
+        }
+        Ok(Snapshot {
+            agents,
+            attention,
+            prompts,
+        })
+    }
+
+    /// What the follower last published, if it is running and has read.
+    pub fn latest(&self) -> Option<Arc<Snapshot>> {
+        self.latest.borrow().clone()
+    }
+
+    /// A receiver that wakes when the published snapshot changes.
+    pub fn changes(&self) -> watch::Receiver<Option<Arc<Snapshot>>> {
+        self.latest.subscribe()
+    }
+
+    fn publish(&self, next: Option<Snapshot>) {
+        self.latest.send_if_modified(|now| {
+            if now.as_deref() == next.as_ref() {
+                return false;
+            }
+            *now = next.map(Arc::new);
+            true
+        });
+    }
+
+    /// Keep [`Tuios::latest`] current: read once, then again after each
+    /// subscribe event, and subscribe again if the stream ends. Spawned from
+    /// `main` only. While it cannot read, nothing is published, so the board
+    /// asks TuiOS directly and shows the trouble.
+    pub fn follow(&self) {
+        let me = self.clone();
+        tokio::spawn(async move {
+            let mut told = String::new();
+            loop {
+                if let Err(why) = me.follow_once(&mut told).await
+                    && why != told
+                {
+                    // Once per distinct trouble: no tuios installed is not a
+                    // line every three seconds.
+                    eprintln!("ayeaye: tuios follow: {why}");
+                    told = why;
+                }
+                me.publish(None);
+                tokio::time::sleep(RESTART).await;
+            }
+        });
+    }
+
+    /// One subscription, until it ends. Subscribe first, read second, so an
+    /// event between the two is not lost.
+    async fn follow_once(&self, told: &mut String) -> Result<(), String> {
+        let mut events = self.subscribe().map_err(|t| t.to_string())?;
+        loop {
+            let snapshot = self.refresh().await.map_err(|t| t.to_string())?;
+            self.publish(Some(snapshot));
+            // A read worked, so a trouble that returns is news again.
+            told.clear();
+            // Any line but the greeting means "read again": a gap, an event,
+            // or something this does not know are all handled the same way.
+            loop {
+                match events.next().await.map_err(|e| e.to_string())? {
+                    None => return Err("subscribe ended".to_string()),
+                    Some(line) if is_greeting(&line) => {}
+                    Some(_) => break,
+                }
+            }
+            // A steady stream must not hold the refresh back past this.
+            let deadline = tokio::time::Instant::now() + COALESCE_CAP;
+            while let Ok(more) = tokio::time::timeout(COALESCE, events.next()).await {
+                if more.map_err(|e| e.to_string())?.is_none() {
+                    return Err("subscribe ended".to_string());
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    break;
+                }
+            }
+        }
     }
 
     /// Start an agent in a session (made if missing) and say which window it is.
@@ -277,6 +515,11 @@ impl Tuios {
     pub async fn version(&self) -> Result<String, Trouble> {
         self.ask(&["--version"]).await
     }
+}
+
+fn is_greeting(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|v| v.get("type").and_then(|t| t.as_str()) == Some("subscribed"))
 }
 
 /// Why tuios gave no answer.

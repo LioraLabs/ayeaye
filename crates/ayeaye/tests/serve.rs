@@ -3673,7 +3673,7 @@ async fn server_on_fake_tuios_with(
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho --- >> '{}'\ncase \"$1\" in\n  list-agents) cat '{}' ;;\n  capture-pane) echo \"screen of $5\" ;;\n  start-agent) case \"$*\" in *trust*) cat '{}'; exit 1 ;; esac; cat '{}' ;;\n  delegate) cat '{}' ;;\n  queue) cat '{}' ;;\nesac\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho --- >> '{}'\ncase \"$1\" in\n  list-agents) cat '{}' ;;\n  list-attention) echo '{{\"items\":[]}}' ;;\n  capture-pane) echo \"screen of $5\" ;;\n  start-agent) case \"$*\" in *trust*) cat '{}'; exit 1 ;; esac; cat '{}' ;;\n  delegate) cat '{}' ;;\n  queue) cat '{}' ;;\nesac\n",
             log.display(),
             log.display(),
             fixture.display(),
@@ -3876,6 +3876,273 @@ async fn killing_a_tuios_agent_closes_its_window_in_its_session() {
         "{:?}",
         tuios_calls(&log)
     );
+}
+
+// A fake tuios whose agent is stopped on an approval: the fixtures name the
+// window b8b027f5 for the approval, so the agent list is the recorded one with
+// its parent moved onto that window. Files in the directory are what the
+// script prints, so a test changes the world by rewriting one.
+
+const TUIOS_ASKING: &str = "b8b027f5-3ea8-4b26-9f13-022450a9f7fc";
+
+struct AskingTuios {
+    dir: std::path::PathBuf,
+}
+
+impl AskingTuios {
+    fn new(what: &str) -> AskingTuios {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch().join(format!("asking-{what}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/tuios");
+        let fixture = |name: &str| std::fs::read_to_string(fixtures.join(name)).expect("a fixture");
+        let tuios = AskingTuios { dir };
+        tuios.set(
+            "agents.json",
+            &fixture("list-agents.json").replace(TUIOS_PARENT, TUIOS_ASKING),
+        );
+        tuios.set("attention.json", &fixture("list-attention-approval.json"));
+        tuios.set("peek.json", &fixture("peek-approval.json"));
+        let d = tuios.dir.display();
+        let script = tuios.dir.join("tuios");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n  list-agents) cat '{d}/agents.json' ;;\n  list-attention) cat '{d}/attention.json' ;;\n  peek-prompt) cat '{d}/peek.json' ;;\n  respond) echo \"$@\" >> '{d}/respond.log'; echo '{{\"success\":true}}' ;;\n  subscribe) echo '{{\"type\":\"subscribed\"}}'; while [ ! -e '{d}/fire' ]; do sleep 0.05; done; echo '{{\"type\":\"attention\"}}'; sleep 30 ;;\n  *) echo \"unexpected $*\" >&2; exit 2 ;;\nesac\n"
+            ),
+        )
+        .expect("a fake tuios");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        tuios
+    }
+
+    fn set(&self, name: &str, text: &str) {
+        std::fs::write(self.dir.join(name), text).expect("a fixture file");
+    }
+
+    fn tuios(&self) -> ayeaye::tuios::Tuios {
+        let script = self.dir.join("tuios");
+        ayeaye::tuios::Tuios::spelled(&[script.to_str().expect("a path")], Duration::from_secs(5))
+    }
+
+    fn responded(&self) -> String {
+        std::fs::read_to_string(self.dir.join("respond.log")).unwrap_or_default()
+    }
+
+    async fn server(&self) -> Server {
+        let mut settings = settings_on_port(0);
+        settings.tuios = self.tuios();
+        Server::start(settings).await
+    }
+}
+
+fn asking_pane() -> String {
+    format!("desktop/{TUIOS_ASKING}")
+}
+
+#[tokio::test]
+async fn a_tuios_prompt_is_read_by_a_fresh_peek_as_the_neutral_object() {
+    let fake = AskingTuios::new("prompt");
+    let server = fake.server().await;
+    let answer = server
+        .api(&format!("/api/prompt?pane={}", asking_pane()))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    let body: serde_json::Value = serde_json::from_str(&answer.body_text()).expect("json");
+    assert_eq!(body["prompt"]["kind"], "permission");
+    assert_eq!(body["prompt"]["id"], "3238f3e4bf6294dd");
+    // Not asking (no attention item) is a null prompt, not a refusal.
+    fake.set("attention.json", r#"{"items":[],"success":true}"#);
+    let quiet = server
+        .api(&format!("/api/prompt?pane={}", asking_pane()))
+        .await;
+    assert_eq!(quiet.body_text(), r#"{"prompt":null}"#);
+}
+
+#[tokio::test]
+async fn answering_a_tuios_prompt_chooses_the_option_under_the_prompt_id() {
+    let fake = AskingTuios::new("answer");
+    let server = fake.server().await;
+    let sent = server
+        .write(
+            "/api/answer",
+            &format!(
+                r#"{{"pane":"{}","key":"1","prompt":"3238f3e4bf6294dd"}}"#,
+                asking_pane()
+            ),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.body_text());
+    assert_eq!(sent.body_text(), r#"{"ok":true,"sent":"1"}"#);
+    let said = fake.responded();
+    assert!(
+        said.contains("--prompt-id 3238f3e4bf6294dd choose 1"),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("-s probe -w {TUIOS_ASKING}")),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn a_changed_prompt_a_non_digit_and_a_voice_desk_prompt_are_refused_before_respond() {
+    let fake = AskingTuios::new("refuse");
+    let server = fake.server().await;
+    let pane = asking_pane();
+    let changed = server
+        .write(
+            "/api/answer",
+            &format!(r#"{{"pane":"{pane}","key":"1","prompt":"older"}}"#),
+        )
+        .await;
+    assert_eq!(changed.status, 409, "{}", changed.body_text());
+    assert!(
+        changed
+            .body_text()
+            .contains("the prompt changed: look again")
+    );
+    let word = server
+        .write(
+            "/api/answer",
+            &format!(r#"{{"pane":"{pane}","key":"yes"}}"#),
+        )
+        .await;
+    assert_eq!(word.status, 400, "{}", word.body_text());
+    assert!(
+        word.body_text()
+            .contains("TuiOS prompts take an option number")
+    );
+    let voice = server
+        .write(
+            "/api/answer",
+            &format!(
+                r#"{{"pane":"{pane}","key":"1","prompt":"3238f3e4bf6294dd","origin":"voice"}}"#
+            ),
+        )
+        .await;
+    assert_eq!(voice.status, 403, "{}", voice.body_text());
+    assert!(
+        voice
+            .body_text()
+            .contains("desk-only: this prompt cannot be answered by voice")
+    );
+    fake.set("attention.json", r#"{"items":[],"success":true}"#);
+    let none = server
+        .write("/api/answer", &format!(r#"{{"pane":"{pane}","key":"1"}}"#))
+        .await;
+    assert_eq!(none.status, 409, "{}", none.body_text());
+    assert_eq!(fake.responded(), "", "respond was called");
+}
+
+#[tokio::test]
+async fn a_voice_answer_that_names_no_prompt_is_refused_before_respond() {
+    let fake = AskingTuios::new("voice-unnamed");
+    let server = fake.server().await;
+    let voice = server
+        .write(
+            "/api/answer",
+            &format!(
+                r#"{{"pane":"{}","key":"1","origin":"voice"}}"#,
+                asking_pane()
+            ),
+        )
+        .await;
+    assert_eq!(voice.status, 409, "{}", voice.body_text());
+    assert!(voice.body_text().contains("say the answer again"));
+    assert_eq!(fake.responded(), "", "respond was called");
+}
+
+#[tokio::test]
+async fn a_tuios_that_refuses_to_respond_says_why() {
+    let fake = AskingTuios::new("refused");
+    let script = fake.dir.join("tuios");
+    let text = std::fs::read_to_string(&script).unwrap();
+    std::fs::write(
+        &script,
+        text.replace(
+            "echo '{\"success\":true}'",
+            "echo '{\"error\":\"respond failed: prompt changed\",\"success\":false}'; exit 1",
+        ),
+    )
+    .unwrap();
+    let server = fake.server().await;
+    let sent = server
+        .write(
+            "/api/answer",
+            &format!(r#"{{"pane":"{}","key":"2"}}"#, asking_pane()),
+        )
+        .await;
+    assert_eq!(sent.status, 500, "{}", sent.body_text());
+    assert!(
+        sent.body_text().contains("respond failed: prompt changed"),
+        "{}",
+        sent.body_text()
+    );
+}
+
+#[tokio::test]
+async fn a_blocked_tuios_card_carries_the_neutral_prompt_in_the_overview() {
+    let fake = AskingTuios::new("overview");
+    let server = fake.server().await;
+    let listed = server.api("/api/overview").await.body_text();
+    let body: serde_json::Value = serde_json::from_str(&listed).expect("json");
+    let card = body["panes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == asking_pane().as_str())
+        .unwrap_or_else(|| panic!("{listed}"));
+    assert_eq!(card["state"], "blocked");
+    assert_eq!(card["prompt"]["kind"], "permission");
+    assert_eq!(card["prompt"]["id"], "3238f3e4bf6294dd");
+}
+
+#[tokio::test]
+async fn the_follower_publishes_what_the_board_reads_and_wakes_on_an_event() {
+    let fake = AskingTuios::new("follow");
+    let mut settings = settings_on_port(0);
+    settings.tuios = fake.tuios();
+    let tuios = settings.tuios.clone();
+    let mut wake = tuios.changes();
+    tuios.follow();
+    let first = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(snapshot) = tuios.latest() {
+                return snapshot;
+            }
+            wake.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the follower publishes");
+    assert_eq!(first.prompts.len(), 1);
+    // From here the board reads the snapshot: tuios can no longer list agents.
+    fake.set("agents.json", "not json");
+    let server = Server::start(settings).await;
+    let listed = server.api("/api/overview").await.body_text();
+    assert!(listed.contains(r#""kind":"permission""#), "{listed}");
+    // The subscribe line makes it read again: the approval is gone.
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/tuios");
+    fake.set(
+        "agents.json",
+        &std::fs::read_to_string(fixtures.join("list-agents.json"))
+            .unwrap()
+            .replace(TUIOS_PARENT, TUIOS_ASKING),
+    );
+    fake.set("attention.json", r#"{"items":[],"success":true}"#);
+    fake.set("fire", "");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while tuios.latest().is_none_or(|s| !s.prompts.is_empty()) {
+            wake.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("an event refreshes the snapshot");
 }
 
 const STARTED_WINDOW: &str = "6084c1fd-cdda-4cf6-a155-1a482036692b";

@@ -1,0 +1,23 @@
+{
+  "actions": [],
+  "answerable": false,
+  "blocked": false,
+  "found": false,
+  "harness": "claude-code",
+  "kind": "",
+  "lines": [],
+  "message": "",
+  "name": "perm",
+  "options": [],
+  "prompt_id": "",
+  "reason": "the pane is not waiting on a prompt: its state is done",
+  "rule": -1,
+  "session": "probe",
+  "source": "",
+  "state": "done",
+  "state_at": 1794953126455447300,
+  "success": true,
+  "untrusted": true,
+  "waiting_ms": 0,
+  "window": "b8b027f5-3ea8-4b26-9f13-022450a9f7fc"
+}

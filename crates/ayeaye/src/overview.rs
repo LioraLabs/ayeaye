@@ -277,6 +277,7 @@ pub async fn body(settings: &Settings, hub: &crate::hub::Hub) -> String {
 /// the same cards. The bounded channel is also the disconnect story: dropping
 /// the response drops its receiver, and the next poll ends this task.
 pub fn frames(settings: Arc<Settings>, hub: Arc<crate::hub::Hub>) -> Frames {
+    let wake = settings.tuios.changes();
     let (sender, receiver) = mpsc::channel(IN_FLIGHT);
     tokio::spawn(event_tail(
         move || {
@@ -286,6 +287,7 @@ pub fn frames(settings: Arc<Settings>, hub: Arc<crate::hub::Hub>) -> Frames {
         },
         POLL,
         None,
+        Some(wake),
         sender,
     ));
     Frames(receiver)
@@ -319,6 +321,7 @@ async fn event_tail<F, Fut>(
     mut snapshot: F,
     poll: Duration,
     stop_after: Option<u32>,
+    mut wake: Option<tokio::sync::watch::Receiver<Option<Arc<crate::tuios::Snapshot>>>>,
     sender: mpsc::Sender<String>,
 ) where
     F: FnMut() -> Fut,
@@ -343,6 +346,7 @@ async fn event_tail<F, Fut>(
         tokio::select! {
             _ = tokio::time::sleep(poll) => {}
             _ = sender.closed() => return,
+            _ = changed(&mut wake) => {}
         }
         let Some(next) = wait_snapshot(snapshot(), poll, &sender).await else {
             return;
@@ -353,6 +357,18 @@ async fn event_tail<F, Fut>(
         }
         polls += 1;
     }
+}
+
+/// Resolves when the TuiOS snapshot changes; never, with no receiver.
+async fn changed(
+    wake: &mut Option<tokio::sync::watch::Receiver<Option<Arc<crate::tuios::Snapshot>>>>,
+) {
+    if let Some(receiver) = wake
+        && receiver.changed().await.is_ok()
+    {
+        return;
+    }
+    std::future::pending::<()>().await;
 }
 
 /// Await one sequential snapshot, keeping its SSE connection alive meanwhile.
@@ -385,15 +401,21 @@ pub(crate) async fn cards(settings: &Settings) -> Result<Vec<Card>, Trouble> {
     let here = settings.peers.here().name();
     // TuiOS's failure is logged and costs only its own cards; a tmux failure
     // is still the error unless TuiOS has cards to show.
-    let tuios: Vec<Card> = match settings.tuios.agents().await {
-        Ok(agents) => {
-            feed_prs(&settings.tuios, &agents);
-            let places = places(settings, &agents).await;
-            agents
+    // The follower's latest snapshot when one is running; otherwise ask.
+    let read = match settings.tuios.latest() {
+        Some(snapshot) => Ok(snapshot),
+        None => settings.tuios.refresh().await.map(Arc::new),
+    };
+    let tuios: Vec<Card> = match read {
+        Ok(snapshot) => {
+            feed_prs(&settings.tuios, &snapshot.agents);
+            let places = places(settings, &snapshot.agents).await;
+            snapshot
+                .agents
                 .iter()
                 .zip(places)
                 .filter_map(|(agent, place)| {
-                    let mut card = ayeaye_core::tuios::card(here, agent)?;
+                    let mut card = snapshot.card(here, agent)?;
                     card.tree = Some(place);
                     Some(card)
                 })
@@ -758,6 +780,37 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_snapshot_change_sends_a_frame_before_the_poll() {
+        let (publish, wake) = tokio::sync::watch::channel(None);
+        let seen = Arc::new(Mutex::new(0));
+        let counted = Arc::clone(&seen);
+        let (sender, receiver) = tokio::sync::mpsc::channel(1);
+        let task = tokio::spawn(event_tail(
+            move || {
+                let n = {
+                    let mut held = counted.lock().unwrap();
+                    *held += 1;
+                    *held
+                };
+                std::future::ready(format!("{{\"n\":{n}}}"))
+            },
+            Duration::from_secs(3600),
+            Some(1),
+            Some(wake),
+            sender,
+        ));
+        let mut frames = Frames(receiver);
+        next(&mut frames, "the initial snapshot").await;
+        publish.send_replace(Some(Arc::new(crate::tuios::Snapshot {
+            agents: vec![],
+            attention: vec![],
+            prompts: vec![],
+        })));
+        next(&mut frames, "the frame the change woke").await;
+        task.await.unwrap();
+    }
+
     async fn next(frames: &mut Frames, waiting_for: &str) -> String {
         tokio::time::timeout(Duration::from_secs(10), frames.next())
             .await
@@ -788,6 +841,7 @@ mod tests {
             },
             Duration::from_millis(1),
             Some(2),
+            None,
             sender,
         ));
         let mut frames = Frames(receiver);
@@ -824,6 +878,7 @@ mod tests {
             },
             Duration::from_millis(1),
             Some(0),
+            None,
             sender,
         ));
         let mut frames = Frames(receiver);
@@ -860,6 +915,7 @@ mod tests {
                 }
             },
             Duration::from_secs(1),
+            None,
             None,
             sender,
         ));

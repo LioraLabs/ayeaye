@@ -1,0 +1,59 @@
+{
+  "actions": [
+    "approve",
+    "approve_always",
+    "deny",
+    "choose"
+  ],
+  "answerable": true,
+  "blocked": true,
+  "found": true,
+  "harness": "claude-code",
+  "kind": "approval",
+  "lines": [
+    " below",
+    " Write date to stamp.txt and list directory",
+    "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    " date \u003e stamp.txt \u0026\u0026 ls -la",
+    "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+    " Do you want to proceed?",
+    " ❯ 1. Yes",
+    "   2. Yes, and always allow access to",
+    "      /home/alex/dev/probe/a-long-folder-name-that-wraps-over-the-line-for-th",
+    "      e-prompt-width/probe from this project",
+    "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+    "   4. No",
+    " Esc to cancel · Tab to amend"
+  ],
+  "message": "Do you want to proceed?",
+  "name": "perm",
+  "options": [
+    {
+      "label": "Yes",
+      "n": 1
+    },
+    {
+      "label": "Yes, and always allow access to",
+      "n": 2
+    },
+    {
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you",
+      "n": 3
+    },
+    {
+      "label": "No",
+      "n": 4
+    }
+  ],
+  "prompt_id": "3238f3e4bf6294dd",
+  "reason": "",
+  "rule": 0,
+  "session": "probe",
+  "source": "screen",
+  "state": "needs_input",
+  "state_at": 1794953077445836000,
+  "success": true,
+  "untrusted": true,
+  "waiting_ms": 46749,
+  "window": "b8b027f5-3ea8-4b26-9f13-022450a9f7fc"
+}

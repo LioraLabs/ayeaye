@@ -94,7 +94,7 @@ pub(super) fn attention(label: &str, card: &Value) -> Option<String> {
             let q: String = q.chars().take(QUESTION).collect();
             Some(format!("Blocked: {at}, asking: {q}"))
         }
-        State::Waiting => Some(format!("Waiting for you: {at}")),
+        s if s.turn_is_yours() => Some(format!("Waiting for you: {at}")),
         _ => None,
     }
 }
@@ -135,7 +135,7 @@ async fn pane_lines(ctx: &Ctx) -> Result<Panes, String> {
         let line = attention(&target.label, card).map(|l| with_last(l, card));
         match card["state"].as_str().and_then(State::of) {
             Some(State::Blocked) => blocked.extend(line),
-            Some(State::Waiting) => {
+            Some(s) if s.turn_is_yours() => {
                 waiting.extend(line.map(|l| (card["age"].as_u64().unwrap_or(u64::MAX), l)))
             }
             Some(s @ (State::Working | State::Running | State::Delegating)) => {

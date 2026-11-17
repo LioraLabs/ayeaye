@@ -55,6 +55,9 @@ pub enum State {
     Running,
     /// The turn is yours — the agent spoke last, or was never spoken to.
     Waiting,
+    /// TuiOS says the agent finished: drawn as a filled disc, distinct from
+    /// the idle ring. Read off TuiOS, never returned by [`classify`].
+    Done,
     /// Waiting on agents of its own, which outranks everything below.
     Delegating,
     /// Stopped at a prompt. Never returned by [`classify`]: a prompt is read
@@ -70,12 +73,18 @@ pub enum State {
 }
 
 impl State {
+    /// The turn is yours: the agent handed it back (waiting) or finished (done).
+    pub fn turn_is_yours(self) -> bool {
+        matches!(self, State::Waiting | State::Done)
+    }
+
     /// The word the wire and the page use.
     pub fn as_str(self) -> &'static str {
         match self {
             State::Working => "working",
             State::Running => "running",
             State::Waiting => "waiting",
+            State::Done => "done",
             State::Delegating => "delegating",
             State::Blocked => "blocked",
             State::Gone => "gone",
@@ -92,6 +101,7 @@ impl State {
             "working" => Some(State::Working),
             "running" => Some(State::Running),
             "waiting" => Some(State::Waiting),
+            "done" => Some(State::Done),
             "delegating" => Some(State::Delegating),
             "blocked" => Some(State::Blocked),
             "gone" => Some(State::Gone),
@@ -983,6 +993,7 @@ mod tests {
             State::Working,
             State::Running,
             State::Waiting,
+            State::Done,
             State::Delegating,
             State::Blocked,
             State::Gone,

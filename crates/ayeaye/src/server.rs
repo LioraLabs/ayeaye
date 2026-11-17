@@ -916,6 +916,89 @@ async fn tuios_send(
     body_of(StatusCode::OK, r#"{"ok":true}"#.to_string())
 }
 
+/// A TuiOS agent's prompt and the attention item that says it has one: `None`
+/// when the agent is not asking or TuiOS cannot answer the prompt.
+async fn tuios_peeked(
+    settings: &Settings,
+    agent: &ayeaye_core::tuios::Agent,
+) -> Result<Option<ayeaye_core::tuios::Peeked>, crate::tuios::Trouble> {
+    let attention = settings.tuios.attention().await?;
+    match ayeaye_core::tuios::asking(&attention, &agent.window) {
+        Some(item) => settings.tuios.peek(agent, Some(item)).await,
+        None => Ok(None),
+    }
+}
+
+/// GET /api/prompt for a TuiOS agent: the neutral prompt object from a fresh
+/// peek, null when it is not asking (or is not listed), a refusal when TuiOS
+/// could not be asked.
+async fn tuios_asked(
+    settings: &Settings,
+    found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
+) -> Response {
+    let agent = match found {
+        Ok(Some(agent)) => agent,
+        Ok(None) => return body_of(StatusCode::OK, prompt::body(None)),
+        Err(trouble) => return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
+    };
+    match tuios_peeked(settings, &agent).await {
+        Ok(Some(peeked)) => body_of(StatusCode::OK, prompt::wrapped(&peeked.object)),
+        Ok(None) => body_of(StatusCode::OK, prompt::body(None)),
+        Err(trouble) => refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
+    }
+}
+
+/// POST /api/answer for a TuiOS agent: one tap is one `respond`, naming the
+/// prompt it was looked at under, so an answer to a prompt that has since
+/// changed is refused rather than landing on the new one.
+async fn tuios_answer(
+    settings: &Settings,
+    found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
+    asked: &json::Value,
+) -> Response {
+    let agent = match found {
+        Ok(Some(agent)) => agent,
+        Ok(None) => return refused(StatusCode::BAD_REQUEST, "no such pane"),
+        Err(trouble) => return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
+    };
+    let key = text_of(asked, "key");
+    if !(key.len() == 1 && matches!(key.as_bytes()[0], b'1'..=b'9')) {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            "TuiOS prompts take an option number",
+        );
+    }
+    // A spoken answer was heard against one prompt; without its id it could land on the next.
+    if from_voice(asked) && text_of(asked, "prompt").is_empty() {
+        return refused(
+            StatusCode::CONFLICT,
+            "say the answer again: the prompt it was for is not named",
+        );
+    }
+    let peeked = match tuios_peeked(settings, &agent).await {
+        Ok(Some(peeked)) => peeked,
+        Ok(None) => return refused(StatusCode::CONFLICT, "no prompt to answer"),
+        Err(trouble) => return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
+    };
+    let named = text_of(asked, "prompt");
+    if !named.is_empty() && named != peeked.id {
+        return refused(StatusCode::CONFLICT, "the prompt changed: look again");
+    }
+    if from_voice(asked) && risk::classify(&peeked.prompt) == Verdict::Desk {
+        return refused(
+            StatusCode::FORBIDDEN,
+            "desk-only: this prompt cannot be answered by voice",
+        );
+    }
+    match settings.tuios.respond(&agent, &peeked.id, key).await {
+        Ok(()) => body_of(
+            StatusCode::OK,
+            format!(r#"{{"ok":true,"sent":{}}}"#, json::string(key)),
+        ),
+        Err(trouble) => refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
+    }
+}
+
 /// Resize a window, and take or drop the lease that holds it there.
 ///
 /// tmux keeps one grid per pane, so the phone and the desktop cannot each have
@@ -1162,6 +1245,9 @@ fn event_stream(
 /// card on a failed request, so refusing here would leave a dead pane's
 /// question on screen for as long as the view stayed open.
 async fn asked(settings: &Settings, qualified: &str) -> Response {
+    if let Some(found) = tuios_agent(settings, qualified).await {
+        return tuios_asked(settings, found).await;
+    }
     let pane = match pane_of(settings, qualified).await {
         Ok(pane) => pane,
         Err(NotAPane::Refused(refusal)) => return refusal,
@@ -1189,6 +1275,9 @@ async fn answer(settings: &Settings, body: Body) -> Response {
         Ok(asked) => asked,
         Err(refusal) => return refusal,
     };
+    if let Some(found) = tuios_agent(settings, text_of(&asked, "pane")).await {
+        return tuios_answer(settings, found, &asked).await;
+    }
     let pane = match pane_of(settings, text_of(&asked, "pane")).await {
         Ok(pane) => pane,
         Err(why) => return why.refusal(),

@@ -361,6 +361,7 @@ fn serve(args: &[String]) -> ExitCode {
         eprintln!("ayeaye: {}", notify_config.describe());
         let hub = Arc::new(ayeaye::hub::Hub::new());
         if !settings.satellite {
+            settings.tuios.follow();
             ayeaye::notify::watcher(Arc::clone(&settings), Arc::clone(&hub), notify_config);
             ayeaye::drops::follow(Arc::clone(&settings));
         }

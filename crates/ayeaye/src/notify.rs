@@ -323,6 +323,7 @@ mod tests {
             }),
             risk: None,
             summary: None,
+            neutral: None,
             tree: None,
         }
     }
@@ -397,6 +398,40 @@ mod tests {
         assert_eq!(fresh.len(), 1, "a prompt changed during the gap fires once");
         assert_eq!(fresh[0].pane.id.qualified(), "spoke/%1");
         assert_eq!(fresh[0].prompt.as_ref().unwrap().question, "Second?");
+    }
+
+    #[test]
+    fn a_tuios_agent_turning_to_an_approval_is_news_with_the_question() {
+        use ayeaye_core::tuios::{agents, attention, inbox_card, prompt};
+        let fixtures = |name: &str| {
+            std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tests/fixtures/tuios")
+                    .join(name),
+            )
+            .unwrap()
+        };
+        let window = "b8b027f5-3ea8-4b26-9f13-022450a9f7fc";
+        let agent = agents(
+            &fixtures("list-agents.json").replace("9cf206ec-841c-4920-a020-a4c7305d5bd0", window),
+        )
+        .unwrap()
+        .remove(0);
+        let asking = attention(&fixtures("list-attention-approval.json")).unwrap();
+        let peeked = prompt(&fixtures("peek-approval.json"), asking.first())
+            .unwrap()
+            .unwrap();
+        let host = HostName::new("hub").unwrap();
+        let waiting = inbox_card(&host, &agent, &[], None).unwrap();
+        let blocked = inbox_card(&host, &agent, &asking, Some(&peeked)).unwrap();
+        assert_eq!(waiting.state, Some(State::Waiting));
+        assert_eq!(blocked.state, Some(State::Blocked));
+        let wanted = notify::wanted("blocked");
+        let (_, seen) = sweep(&[waiting], &[], &notify::Seen::new(), &wanted);
+        let (fresh, _) = sweep(&[blocked], &[], &seen, &wanted);
+        assert_eq!(fresh.len(), 1, "the transition is news");
+        let body = notify::message(&fresh[0]).body;
+        assert!(body.contains("Do you want to proceed?"), "{body}");
     }
 
     // AYEAYE-84 — the watcher exists without transport configuration; an
