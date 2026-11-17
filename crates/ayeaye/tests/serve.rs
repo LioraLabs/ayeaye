@@ -251,6 +251,10 @@ fn settings_with(port: u16, cliban: &str) -> Settings {
         // about panes still cannot read the panes of whoever is running the
         // suite. The cases that do care point it at a server of their own.
         tmux: common::nowhere("serve-nobody"),
+        tuios: ayeaye::tuios::Tuios::spelled(
+            &["/nonexistent/tuios"],
+            std::time::Duration::from_secs(1),
+        ),
         // Pointed at a home nobody has, for the same reason the tmux above
         // points at a socket nobody is on: a test that does not care about
         // sessions must not read the ones belonging to whoever is running the
@@ -4026,4 +4030,194 @@ async fn crew_does_not_invent_identity_for_a_shell_or_accept_an_unowned_pane() {
         )
         .await;
     assert_ne!(answer.status, 200);
+}
+
+// TuiOS agents are first-class: they are on the overview, their
+// screen reads, typed text arrives in the right session, and they can be
+// closed. A fake `tuios` records its argv and serves the recorded fixtures.
+
+const TUIOS_PARENT: &str = "9cf206ec-841c-4920-a020-a4c7305d5bd0";
+const TUIOS_CHILD: &str = "e9eea3f1-77e6-4d38-b8ba-b7e6b31c42c9";
+
+/// A server whose tuios is a script, and the file it logs its argv to.
+async fn server_on_fake_tuios(what: &str) -> (Server, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch().join(format!("tuios-{what}"));
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let log = dir.join("argv.log");
+    let _ = std::fs::remove_file(&log);
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/tuios/list-agents.json");
+    let script = dir.join("tuios");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\ncase \"$1\" in\n  list-agents) cat '{}' ;;\n  capture-pane) echo \"screen of $5\" ;;\nesac\n",
+            log.display(),
+            fixture.display()
+        ),
+    )
+    .expect("a fake tuios");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    let mut settings = settings_on_port(0);
+    settings.tuios =
+        ayeaye::tuios::Tuios::spelled(&[script.to_str().expect("a path")], Duration::from_secs(5));
+    (Server::start(settings).await, log)
+}
+
+fn tuios_said(log: &std::path::Path) -> String {
+    std::fs::read_to_string(log).unwrap_or_default()
+}
+
+#[tokio::test]
+async fn tuios_agents_are_on_the_overview_and_their_screen_reads() {
+    let (server, _) = server_on_fake_tuios("read").await;
+    let listed = server
+        .request("GET", "/api/overview", &[("X-Voice-Token", TOKEN)])
+        .await
+        .body_text();
+    assert!(
+        listed.contains(&format!(r#""id":"desktop/{TUIOS_PARENT}""#)),
+        "{listed}"
+    );
+    let screen = server
+        .request(
+            "GET",
+            &format!("/api/pane?id=desktop/{TUIOS_PARENT}"),
+            &[("X-Voice-Token", TOKEN)],
+        )
+        .await
+        .body_text();
+    assert!(
+        screen.contains(&format!("screen of {TUIOS_PARENT}")),
+        "{screen}"
+    );
+}
+
+#[tokio::test]
+async fn fitting_a_tuios_agent_is_a_quiet_no_op() {
+    let (server, log) = server_on_fake_tuios("fit").await;
+    let fit = server
+        .post_as_us(
+            "/api/resize",
+            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","auto":true,"cols":40,"rows":20}}"#),
+        )
+        .await;
+    assert_eq!(fit.status, 200, "{}", fit.body_text());
+    assert!(!fit.body_text().contains("error"), "{}", fit.body_text());
+    assert!(!tuios_said(&log).contains("resize"));
+    let ghost = server
+        .post_as_us(
+            "/api/resize",
+            r#"{"pane":"desktop/00000000-1111-2222-3333-444444444444","auto":true,"cols":40,"rows":20}"#,
+        )
+        .await;
+    assert!(
+        ghost.body_text().contains("no such pane"),
+        "{}",
+        ghost.body_text()
+    );
+}
+
+#[tokio::test]
+async fn tuios_agents_are_listed_in_api_panes() {
+    let (server, _) = server_on_fake_tuios("panes").await;
+    let listed = server
+        .request("GET", "/api/panes", &[("X-Voice-Token", TOKEN)])
+        .await
+        .body_text();
+    assert!(
+        listed.contains(&format!(r#""id":"desktop/{TUIOS_PARENT}""#)),
+        "{listed}"
+    );
+}
+
+#[tokio::test]
+async fn sending_to_a_tuios_agent_types_in_its_session_and_presses_enter_when_asked() {
+    let (server, log) = server_on_fake_tuios("send").await;
+    let sent = server
+        .post_as_us(
+            "/api/send",
+            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"-hello there","enter":true}}"#),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.body_text());
+    let said = tuios_said(&log);
+    assert!(
+        said.contains(&format!(
+            "send-text -s probe -w {TUIOS_PARENT} -- -hello there"
+        )),
+        "{said}"
+    );
+    assert!(
+        said.contains(&format!("send-keys -s probe -w {TUIOS_PARENT} Enter")),
+        "{said}"
+    );
+
+    // No enter asked for, none pressed.
+    let _ = std::fs::remove_file(&log);
+    server
+        .post_as_us(
+            "/api/send",
+            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"again"}}"#),
+        )
+        .await;
+    assert!(!tuios_said(&log).contains("send-keys"));
+}
+
+#[tokio::test]
+async fn an_unlisted_tuios_window_is_no_such_pane_and_nothing_is_typed() {
+    let (server, log) = server_on_fake_tuios("unknown").await;
+    let ghost = "00000000-1111-2222-3333-444444444444";
+    let sent = server
+        .post_as_us(
+            "/api/send",
+            &format!(r#"{{"pane":"desktop/{ghost}","text":"hi","enter":true}}"#),
+        )
+        .await;
+    assert_eq!(sent.status, 400);
+    assert!(sent.body_text().contains("no such pane"));
+    let killed = server
+        .post_as_us("/api/kill", &format!(r#"{{"pane":"desktop/{ghost}"}}"#))
+        .await;
+    assert!(
+        killed.body_text().contains("no such pane"),
+        "{}",
+        killed.body_text()
+    );
+    let said = tuios_said(&log);
+    assert!(
+        !said.contains("send-text") && !said.contains("close-window"),
+        "{said}"
+    );
+}
+
+#[tokio::test]
+async fn a_voice_send_to_a_tuios_agent_that_needs_input_is_desk_only() {
+    let (server, log) = server_on_fake_tuios("voice").await;
+    let sent = server
+        .post_as_us(
+            "/api/send",
+            &format!(r#"{{"pane":"desktop/{TUIOS_CHILD}","text":"yes","origin":"voice"}}"#),
+        )
+        .await;
+    assert_eq!(sent.status, 403);
+    assert!(!tuios_said(&log).contains("send-text"));
+}
+
+#[tokio::test]
+async fn killing_a_tuios_agent_closes_its_window_in_its_session() {
+    let (server, log) = server_on_fake_tuios("kill").await;
+    let killed = server
+        .post_as_us(
+            "/api/kill",
+            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}"}}"#),
+        )
+        .await;
+    assert_eq!(killed.status, 200, "{}", killed.body_text());
+    assert!(
+        tuios_said(&log).contains(&format!("close-window -s probe {TUIOS_PARENT}")),
+        "{}",
+        tuios_said(&log)
+    );
 }

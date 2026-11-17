@@ -222,6 +222,17 @@ impl Agents {
         Some(Session::new(Kind::Claude, &id, &self.transcript(&id)?))
     }
 
+    /// The claude session with this id, from its transcript, on the blocking pool.
+    pub(crate) async fn claude_session(&self, id: &str) -> Option<Session> {
+        let agents = self.clone();
+        let id = id.to_string();
+        tokio::task::spawn_blocking(move || {
+            Some(Session::new(Kind::Claude, &id, &agents.transcript(&id)?))
+        })
+        .await
+        .ok()?
+    }
+
     /// The claude session a statusline printed into a pane.
     fn through_marker(&self, pane_text: &str) -> Option<Session> {
         let id = claude::marker(pane_text)?;
@@ -477,6 +488,19 @@ async fn session(settings: &Settings, query: Option<&str>) -> (StatusCode, Strin
 /// it. One spelling means one rule about what a client-supplied id may reach.
 pub async fn resolve(settings: &Settings, qualified: &str) -> Option<Session> {
     let here = settings.peers.here().name();
+    if let Ok((peer, id)) = settings.peers.route(qualified)
+        && ayeaye_core::tuios::is_window_id(id.pane())
+    {
+        if !peer.is_here() {
+            return None;
+        }
+        let agent = settings.tuios.agent(id.pane()).await.ok()??;
+        // shortcut: only claude-code; codex has no by-id rollout lookup yet, add one when TuiOS codex agents matter.
+        return settings
+            .agents
+            .claude_session(ayeaye_core::tuios::claude_session_id(&agent)?)
+            .await;
+    }
     let panes = settings.tmux.panes(here).await.unwrap_or_default();
     let pane = panes.iter().find(|pane| pane.id.qualified() == qualified)?;
     settings.agents.behind(&settings.tmux, pane).await

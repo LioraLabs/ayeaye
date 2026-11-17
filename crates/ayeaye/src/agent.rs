@@ -144,6 +144,18 @@ pub async fn kill(settings: &Settings, body: &[u8]) -> Answered {
         return Answered::refused(refused::not_reachable_yet(peer.name().as_str()));
     }
 
+    if ayeaye_core::tuios::is_window_id(id.pane()) {
+        // Membership again: only a window tuios just listed is closed.
+        return match settings.tuios.agent(id.pane()).await {
+            Err(trouble) => Answered::refused(trouble.to_string()),
+            Ok(None) => Answered::refused(refused::NO_SUCH_PANE),
+            Ok(Some(found)) => match settings.tuios.close(&found).await {
+                Ok(()) => Answered::done(agent::killed_body()),
+                Err(trouble) => Answered::refused(refused::could_not_kill(&trouble.to_string())),
+            },
+        };
+    }
+
     // **Membership, not syntax.** `%1` is a well-formed pane id on every
     // machine there is, so a check that the target merely *looks* like one
     // leaves this endpoint a remote off-switch for every tmux the user runs —

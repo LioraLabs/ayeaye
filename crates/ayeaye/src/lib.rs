@@ -49,4 +49,5 @@ pub mod speech;
 pub mod swap;
 pub mod tmux;
 pub mod transcript;
+pub mod tuios;
 pub mod verbs;

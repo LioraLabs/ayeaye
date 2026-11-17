@@ -195,6 +195,8 @@ fn settings(tmux: ayeaye::tmux::Tmux, agents: Agents) -> ayeaye::config::Setting
     )
     .expect("settings a test can drive");
     settings.tmux = tmux;
+    settings.tuios =
+        ayeaye::tuios::Tuios::spelled(&["/nonexistent/tuios"], std::time::Duration::from_secs(1));
     settings.agents = agents;
     settings
 }
@@ -428,4 +430,38 @@ async fn a_pane_the_list_excludes_is_never_a_target() {
 /// Percent-encode a bare tmux pane id for a query string.
 fn pane_query(pane: &str) -> String {
     pane.replace('%', "%25")
+}
+
+/// A TuiOS window id on another machine is not a local agent: the host half
+/// counts, so nothing is asked of this machine's tuios.
+#[tokio::test]
+async fn a_tuios_id_on_another_host_is_never_resolved_here() {
+    use ayeaye_core::peer::{Peer, Registry, Transport};
+    use std::os::unix::fs::PermissionsExt;
+    let scene = Scene::new("tuios-remote");
+    let log = scene.home.join("argv.log");
+    let script = scene.home.join("tuios");
+    fs::write(
+        &script,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
+    )
+    .expect("a fake tuios");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("executable");
+    let mut settings = settings(
+        common::nowhere("session-remote"),
+        Agents::under(&scene.home),
+    );
+    settings.tuios =
+        ayeaye::tuios::Tuios::spelled(&[script.to_str().expect("a path")], Duration::from_secs(5));
+    settings.peers = Registry::new(vec![
+        Peer::here(host()),
+        Peer::over(
+            HostName::new("laptop").expect("a host name"),
+            Transport::Http("http://127.0.0.1:1/".to_string()),
+        ),
+    ])
+    .expect("two peers");
+    let id = "laptop/9cf206ec-841c-4920-a020-a4c7305d5bd0";
+    assert!(ayeaye::session::resolve(&settings, id).await.is_none());
+    assert!(!log.exists(), "this machine's tuios was asked");
 }

@@ -405,6 +405,17 @@ pub fn tmux(present: bool) -> Verdict {
     }
 }
 
+/// TuiOS: optional, so an absent one is `Skipped`; a present one that is not
+/// the pinned release is `Unknown` (the one mark that warns, and exits
+/// unfinished), because the pinned release is what ayeaye was written against.
+pub fn tuios(installed: bool, version: Option<&str>) -> Verdict {
+    match (installed, version) {
+        (false, _) => Verdict::Skipped,
+        (true, Some(found)) if found == crate::tuios::PINNED => Verdict::Passed,
+        (true, _) => Verdict::Unknown,
+    }
+}
+
 /// Whether the inference backend is there and serving what was chosen.
 ///
 /// `served` is the model names llama-swap answered with, or `None` when it could

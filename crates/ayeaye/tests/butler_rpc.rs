@@ -39,6 +39,10 @@ impl Fixture {
     ) -> Self {
         let mut settings = settings();
         settings.tmux = tmux;
+        settings.tuios = ayeaye::tuios::Tuios::spelled(
+            &["/nonexistent/tuios"],
+            std::time::Duration::from_secs(1),
+        );
         settings.agents = agents;
         Self::serve_settings(root, manager, settings).await
     }
@@ -148,6 +152,10 @@ fn settings() -> Settings {
         )])
         .unwrap(),
         tmux: common::nowhere("butler-rpc-nobody"),
+        tuios: ayeaye::tuios::Tuios::spelled(
+            &["/nonexistent/tuios"],
+            std::time::Duration::from_secs(1),
+        ),
         agents: ayeaye::session::Agents::under("/nonexistent/home"),
         cliban: ayeaye::cliban::Cliban::new("/nonexistent/cliban".into()),
         pane_cache: Arc::new(Mutex::new(ayeaye_core::pane::Cache::default())),
@@ -1496,6 +1504,8 @@ async fn a_satellite_pane_is_typed_into_through_the_hub() {
     sat.agents = agent_home(&root);
     sat.peers = Registry::new(vec![Peer::here(name("sat"))]).unwrap();
     sat.tmux = private.layer();
+    sat.tuios =
+        ayeaye::tuios::Tuios::spelled(&["/nonexistent/tuios"], std::time::Duration::from_secs(1));
     let listener = ayeaye::server::listen(&sat).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     sat.port = port;

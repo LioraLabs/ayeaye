@@ -1,0 +1,122 @@
+{
+  "agents": [
+    {
+      "agent_session_id": "",
+      "agent_state_at": 1794951573429099800,
+      "blocked_by": "",
+      "completion_seq": 0,
+      "confidence": "strong",
+      "context": null,
+      "cwd": "/home/alex/dev/probe",
+      "draft_held": false,
+      "evidence_age_ms": 25075,
+      "finished_unread": false,
+      "focused": false,
+      "foreground": "claude",
+      "group": "",
+      "harness_id": "claude-code",
+      "identity": "manifest",
+      "last_heard_at": 1794951573429099800,
+      "last_state": "idle",
+      "limit_resets": "",
+      "message": "",
+      "meta": {},
+      "name": "parent",
+      "needs_you": false,
+      "program_status": [
+        {
+          "app": "claude-code",
+          "at": 1794951573428923100,
+          "progress": -1,
+          "state": "idle"
+        }
+      ],
+      "protocol": "",
+      "queued": 0,
+      "quiet": false,
+      "ready": true,
+      "reason": "",
+      "seen": 0,
+      "session": "probe",
+      "settled": false,
+      "source": "program",
+      "state": "idle",
+      "subagent_list": [],
+      "subagents": 0,
+      "unread": 1,
+      "waits_on": "",
+      "window_id": "9cf206ec-841c-4920-a020-a4c7305d5bd0",
+      "workspace": 1
+    },
+    {
+      "agent_session_id": "",
+      "agent_state_at": 1794951598493937700,
+      "blocked_by": "question",
+      "completion_seq": 1,
+      "confidence": "none",
+      "context": null,
+      "cwd": "/home/alex/dev/probe",
+      "depth": 1,
+      "draft_held": false,
+      "evidence_age_ms": 10,
+      "finished_unread": false,
+      "focused": false,
+      "foreground": "claude",
+      "group": "",
+      "harness_id": "claude-code",
+      "identity": "",
+      "last_heard_at": 1794951598493937700,
+      "last_state": "needs_input",
+      "limit_resets": "",
+      "message": "answer: Do you prefer red or blue? (Red · Blue)",
+      "meta": {},
+      "name": "child",
+      "needs_you": true,
+      "parent": {
+        "harness": "claude-code",
+        "session": "probe",
+        "window": "9cf206ec-841c-4920-a020-a4c7305d5bd0"
+      },
+      "program_status": [
+        {
+          "app": "claude-code",
+          "at": 1794951598493879000,
+          "kind": "question",
+          "msg": "answer: Do you prefer red or blue? (Red · Blue)",
+          "progress": -1,
+          "state": "blocked"
+        }
+      ],
+      "protocol": "",
+      "queued": 0,
+      "quiet": false,
+      "ready": false,
+      "reason": "",
+      "root": {
+        "session": "probe",
+        "window": "9cf206ec-841c-4920-a020-a4c7305d5bd0"
+      },
+      "seen": 0,
+      "session": "probe",
+      "settled": false,
+      "source": "program",
+      "started_by": {
+        "session": "probe",
+        "window": "9cf206ec-841c-4920-a020-a4c7305d5bd0"
+      },
+      "state": "needs_input",
+      "subagent_list": [],
+      "subagents": 0,
+      "unread": 0,
+      "waits_on": "",
+      "window_id": "e9eea3f1-77e6-4d38-b8ba-b7e6b31c42c9",
+      "workspace": 1
+    }
+  ],
+  "human_inbox": "human",
+  "human_unread": 0,
+  "message": "command executed",
+  "session": "probe",
+  "success": true,
+  "total": 2
+}

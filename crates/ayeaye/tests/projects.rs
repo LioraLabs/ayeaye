@@ -154,6 +154,10 @@ async fn the_picker_answers_over_a_socket() {
         )])
         .expect("one peer, and it is this machine"),
         tmux: common::nowhere("projects-nobody"),
+        tuios: ayeaye::tuios::Tuios::spelled(
+            &["/nonexistent/tuios"],
+            std::time::Duration::from_secs(1),
+        ),
         cliban: ayeaye::cliban::Cliban::new("/nonexistent/cliban".to_string()),
         pane_cache: Arc::new(Mutex::new(ayeaye_core::pane::Cache::default())),
         fits: Arc::new(Fits::new(ayeaye_core::fit::DEFAULT_TTL_MS, None)),

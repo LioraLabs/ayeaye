@@ -32,6 +32,8 @@ fn settings(what: &str) -> ayeaye::config::Settings {
     )
     .expect("settings a test can drive");
     settings.tmux = common::nowhere(what);
+    settings.tuios =
+        ayeaye::tuios::Tuios::spelled(&["/nonexistent/tuios"], std::time::Duration::from_secs(1));
     settings.agents = Agents::under("/nonexistent/home");
     settings
 }

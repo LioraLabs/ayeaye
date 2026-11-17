@@ -723,8 +723,22 @@ fn log_in(settings: &Settings, query: &Query) -> Response {
 /// written in between decides for itself what a failure looks like.
 async fn panes(settings: &Settings, hub: &crate::hub::Hub) -> Response {
     let here = settings.peers.here().name();
+    // TuiOS's failure is logged and costs only its own panes.
+    let tuios = match settings.tuios.agents().await {
+        Ok(agents) => agents
+            .iter()
+            .filter_map(|agent| ayeaye_core::tuios::pane(here, agent))
+            .collect(),
+        Err(trouble) => {
+            eprintln!("ayeaye: {trouble}");
+            Vec::new()
+        }
+    };
     let body = match settings.tmux.panes(here).await {
-        Ok(panes) => ayeaye_core::tmux::panes_body(here, &panes, None),
+        Ok(mut panes) => {
+            panes.extend(tuios);
+            ayeaye_core::tmux::panes_body(here, &panes, None)
+        }
         Err(trouble) => {
             // On stderr as well, because that is where it is read today. The
             // panel polls, so a machine with no tmux at all writes this line
@@ -732,7 +746,7 @@ async fn panes(settings: &Settings, hub: &crate::hub::Hub) -> Response {
             // something else reads the field, not worth state on `Settings`
             // while the journal is the only reader there is.
             eprintln!("ayeaye: {trouble}");
-            ayeaye_core::tmux::panes_body(here, &[], Some(&trouble.to_string()))
+            ayeaye_core::tmux::panes_body(here, &tuios, Some(&trouble.to_string()))
         }
     };
     let body = ayeaye_core::overview::panes(&body, &hub.hosts());
@@ -758,6 +772,9 @@ async fn terminal(settings: &Settings, query: &Query) -> Response {
     let Some(asked) = query.id.as_deref() else {
         return json(StatusCode::BAD_REQUEST, r#"{"error":"no pane"}"#);
     };
+    if let Some(found) = tuios_agent(settings, asked).await {
+        return tuios_terminal(settings, found).await;
+    }
     let Some(id) = local_pane(settings, asked).await else {
         return json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#);
     };
@@ -812,6 +829,84 @@ async fn terminal(settings: &Settings, query: &Query) -> Response {
     json_body(diff.body())
 }
 
+/// The TuiOS agent a qualified id names: `None` when the id is not a TuiOS one
+/// (a tmux id, or another machine's), so the tmux code runs as before.
+async fn tuios_agent(
+    settings: &Settings,
+    qualified: &str,
+) -> Option<Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>> {
+    let (peer, id) = settings.peers.route(qualified).ok()?;
+    if !peer.is_here() || !ayeaye_core::tuios::is_window_id(id.pane()) {
+        return None;
+    }
+    Some(settings.tuios.agent(id.pane()).await)
+}
+
+/// A TuiOS agent's screen, in the whole-text shape. The grid is unknown (0, 0),
+/// and diff mode is not offered: the answer is always the whole screen.
+async fn tuios_terminal(
+    settings: &Settings,
+    found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
+) -> Response {
+    let agent = match found {
+        Ok(Some(agent)) => agent,
+        Ok(None) => return json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#),
+        Err(trouble) => {
+            eprintln!("ayeaye: {trouble}");
+            return json_body(refusal(&trouble.to_string()));
+        }
+    };
+    match settings.tuios.capture(&agent).await {
+        Ok(raw) => json_body(pane::whole_body(&pane::whole(&pane::lines(&raw)), 0, 0)),
+        Err(trouble) => {
+            eprintln!("ayeaye: {trouble}");
+            json_body(refusal(&trouble.to_string()))
+        }
+    }
+}
+
+/// Type into a TuiOS agent. Text goes as one argv word, so no paste or control
+/// character rules apply; control characters are still refused as in tmux's
+/// raw path.
+async fn tuios_send(
+    settings: &Settings,
+    found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
+    asked: &json::Value,
+    text: &str,
+) -> Response {
+    let agent = match found {
+        Ok(Some(agent)) => agent,
+        Ok(None) => return refused(StatusCode::BAD_REQUEST, "no such pane"),
+        Err(trouble) => {
+            eprintln!("ayeaye: {trouble}");
+            return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
+        }
+    };
+    // No prompt parsing for TuiOS: its own state says whether it is blocked.
+    if from_voice(asked) && ayeaye_core::tuios::needs_input(&agent) {
+        return refused(
+            StatusCode::FORBIDDEN,
+            "desk-only: this agent is waiting for an answer",
+        );
+    }
+    if text.chars().any(char::is_control) {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            "text cannot carry control characters",
+        );
+    }
+    if let Err(trouble) = settings.tuios.send_text(&agent, text).await {
+        return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
+    }
+    // If this fails the text is already typed; the client sees the refusal.
+    if asked.get("enter").is_some_and(json::Value::truthy)
+        && let Err(trouble) = settings.tuios.submit(&agent).await
+    {
+        return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
+    }
+    body_of(StatusCode::OK, r#"{"ok":true}"#.to_string())
+}
+
 /// Resize a window, and take or drop the lease that holds it there.
 ///
 /// tmux keeps one grid per pane, so the phone and the desktop cannot each have
@@ -830,6 +925,15 @@ async fn resize(settings: &Settings, body: Body) -> Response {
     let Some(pane_id) = asked.get("pane").and_then(serde_json::Value::as_str) else {
         return json(StatusCode::BAD_REQUEST, r#"{"error":"no pane"}"#);
     };
+    // A TuiOS agent keeps its own size: phone fit through TuiOS's resize verbs
+    // is not offered yet, so a listed agent's fit is a successful no-op rather
+    // than an error the phone would show.
+    match tuios_agent(settings, pane_id).await {
+        Some(Ok(Some(_))) => return json(StatusCode::OK, r#"{"ok":true,"resized":false}"#),
+        Some(Ok(None)) => return json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#),
+        Some(Err(trouble)) => return json_body(refusal(&trouble.to_string())),
+        None => {}
+    }
     let Some(id) = local_pane(settings, pane_id).await else {
         return json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#);
     };
@@ -1196,6 +1300,9 @@ async fn send(settings: &Settings, body: Body) -> Response {
     let text = text_of(&asked, "text");
     if named.trim().is_empty() || text.is_empty() {
         return refused(StatusCode::BAD_REQUEST, "pane and text required");
+    }
+    if let Some(found) = tuios_agent(settings, named).await {
+        return tuios_send(settings, found, &asked, text).await;
     }
     let pane = match pane_of(settings, named).await {
         Ok(pane) => pane,

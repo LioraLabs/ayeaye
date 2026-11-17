@@ -21,6 +21,7 @@ use crate::fit::{Fits, STATE_FILE};
 use crate::overview::SummaryCache;
 use crate::session::Agents;
 use crate::tmux::Tmux;
+use crate::tuios::Tuios;
 
 use crate::cliban::Cliban;
 
@@ -54,6 +55,8 @@ pub struct Settings {
     /// suite can point a whole server at its own private tmux server instead of
     /// at the one holding somebody's work.
     pub tmux: Tmux,
+    /// The tuios its agents are read from; a field for the same reason.
+    pub tuios: Tuios,
     /// Where the agents keep what they leave behind. A field for the same
     /// reason `tmux` is one: without it the suite reads whatever is in the
     /// home directory of whoever is running it.
@@ -236,6 +239,7 @@ impl Settings {
             token,
             peers,
             tmux: Tmux::new(),
+            tuios: Tuios::new(),
             // A location rather than a decision, exactly as `Tmux::new()`
             // above is: it is where this user's home is, and a test that cares
             // replaces the field.

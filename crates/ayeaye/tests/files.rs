@@ -244,6 +244,8 @@ async fn harness(what: &str) -> Option<(common::Private, Server, String)> {
         .to_string();
     let mut settings = settings_on_port(0);
     settings.tmux = tmux.layer();
+    settings.tuios =
+        ayeaye::tuios::Tuios::spelled(&["/nonexistent/tuios"], std::time::Duration::from_secs(1));
     let server = Server::start(settings).await;
     // Qualified as the pane list qualifies it, which is what every request
     // carries back.
@@ -261,6 +263,10 @@ fn settings_on_port(port: u16) -> Settings {
         )])
         .expect("one peer, and it is this machine"),
         tmux: common::nowhere("files-nobody"),
+        tuios: ayeaye::tuios::Tuios::spelled(
+            &["/nonexistent/tuios"],
+            std::time::Duration::from_secs(1),
+        ),
         agents: ayeaye::session::Agents::under("/nonexistent/home"),
         cliban: ayeaye::cliban::Cliban::new("/nonexistent/cliban".to_string()),
         pane_cache: Arc::new(Mutex::new(ayeaye_core::pane::Cache::default())),

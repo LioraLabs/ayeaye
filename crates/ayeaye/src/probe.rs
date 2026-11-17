@@ -42,6 +42,7 @@ pub const LOOKED_FOR: &[&str] = &[
     "brew",
     "sudo",
     "tmux",
+    "tuios",
     "curl",
     "ffmpeg",
     "claude",

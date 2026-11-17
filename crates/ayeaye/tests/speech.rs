@@ -22,6 +22,10 @@ fn settings() -> Settings {
         )])
         .unwrap(),
         tmux: common::nowhere("butler-rpc-nobody"),
+        tuios: ayeaye::tuios::Tuios::spelled(
+            &["/nonexistent/tuios"],
+            std::time::Duration::from_secs(1),
+        ),
         agents: ayeaye::session::Agents::under("/nonexistent/home"),
         cliban: ayeaye::cliban::Cliban::new("/nonexistent/cliban".into()),
         pane_cache: Arc::new(Mutex::new(ayeaye_core::pane::Cache::default())),

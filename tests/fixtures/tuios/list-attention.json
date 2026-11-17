@@ -1,0 +1,43 @@
+{
+  "boot_id": "c527835f9dcee583",
+  "counts": {
+    "approval": 0,
+    "ask": 0,
+    "errored": 0,
+    "finished": 0,
+    "held_mail": 0,
+    "mail": 0,
+    "outbox": 0,
+    "plan": 0,
+    "question": 0,
+    "resume": 0
+  },
+  "items": [
+    {
+      "harness": "claude-code",
+      "id": "4",
+      "kind": "question",
+      "name": "child [e9eea3f1]",
+      "parent": {
+        "session": "probe",
+        "window": "9cf206ec-841c-4920-a020-a4c7305d5bd0"
+      },
+      "root": {
+        "session": "probe",
+        "window": "9cf206ec-841c-4920-a020-a4c7305d5bd0"
+      },
+      "seq": 10,
+      "session": "probe",
+      "since": 1794951598493957600,
+      "summary": "answer: Do you prefer red or blue? (Red · Blue)",
+      "window": "e9eea3f1-77e6-4d38-b8ba-b7e6b31c42c9",
+      "with_parent_until": 1794952198493956900,
+      "workspace": 1
+    }
+  ],
+  "message": "command executed",
+  "seq": 200,
+  "success": true,
+  "total": 1,
+  "with_parent": 1
+}

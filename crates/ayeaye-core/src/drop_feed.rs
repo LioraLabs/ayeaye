@@ -185,14 +185,11 @@ pub fn newest_first(lines: &str, filter: &Filter, limit: usize) -> String {
 /// `tuios list-agents --all-sessions --json` (`.agents[]` rows with `window_id` and
 /// `agent_session_id`). Matches a drop that carried a session but no window.
 pub fn window_for_session(list_agents: &str, session: &str) -> Option<String> {
-    let value = json::parse(list_agents).ok()?;
-    let Some(Value::List(agents)) = value.get("agents") else {
-        return None;
-    };
-    agents
-        .iter()
-        .find(|agent| agent.get("agent_session_id").and_then(Value::text) == Some(session))
-        .and_then(|agent| identity(agent.get("window_id")?.text()?))
+    crate::tuios::agents(list_agents)
+        .ok()?
+        .into_iter()
+        .find(|agent| agent.agent_session_id.as_deref() == Some(session))
+        .and_then(|agent| identity(&agent.window))
 }
 
 /// The store text to keep when it holds more than [`CAP`] lines: the newest
@@ -282,7 +279,7 @@ mod tests {
 
     #[test]
     fn a_session_finds_its_tuios_window() {
-        let list = r#"{"agents":[{"window_id":"w-1","agent_session_id":"s-1"},{"window_id":"w-2","agent_session_id":"s-2"},{"window_id":"w-3"}],"success":true}"#;
+        let list = r#"{"agents":[{"window_id":"w-1","session":"a","agent_session_id":"s-1"},{"window_id":"w-2","session":"a","agent_session_id":"s-2"},{"window_id":"w-3","session":"a"}],"success":true}"#;
         assert_eq!(window_for_session(list, "s-2").as_deref(), Some("w-2"));
         assert_eq!(window_for_session(list, "s-9"), None);
         assert_eq!(window_for_session("not json", "s-1"), None);

@@ -103,6 +103,7 @@ impl<R: Runner> Asking<'_, R> {
 
         report.record(self.service_check());
         report.record(self.tmux_check());
+        report.record(self.tuios_check());
         report.record(self.backend_check(curl));
         for peer in self.peers.iter().filter(|peer| !peer.is_here()) {
             report.record(self.peer_check(peer, curl));
@@ -233,6 +234,39 @@ impl<R: Runner> Asking<'_, R> {
             claim: "tmux, which ayeaye reads your agents through".to_string(),
             verdict: health::tmux(present),
             detail: (!present).then(|| self.captured.install_hint(&["tmux"]).join("; ")),
+            explains_itself: false,
+        }
+    }
+
+    /// TuiOS, which ayeaye reads agents from when it is there.
+    fn tuios_check(&self) -> Check {
+        let installed = self.captured.has("tuios");
+        let said = installed
+            .then(|| {
+                self.runner
+                    .run(&["tuios".to_string(), "--version".to_string()])
+            })
+            .filter(|ran| ran.ok);
+        let version = said
+            .as_ref()
+            .and_then(|ran| ayeaye_core::tuios::version(&ran.output));
+        let verdict = health::tuios(installed, version);
+        Check {
+            name: "tuios",
+            claim: "tuios, which ayeaye can read agents from".to_string(),
+            verdict,
+            detail: match (installed, version) {
+                (false, _) => Some("tuios is not installed".to_string()),
+                (true, Some(found)) if verdict != Verdict::Passed => Some(format!(
+                    "ayeaye is pinned to tuios {}; this machine has {found}",
+                    ayeaye_core::tuios::PINNED
+                )),
+                (true, None) => Some(format!(
+                    "ayeaye is pinned to tuios {}; this machine's version could not be read",
+                    ayeaye_core::tuios::PINNED
+                )),
+                _ => None,
+            },
             explains_itself: false,
         }
     }
@@ -1172,6 +1206,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // tuios is optional (skipped when absent) and pinned: another
+    // version is unknown, which warns and exits unfinished.
+    #[test]
+    fn tuios_passes_on_the_pinned_version_and_warns_on_another() {
+        let captured = machine_with(&["tuios"]);
+        let pinned =
+            Answers::default().to("tuios", true, "tuios version 0.13.3 [pure-Go backend]\n");
+        assert_eq!(
+            verdict(&asking(&captured, pinned).run(), "tuios"),
+            Verdict::Passed
+        );
+        let other = Answers::default().to("tuios", true, "tuios version 0.14.0\n");
+        let report = asking(&captured, other).run();
+        assert_eq!(verdict(&report, "tuios"), Verdict::Unknown);
+        let detail = report
+            .checks
+            .iter()
+            .find(|c| c.name == "tuios")
+            .and_then(|c| c.detail.clone());
+        assert_eq!(
+            detail.as_deref(),
+            Some("ayeaye is pinned to tuios 0.13.3; this machine has 0.14.0")
+        );
+        let absent = machine_with(&[]);
+        assert_eq!(
+            verdict(&asking(&absent, Answers::default()).run(), "tuios"),
+            Verdict::Skipped
+        );
+    }
+
     // AYEAYE-62 — every check this module knows how to make is actually made. A
     // check that is never recorded is a capability nobody is told about, and it
     // is invisible: the report simply has one fewer line and nothing says which.
@@ -1180,6 +1244,7 @@ mod tests {
         let expected = [
             "service",
             "tmux",
+            "tuios",
             "backend",
             "local",
             "auth",

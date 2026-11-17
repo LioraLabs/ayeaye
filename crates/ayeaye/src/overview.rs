@@ -382,11 +382,31 @@ where
 /// disagree about what a pane is doing.
 pub(crate) async fn cards(settings: &Settings) -> Result<Vec<Card>, Trouble> {
     let here = settings.peers.here().name();
-    let panes = settings.tmux.panes(here).await?;
-    let mut cards = Vec::with_capacity(panes.len());
+    // TuiOS's failure is logged and costs only its own cards; a tmux failure
+    // is still the error unless TuiOS has cards to show.
+    let tuios: Vec<Card> = match settings.tuios.agents().await {
+        Ok(agents) => agents
+            .iter()
+            .filter_map(|agent| ayeaye_core::tuios::card(here, agent))
+            .collect(),
+        Err(trouble) => {
+            eprintln!("ayeaye: {trouble}");
+            Vec::new()
+        }
+    };
+    let panes = match settings.tmux.panes(here).await {
+        Ok(panes) => panes,
+        Err(trouble) if tuios.is_empty() => return Err(trouble),
+        Err(trouble) => {
+            eprintln!("ayeaye: {trouble}");
+            Vec::new()
+        }
+    };
+    let mut cards = Vec::with_capacity(panes.len() + tuios.len());
     for pane in panes {
         cards.push(card(settings, pane).await);
     }
+    cards.extend(tuios);
     overview::order(&mut cards);
     Ok(cards)
 }
