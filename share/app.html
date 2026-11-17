@@ -250,28 +250,36 @@
     border:1px solid var(--line);color:var(--muted);
     transition:color .2s var(--ease),background .2s var(--ease);
   }
-  .st i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+  /* State by shape before colour: the glyph alone says the state, the
+     colour only repeats it (stateGlyph below draws them). */
+  .glyph{width:12px;height:12px;flex:none;vertical-align:-1px}
+  .glyph.working{color:var(--green)}
+  .glyph.running{color:var(--yellow)}
+  .glyph.waiting{color:var(--blue)}
+  .glyph.blocked{color:var(--orange)}
+  .glyph.delegating{color:var(--mauve)}
+  .glyph.gone{color:var(--faint)}
   .st.working{color:var(--green);border-color:rgba(135,169,135,.25);
               background:rgba(135,169,135,.07)}
-  .st.working i{animation:breathe 1.8s var(--ease) infinite}
+  .st.working .glyph{animation:breathe 1.8s var(--ease) infinite}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.35}}
   /* Yellow, which is already what a tool row is in the transcript below --
      the same thing in both places. Breathing like `working`, slower: a call
      that is out is one thing happening, not a stream of them. */
   .st.running{color:var(--yellow);border-color:rgba(196,178,138,.28);
               background:rgba(196,178,138,.08)}
-  .st.running i{animation:breathe 2.4s var(--ease) infinite}
+  .st.running .glyph{animation:breathe 2.4s var(--ease) infinite}
   .st.waiting{color:var(--blue);border-color:rgba(139,164,176,.28);
               background:rgba(139,164,176,.08)}
   .st.blocked{color:var(--orange);border-color:rgba(182,146,123,.35);
               background:rgba(182,146,123,.1)}
-  .st.blocked i{animation:breathe 1.4s var(--ease) infinite}
+  .st.blocked .glyph{animation:breathe 1.4s var(--ease) infinite}
   /* Breathing like `working`, because work is happening -- just not here.
      Its own colour rather than a shade of the orange that means "needs you",
      which is the one thing delegating never means. */
   .st.delegating{color:var(--mauve);border-color:rgba(198,160,246,.28);
                  background:rgba(198,160,246,.08)}
-  .st.delegating i{animation:breathe 2.4s var(--ease) infinite}
+  .st.delegating .glyph{animation:breathe 2.4s var(--ease) infinite}
   .st.gone{color:var(--faint)}
   .card.stale .st:not(.blocked){opacity:.72}
 
@@ -534,6 +542,7 @@
   .shell-page .text-button{border:0;color:var(--blue);padding:0 8px}
   .attention-row{display:block;min-height:66px;padding:10px 0;border-bottom:1px solid var(--line);color:var(--fg);text-decoration:none;overflow-wrap:anywhere}
   .attention-row strong{font-size:14px;font-weight:600}
+  .attention-row .glyph{margin-right:8px}
   .attention-row .source-state{float:right;font-size:12px;color:var(--yellow)}
   .attention-row .source-meta{display:block;color:var(--muted);font-size:12px;margin-top:4px}
   #needsMe .attention-row{padding:10px 12px;border-left:2px solid var(--yellow);background:var(--panel2);margin:0 0 8px;border-radius:0 6px 6px 0}
@@ -981,10 +990,11 @@ function renderHome(d, error=''){
   box.replaceChildren();sessions.replaceChildren();
   function row(p, attention){
     const a=document.createElement('a');a.className='attention-row';a.dataset.pane=p.id;a.href='/?pane='+encodeURIComponent(p.id)+'#work';
-    const state=document.createElement('span');state.className='source-state';state.textContent=STATE_LABEL[p.state]||p.state||'';
+    const state=document.createElement('span');state.className='source-state';state.setAttribute('aria-hidden','true');state.textContent=STATE_LABEL[p.state]||p.state||'';
     const title=document.createElement('strong');title.textContent=paneLabel(p);
     const meta=document.createElement('span');meta.className='source-meta';meta.textContent=[p.kind||p.cmd||'shell',paneHost(p),ago(p.age)].filter(Boolean).join(' · ');
     a.append(state,title,meta);
+    a.insertAdjacentHTML('afterbegin',stateGlyph(p.state));
     if(attention && (p.prompt?.question || p.last)){
       const detail=document.createElement('span');detail.className='source-excerpt';detail.textContent=p.prompt?.question || p.last;a.append(detail);
     }
@@ -1798,7 +1808,7 @@ function syncTarget(){
   const p = panes.find(x=>x.id===sel);
   $('#target').textContent = p ? `${paneLabel(p)} · ${paneHost(p)} · ${p.cmd}` : (sel||'');
   $('#target').title = $('#target').textContent;
-  if(p) $('#target').textContent = paneLabel(p);
+  if(p) $('#target').innerHTML = stateGlyph(paneStates.get(p.id)) + ' ' + esc(paneLabel(p));
   updateFooter();
   if(crewTarget!==sel) loadCrew();
 }
@@ -2220,6 +2230,26 @@ const STATE_LABEL = {working:'working', running:'tool running',
                       waiting:'waiting on you', delegating:'agents working',
                       blocked:'needs you', gone:'gone'};
 
+// The one place a state becomes a shape: triangle needs you, half disc is
+// working, ring is idle (the turn is yours), ring with a dot is delegating,
+// filled disc is done. Colour comes from CSS and only repeats the shape.
+const STATE_SHAPE = {
+  blocked:'<path d="M6 1.2 11.2 10.5H.8z" fill="currentColor"/>',
+  working:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1.4a4.6 4.6 0 0 0 0 9.2z" fill="currentColor"/>',
+  waiting:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+  delegating:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="6" r="2" fill="currentColor"/>',
+  gone:'<circle cx="6" cy="6" r="5" fill="currentColor"/>'};
+STATE_SHAPE.running = STATE_SHAPE.working;
+// /api/panes carries no state; the overview poll does, so the session header
+// reads it from here.
+const paneStates = new Map();
+function stateGlyph(state){
+  if(!state) return '';
+  state = String(state);
+  const shape = STATE_SHAPE[state] || STATE_SHAPE.waiting;
+  return `<svg class="glyph ${esc(state)}" viewBox="0 0 12 12" role="img" aria-label="${esc(STATE_LABEL[state]||state)}">${shape}</svg>`;
+}
+
 // Registry host identity folds ASCII only; Unicode case folding would merge
 // distinct configured names such as Å and å.
 function sameHost(left, right){
@@ -2250,6 +2280,7 @@ async function loadOverview(){
   if(request<overviewApplied) return;
   overviewApplied=request;
   renderHome(d);
+  paneStates.clear(); d.panes.forEach(p=>paneStates.set(p.id, p.state)); syncTarget();
   if('voice' in d) setVoice(d.voice);
   // Car mode reads the same overview poll everyone else does; the hook is a
   // no-op outside car mode, and guarded so a harness that only loads part of
@@ -2291,9 +2322,9 @@ async function loadOverview(){
     // own tab stops.
     el.tabIndex = 0;
     el.setAttribute('role', p.prompt ? 'group' : 'button');
-    el.setAttribute('aria-label', 'open ' + paneLabel(p));
+    el.setAttribute('aria-label', 'open ' + paneLabel(p) + (p.state ? ', ' + (STATE_LABEL[p.state]||p.state) : ''));
     const agent = `<span class="badge">${esc(p.kind || 'shell')}</span>`;
-    const st = p.state ? `<span class="st ${esc(p.state)}"><i></i>${STATE_LABEL[p.state]||esc(p.state)}</span>` : '';
+    const st = p.state ? `<span class="st ${esc(p.state)}">${stateGlyph(p.state)}<span aria-hidden="true">${STATE_LABEL[p.state]||esc(p.state)}</span></span>` : '';
     // The badge already names the agent; repeating the pane command next to
     // it says the same thing twice.
     const cmd = p.cmd && p.cmd !== p.kind
@@ -3085,7 +3116,7 @@ function carRender(){
     $('#carState').textContent = '';
   }else{
     $('#carLabel').textContent = paneLabel(carPane);
-    $('#carState').textContent = STATE_LABEL[carPane.state] || carPane.state || '';
+    $('#carState').innerHTML = stateGlyph(carPane.state) + `<span aria-hidden="true">${esc(String(STATE_LABEL[carPane.state] || carPane.state || ''))}</span>`;
   }
   carTalkRender();
 }

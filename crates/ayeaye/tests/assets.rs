@@ -652,3 +652,44 @@ fn the_microphone_stops_speech_without_cancelling_a_pending_answer() {
     assert!(rec.contains("stopSpeech()") && stop.contains("stopSpeech()"));
     assert!(!rec.contains("interrupt") && !stop.contains("interrupt"));
 }
+
+// State is drawn by shape before colour: one shape per meaning, each labelled.
+#[test]
+fn every_state_draws_a_labelled_shape() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let esc = page
+        .lines()
+        .find(|line| line.starts_with("const esc = "))
+        .unwrap();
+    let source = page
+        .split_once("const STATE_LABEL = ")
+        .unwrap()
+        .1
+        .split_once("// Registry host identity")
+        .unwrap()
+        .0;
+    run_ui_behavior(
+        &format!("{esc}\nconst STATE_LABEL = {source}"),
+        r#"
+const shape = s => stateGlyph(s).replace(/^<svg[^>]*>|<\/svg>$/g,'');
+for(const s of ['working','running','waiting','delegating','blocked','gone']){
+  const svg = stateGlyph(s);
+  assert.match(svg, new RegExp(`role="img" aria-label="${STATE_LABEL[s]}"`), s);
+  assert.ok(shape(s).length, s+' has a shape');
+}
+assert.equal(shape('working'), shape('running'), 'a tool call is still working');
+const meanings = ['blocked','working','waiting','delegating','gone'].map(shape);
+assert.equal(new Set(meanings).size, meanings.length, 'each meaning has its own shape');
+assert.equal(stateGlyph(undefined), '', 'no state, no glyph');
+assert.match(stateGlyph('mystery'), /aria-label="mystery"/, 'an unknown state still gets a label');
+"#,
+    );
+    // Every place outside the helper that shows a state word draws its glyph
+    // too: a visible word is aria-hidden beside a glyph, or is an accessible name.
+    for line in page.lines().filter(|l| l.contains("STATE_LABEL[")) {
+        let ok = line.contains("stateGlyph(")
+            || line.contains("aria-label")
+            || line.contains("aria-hidden");
+        assert!(ok, "state shown without its shape: {}", line.trim());
+    }
+}

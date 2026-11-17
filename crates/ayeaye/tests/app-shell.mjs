@@ -91,7 +91,7 @@ try{
   await page.locator('#talk').click();
   await page.locator('#talklbl').filter({hasText:'Stop dictation'}).waitFor();
   await page.locator('#mOv').click();
-  await page.getByRole('button',{name:'open cook:tests',exact:true}).click();
+  await page.getByRole('button',{name:'open cook:tests, working',exact:true}).click();
   await page.getByLabel('Message cook:tests').waitFor();
   await page.locator('#draft').fill('other target stays untouched');
   await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
@@ -104,14 +104,14 @@ try{
   await page.locator('#draft').filter({visible:true}).waitFor();
   assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
   await page.locator('#mOv').click();
-  await page.getByRole('button',{name:'open ayeaye:shell',exact:true}).click();
+  await page.getByRole('button',{name:'open ayeaye:shell, waiting on you',exact:true}).click();
   assert.match(await page.locator('#draft').inputValue(),/spoken addition$/);
   holdSend=true;
   await page.locator('#sendEnter').click();
   await page.getByRole('button',{name:'Sending…',exact:true}).waitFor();
   await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.getByRole('link',{name:'Choose ↗',exact:true}).click();
-  await page.getByRole('button',{name:'open cook:tests',exact:true}).click();
+  await page.getByRole('button',{name:'open cook:tests, working',exact:true}).click();
   await page.getByLabel('Message cook:tests').waitFor();
   assert.ok(heldSend,'send is in flight at the HTTP boundary');
   holdSend=false;
