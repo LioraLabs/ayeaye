@@ -816,6 +816,7 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
                 key,
                 said,
                 question,
+                prompt,
             },
             Yes,
         ) => {
@@ -825,6 +826,7 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
                 key,
                 said,
                 question.as_deref(),
+                prompt.as_deref(),
                 app.as_ref(),
             )
             .await

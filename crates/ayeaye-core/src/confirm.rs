@@ -218,13 +218,15 @@ pub enum Write {
     },
     /// Press `key` (an `/api/answer` key name) in the pane `pane` (a qualified
     /// pane id); `to` is how the pane reads aloud and `said` how the answer
-    /// does. `question` is the prompt it answers, `None` for a bare key press.
+    /// does. `question` is the prompt it answers, `None` for a bare key press;
+    /// `prompt` is that prompt's TuiOS id, `None` for tmux and bare keys.
     Answer {
         pane: String,
         to: String,
         key: String,
         said: String,
         question: Option<String>,
+        prompt: Option<String>,
     },
 }
 

@@ -1,0 +1,238 @@
+{
+ "host": "desk",
+ "panes": [
+  {
+   "id": "desk/00000000-0000-4000-8000-000000000001",
+   "session": "probe",
+   "window": "",
+   "name": "planner",
+   "cmd": "claude-code",
+   "active": false,
+   "kind": "claude",
+   "agent_id": null,
+   "state": "delegating",
+   "age": 30,
+   "last": "Dispatched two implementers",
+   "prompt": null,
+   "summary": null,
+   "tree": {
+    "project": "AYEAYE",
+    "milestone": "AyeAye on TuiOS",
+    "ticket": "PROJ-7",
+    "parent": null,
+    "root": null,
+    "depth": 0,
+    "ancestors": [],
+    "siblings": [],
+    "pr": null,
+    "task": null
+   }
+  },
+  {
+   "id": "desk/00000000-0000-4000-8000-000000000002",
+   "session": "probe",
+   "window": "",
+   "name": "implementer-a",
+   "cmd": "claude-code",
+   "active": false,
+   "kind": "claude",
+   "agent_id": null,
+   "state": "waiting",
+   "age": 60,
+   "last": "Done; want me to commit?",
+   "prompt": null,
+   "summary": null,
+   "tree": {
+    "project": "AYEAYE",
+    "milestone": "AyeAye on TuiOS",
+    "ticket": null,
+    "parent": {
+     "id": "desk/00000000-0000-4000-8000-000000000001",
+     "session": "probe",
+     "window": "00000000-0000-4000-8000-000000000001",
+     "gone": false
+    },
+    "root": {
+     "id": "desk/00000000-0000-4000-8000-000000000001",
+     "session": "probe",
+     "window": "00000000-0000-4000-8000-000000000001",
+     "gone": false
+    },
+    "depth": 1,
+    "ancestors": [
+     {
+      "id": "desk/00000000-0000-4000-8000-000000000001",
+      "session": "probe",
+      "window": "00000000-0000-4000-8000-000000000001",
+      "gone": false
+     }
+    ],
+    "siblings": [
+     "desk/00000000-0000-4000-8000-000000000003"
+    ],
+    "pr": null,
+    "task": null
+   }
+  },
+  {
+   "id": "desk/00000000-0000-4000-8000-000000000003",
+   "session": "probe",
+   "window": "",
+   "name": "implementer-b",
+   "cmd": "claude-code",
+   "active": false,
+   "kind": "claude",
+   "agent_id": null,
+   "state": "blocked",
+   "age": 20,
+   "last": "",
+   "prompt": {
+    "id": "3238f3e4bf6294dd",
+    "kind": "approval",
+    "question": "Run cargo test?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No"
+     }
+    ],
+    "risk": "voice"
+   },
+   "summary": null,
+   "tree": {
+    "project": "AYEAYE",
+    "milestone": "AyeAye on TuiOS",
+    "ticket": null,
+    "parent": {
+     "id": "desk/00000000-0000-4000-8000-000000000001",
+     "session": "probe",
+     "window": "00000000-0000-4000-8000-000000000001",
+     "gone": false
+    },
+    "root": {
+     "id": "desk/00000000-0000-4000-8000-000000000001",
+     "session": "probe",
+     "window": "00000000-0000-4000-8000-000000000001",
+     "gone": false
+    },
+    "depth": 1,
+    "ancestors": [
+     {
+      "id": "desk/00000000-0000-4000-8000-000000000001",
+      "session": "probe",
+      "window": "00000000-0000-4000-8000-000000000001",
+      "gone": false
+     }
+    ],
+    "siblings": [
+     "desk/00000000-0000-4000-8000-000000000002"
+    ],
+    "pr": null,
+    "task": null
+   }
+  },
+  {
+   "id": "desk/00000000-0000-4000-8000-000000000004",
+   "session": "probe",
+   "window": "",
+   "name": "verifier",
+   "cmd": "claude-code",
+   "active": false,
+   "kind": "claude",
+   "agent_id": null,
+   "state": "working",
+   "age": 5,
+   "last": "Re-running the gate",
+   "prompt": null,
+   "summary": null,
+   "tree": {
+    "project": "AYEAYE",
+    "milestone": "AyeAye on TuiOS",
+    "ticket": null,
+    "parent": {
+     "id": "desk/00000000-0000-4000-8000-000000000002",
+     "session": "probe",
+     "window": "00000000-0000-4000-8000-000000000002",
+     "gone": false
+    },
+    "root": {
+     "id": "desk/00000000-0000-4000-8000-000000000001",
+     "session": "probe",
+     "window": "00000000-0000-4000-8000-000000000001",
+     "gone": false
+    },
+    "depth": 2,
+    "ancestors": [
+     {
+      "id": "desk/00000000-0000-4000-8000-000000000002",
+      "session": "probe",
+      "window": "00000000-0000-4000-8000-000000000002",
+      "gone": false
+     },
+     {
+      "id": "desk/00000000-0000-4000-8000-000000000001",
+      "session": "probe",
+      "window": "00000000-0000-4000-8000-000000000001",
+      "gone": false
+     }
+    ],
+    "siblings": [],
+    "pr": null,
+    "task": null
+   }
+  },
+  {
+   "id": "desk/00000000-0000-4000-8000-000000000005",
+   "session": "probe",
+   "window": "",
+   "name": "orphan",
+   "cmd": "claude-code",
+   "active": false,
+   "kind": "claude",
+   "agent_id": null,
+   "state": "waiting",
+   "age": 90,
+   "last": "",
+   "prompt": null,
+   "summary": null,
+   "tree": {
+    "project": "AYEAYE",
+    "milestone": "AyeAye on TuiOS",
+    "ticket": null,
+    "parent": {
+     "id": "desk/00000000-0000-4000-8000-000000000009",
+     "session": "probe",
+     "window": "00000000-0000-4000-8000-000000000009",
+     "gone": true
+    },
+    "root": {
+     "id": "desk/00000000-0000-4000-8000-000000000009",
+     "session": "probe",
+     "window": "00000000-0000-4000-8000-000000000009",
+     "gone": true
+    },
+    "depth": 1,
+    "ancestors": [
+     {
+      "id": "desk/00000000-0000-4000-8000-000000000009",
+      "session": "probe",
+      "window": "00000000-0000-4000-8000-000000000009",
+      "gone": true
+     }
+    ],
+    "siblings": [],
+    "pr": null,
+    "task": null
+   }
+  }
+ ],
+ "voice": true,
+ "notify": [
+  "blocked",
+  "waiting"
+ ]
+}

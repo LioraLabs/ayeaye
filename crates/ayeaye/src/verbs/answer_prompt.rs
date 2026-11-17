@@ -200,6 +200,7 @@ async fn answer(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
         key: key.into(),
         said: said.into(),
         question: question.clone(),
+        prompt: prompt.as_ref().and_then(|p| p.id.clone()),
     };
     let phraser = ctx.phraser.as_ref().ok_or(MUTE)?;
     let said = decide(
@@ -238,6 +239,9 @@ struct Pending {
     question: String,
     options: Vec<Choice>,
     risk: String,
+    /// TuiOS's prompt id; tmux prompts have none.
+    #[serde(default)]
+    id: Option<String>,
 }
 
 /// The pane's pending prompt, if it has one.
@@ -259,6 +263,7 @@ pub async fn execute(
     key: &str,
     said: &str,
     question: Option<&str>,
+    prompt: Option<&str>,
     app: Option<&App>,
 ) -> String {
     let Some(app) = app else {
@@ -287,6 +292,10 @@ pub async fn execute(
         }
     }
     let mut body = json!({"pane": pane, "key": key});
+    // The id Butler read back, never the re-read's: a newer TuiOS prompt is refused (409).
+    if let Some(id) = prompt {
+        body["prompt"] = json!(id);
+    }
     // ponytail: with no prompt up the key goes without origin (the server's voice gate refuses
     // when no prompt is up), so a desk prompt appearing between the re-read and this POST is not
     // gated. Upgrade: a server-side "press only if still no prompt" flag.
@@ -504,6 +513,7 @@ mod tests {
             key: key.into(),
             said: said.into(),
             question: question.map(Into::into),
+            prompt: None,
         }
     }
 
@@ -585,7 +595,16 @@ mod tests {
             (ANSWER, 200, r#"{"ok":true}"#.into()),
         ])
         .await;
-        let said = execute("h/%3", "codex", "1", "Yes", Some("Run it?"), Some(&app)).await;
+        let said = execute(
+            "h/%3",
+            "codex",
+            "1",
+            "Yes",
+            Some("Run it?"),
+            None,
+            Some(&app),
+        )
+        .await;
         assert_eq!(said, "Answered the codex with \"Yes\".");
         let sent = posts(&seen);
         assert_eq!(sent.len(), 1);
@@ -595,13 +614,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_tuios_prompt_is_answered_under_the_id_it_was_read_with() {
+        // The fresh read already shows a newer prompt "b" with the same words.
+        let (app, seen) = fake_daemon_logged(vec![
+            (
+                PROMPT,
+                200,
+                r#"{"prompt":{"id":"b","kind":"approval","question":"Run it?","options":[{"key":"1","label":"Yes"}],"risk":"voice"}}"#.into(),
+            ),
+            (ANSWER, 409, r#"{"error":"the prompt changed: look again"}"#.into()),
+        ])
+        .await;
+        let pane = "h/9cf206ec-841c-4920-a020-a4c7305d5bd0";
+        let said = execute(
+            pane,
+            "claude",
+            "1",
+            "Yes",
+            Some("Run it?"),
+            Some("a"),
+            Some(&app),
+        )
+        .await;
+        assert_eq!(said, "I didn't press it: the prompt changed: look again.");
+        let body: Value = serde_json::from_str(&posts(&seen)[0].1).unwrap();
+        assert_eq!(
+            body,
+            json!({"pane":pane,"key":"1","origin":"voice","prompt":"a"})
+        );
+    }
+
+    #[tokio::test]
+    async fn the_id_of_the_prompt_read_goes_into_the_write() {
+        let prompt = r#"{"prompt":{"id":"a","question":"Go?","options":[{"key":"1","label":"Yes"}],"risk":"voice"}}"#;
+        let Ok(Write::Answer { prompt, .. }) = run("say yes", OVERVIEW, prompt, "1").await else {
+            panic!("not an answer");
+        };
+        assert_eq!(prompt.as_deref(), Some("a"));
+    }
+
+    #[tokio::test]
+    async fn a_stale_tuios_prompt_is_said_not_pressed_twice() {
+        let (app, seen) = fake_daemon_logged(vec![
+            (
+                PROMPT,
+                200,
+                r#"{"prompt":{"id":"a","question":"Run it?","options":[{"key":"1","label":"Yes"}],"risk":"voice"}}"#.into(),
+            ),
+            (ANSWER, 409, r#"{"error":"the prompt changed: look again"}"#.into()),
+        ])
+        .await;
+        let said = execute(
+            "h/w",
+            "claude",
+            "1",
+            "Yes",
+            Some("Run it?"),
+            Some("a"),
+            Some(&app),
+        )
+        .await;
+        assert_eq!(said, "I didn't press it: the prompt changed: look again.");
+        assert_eq!(posts(&seen).len(), 1);
+    }
+
+    #[tokio::test]
     async fn a_bare_key_posts_without_origin() {
         let (app, seen) = fake_daemon_logged(vec![
             (PROMPT, 200, NO_PROMPT.into()),
             (ANSWER, 200, r#"{"ok":true}"#.into()),
         ])
         .await;
-        let said = execute("h/%3", "codex", "enter", "enter", None, Some(&app)).await;
+        let said = execute("h/%3", "codex", "enter", "enter", None, None, Some(&app)).await;
         assert_eq!(said, "Pressed enter in the codex.");
         let body: Value = serde_json::from_str(&posts(&seen)[0].1).unwrap();
         assert_eq!(body, json!({"pane":"h/%3","key":"enter"}));
@@ -618,7 +702,16 @@ mod tests {
             (ANSWER, 200, r#"{"ok":true}"#.into()),
         ])
         .await;
-        let said = execute("h/%3", "codex", "1", "Yes", Some("Run it?"), Some(&app)).await;
+        let said = execute(
+            "h/%3",
+            "codex",
+            "1",
+            "Yes",
+            Some("Run it?"),
+            None,
+            Some(&app),
+        )
+        .await;
         assert_eq!(
             said,
             "The prompt in the codex changed since I read it back, so I didn't press anything. Ask again."
@@ -637,7 +730,16 @@ mod tests {
             ),
         ])
         .await;
-        let said = execute("h/%3", "codex", "1", "Yes", Some("Run it?"), Some(&app)).await;
+        let said = execute(
+            "h/%3",
+            "codex",
+            "1",
+            "Yes",
+            Some("Run it?"),
+            None,
+            Some(&app),
+        )
+        .await;
         assert_eq!(said, "I didn't press it: desk-only: it is destructive.");
     }
 
@@ -680,7 +782,16 @@ mod tests {
             (ANSWER, 200, r#"{"ok":true}"#.into()),
         ])
         .await;
-        let said = execute("h/%3", "codex", "1", "Yes", Some("Run it?"), Some(&app)).await;
+        let said = execute(
+            "h/%3",
+            "codex",
+            "1",
+            "Yes",
+            Some("Run it?"),
+            None,
+            Some(&app),
+        )
+        .await;
         assert!(said.contains("changed"), "{said}");
         assert!(posts(&seen).is_empty());
     }

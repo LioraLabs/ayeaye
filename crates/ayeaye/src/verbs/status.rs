@@ -10,7 +10,7 @@ use ayeaye_core::route::{CHECKOUT, MILESTONE, Target, shortlist, spoken, unread}
 use ayeaye_core::session::status::State;
 use serde_json::Value;
 
-use super::agents::agents;
+use super::agents::{agents, lineage};
 use super::changes::spoken_note;
 use super::needs_me::{attention, in_review_lines};
 use super::recap::known_ticket;
@@ -191,7 +191,8 @@ fn agent_lines(ctx: &Ctx, overview: &Result<Value, String>, scope: &Scope) -> Ag
             None => kinds.push((kind.to_string(), 1)),
         }
         let state = agent.state.map_or("unknown", State::as_str);
-        let mut line = agent.label.clone() + ", " + state;
+        let label = agent.label.clone() + &lineage(overview, card);
+        let mut line = label.clone() + ", " + state;
         if let Some(when) = agent.age.map(ago) {
             line += &format!(", {when}");
         }
@@ -205,7 +206,7 @@ fn agent_lines(ctx: &Ctx, overview: &Result<Value, String>, scope: &Scope) -> Ag
             );
         }
         lines.push(line);
-        if let Some(said) = attention(&agent.label, card) {
+        if let Some(said) = attention(&label, card) {
             let blocked = agent.state == Some(State::Blocked);
             waiting.push((!blocked, agent.age.unwrap_or(u64::MAX), said));
         }
@@ -747,6 +748,23 @@ case "$*" in
         let out = (VERB.run)(&ctx, Some(&c)).await.unwrap();
         assert!(out.starts_with("Project KITE, kite."), "{out}");
         assert!(out.contains("3 agents: 2 claude, 1 codex."), "{out}");
+    }
+
+    #[tokio::test]
+    async fn tuios_agents_in_a_checkout_name_their_ancestors() {
+        let mut ctx = ctx("st-tree", Some(fakes::TUIOS_TREE)).await;
+        ctx.targets.clear();
+        let out = (VERB.run)(&ctx, Some(&Target::checkout("probe")))
+            .await
+            .unwrap();
+        let planner = "the claude agent planner in probe session";
+        assert!(out.starts_with("5 agents: 5 claude."), "{out}");
+        assert!(out.contains(&format!("the claude agent verifier in probe session, started by the claude agent implementer-a in probe session, under {planner}, working, just now")), "{out}");
+        assert!(out.contains(&format!("Blocked: the claude agent implementer-b in probe session, started by {planner}, just now, asking: Run cargo test?")), "{out}");
+        assert!(
+            out.contains("the claude agent planner in probe session, delegating, just now"),
+            "{out}"
+        );
     }
 
     #[tokio::test]

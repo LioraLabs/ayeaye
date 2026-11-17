@@ -715,7 +715,19 @@ pub fn pane_target(card: &Value, here: &str) -> Option<Target> {
         None => cmd,
     };
     let host = (host != here).then_some(host);
-    Some(Target::pane(host, &session, &window, pane, &what))
+    let mut target = Target::pane(host, &session, &window, pane, &what);
+    // A TuiOS agent has no window number; it goes by its TuiOS name.
+    if window.is_empty() {
+        let on = host.map(|h| format!(", on {h}")).unwrap_or_default();
+        let name = field(card, "name");
+        let name = if name.is_empty() {
+            String::new()
+        } else {
+            format!(" {name}")
+        };
+        target.label = format!("{what}{name} in {session} session{on}");
+    }
+    Some(target)
 }
 
 /// The hosts an overview names that could not be read, as failed sources.
@@ -2002,6 +2014,19 @@ mod tests {
         assert_eq!(failed, ["panes on mini"]);
     }
 
+    #[test]
+    fn a_tuios_agent_goes_by_its_name_not_a_window() {
+        let overview: Value = serde_json::from_str(fakes::TUIOS_TREE).unwrap();
+        let labels: Vec<String> = panes(&overview).into_iter().map(|(t, _)| t.label).collect();
+        assert_eq!(labels[0], "claude agent planner in probe session");
+        let mut remote = overview["panes"][0].clone();
+        remote["name"] = "".into();
+        assert_eq!(
+            pane_target(&remote, "elsewhere").unwrap().label,
+            "claude agent in probe session, on desk"
+        );
+    }
+
     #[tokio::test]
     async fn an_unreadable_overview_fails_both_panes_and_hosts_when_both_are_wanted() {
         let app = App::new("http://127.0.0.1:1".into(), Some("token".into()));
@@ -2185,6 +2210,12 @@ mod tests {
 #[cfg(test)]
 pub(crate) mod fakes {
     use super::*;
+
+    /// An overview of TuiOS agents in a tree: a delegating planner, its two
+    /// implementers (one waiting, one blocked), a verifier under the first,
+    /// and an agent whose parent closed.
+    pub const TUIOS_TREE: &str =
+        include_str!("../../../../tests/fixtures/tuios/overview-tree.json");
 
     /// An executable `dir/program` that logs its argv to `dir/argv` and then
     /// runs `body`; returns the program and the log.

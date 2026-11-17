@@ -11,7 +11,7 @@ use ayeaye_core::route::{NEEDS_ME, Target, unread};
 use ayeaye_core::session::status::State;
 use serde_json::Value;
 
-use super::agents::said;
+use super::agents::{kin_name, lineage, said};
 use super::changes;
 use super::{BRIEF_LINES, Ctx, Verb, ago, panes, status::show_with, unread_hosts};
 use crate::cliban::Cliban;
@@ -128,11 +128,21 @@ async fn pane_lines(ctx: &Ctx) -> Result<Panes, String> {
     let mut blocked = Vec::new();
     let mut waiting = Vec::new();
     let mut busy = Vec::new();
+    // The parents of agents asking for the user: (parent kin, how many).
+    let mut parents: Vec<(&Value, usize)> = Vec::new();
     for (target, card) in panes(&overview) {
         if card["kind"].is_null() {
             continue;
         }
-        let line = attention(&target.label, card).map(|l| with_last(l, card));
+        let label = target.label.clone() + &lineage(&overview, card);
+        let line = attention(&label, card).map(|l| with_last(l, card));
+        let parent = &card["tree"]["parent"];
+        if line.is_some() && parent["id"].is_string() {
+            match parents.iter_mut().find(|p| p.0["id"] == parent["id"]) {
+                Some(p) => p.1 += 1,
+                None => parents.push((parent, 1)),
+            }
+        }
         match card["state"].as_str().and_then(State::of) {
             Some(State::Blocked) => blocked.extend(line),
             Some(s) if s.turn_is_yours() => {
@@ -140,7 +150,12 @@ async fn pane_lines(ctx: &Ctx) -> Result<Panes, String> {
             }
             Some(s @ (State::Working | State::Running | State::Delegating)) => {
                 let when = card["age"].as_u64().map(ago).unwrap_or_default();
-                let who = format!("{} {}", target.label, said(Some(s)));
+                let who = format!(
+                    "{} {}{}",
+                    target.label,
+                    said(Some(s)),
+                    lineage(&overview, card)
+                );
                 let at = [who.as_str(), &when];
                 let at = at.iter().filter(|p| !p.is_empty()).copied();
                 busy.push(with_last(
@@ -169,6 +184,12 @@ async fn pane_lines(ctx: &Ctx) -> Result<Panes, String> {
         blocked.push(format!("plus {older} older."));
     }
     let mut head: Vec<String> = unread_hosts(&overview).iter().map(|h| unread(h)).collect();
+    head.extend(parents.iter().filter(|p| p.1 > 1).map(|(kin, n)| {
+        format!(
+            "{n} agents started by {} are waiting on you.",
+            kin_name(&overview, kin)
+        )
+    }));
     head.append(&mut blocked);
     Ok(Panes {
         head,
@@ -395,6 +416,27 @@ echo '{"key":"PROJ-9","title":"Old cliban"}'"#,
         assert_eq!(out.matches("Waiting for you:").count(), 5);
         assert!(out.contains("plus 25 older."));
         assert!(out.lines().count() <= 40);
+    }
+
+    #[tokio::test]
+    async fn tuios_agents_waiting_name_their_ancestors_and_their_shared_parent() {
+        let (cliban, _) = fakes::cliban("needs-tree", BOARD);
+        let app = fake_daemon(vec![("/api/overview", fakes::TUIOS_TREE.into())]).await;
+        let ctx = fakes::ctx(cliban, Some(app), "what needs me");
+        let out = (VERB.run)(&ctx, None).await.unwrap();
+        let planner = "the claude agent planner in probe session";
+        assert!(
+            out.contains(&format!(
+                "2 agents started by {planner} are waiting on you."
+            )),
+            "{out}"
+        );
+        assert!(out.contains(&format!("Blocked: claude agent implementer-b in probe session, started by {planner}, just now, asking: Run cargo test?")), "{out}");
+        assert!(out.contains(&format!("Waiting for you: claude agent implementer-a in probe session, started by {planner}, 1m ago, last said: Done; want me to commit?")), "{out}");
+        assert!(out.contains(&format!("Busy: claude agent verifier in probe session is working, started by the claude agent implementer-a in probe session, under {planner}, just now")), "{out}");
+        assert!(out.contains("Waiting for you: claude agent orphan in probe session, started by a closed agent in probe session, 1m ago"), "{out}");
+        assert!(out.contains("Busy: claude agent planner in probe session is waiting on background agents of its own, just now"), "{out}");
+        assert_eq!(out.matches("agents started by").count(), 1, "{out}");
     }
 
     async fn waiting_out(name: &str, ages: &[Option<u64>]) -> String {

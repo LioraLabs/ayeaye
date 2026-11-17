@@ -101,6 +101,41 @@ fn named(target: &Target) -> String {
     format!("the {label}")
 }
 
+/// How one member of a card's `tree` is spoken: its own card's name while the
+/// overview lists it, else "a closed agent in S session" (just "an agent" when it is
+/// not marked gone, as when its host is unread).
+pub(crate) fn kin_name(overview: &Value, kin: &Value) -> String {
+    let id = kin["id"].as_str().unwrap_or_default();
+    let live = panes(overview).into_iter().find(|(_, c)| c["id"] == id);
+    match live {
+        Some((target, _)) if kin["gone"] != true => named(&target),
+        _ => {
+            let what = if kin["gone"] == true {
+                "a closed agent"
+            } else {
+                "an agent"
+            };
+            match kin["session"].as_str() {
+                Some(s) if !s.is_empty() => format!("{what} in {s} session"),
+                _ => what.into(),
+            }
+        }
+    }
+}
+
+/// ", started by X, under Y": the ancestors a TuiOS card's `tree` carries,
+/// nearest first; empty for a top-level agent and for cards without a tree.
+pub(crate) fn lineage(overview: &Value, card: &Value) -> String {
+    let ancestors = card["tree"]["ancestors"].as_array().into_iter().flatten();
+    ancestors
+        .enumerate()
+        .map(|(i, kin)| {
+            let how = if i == 0 { "started by" } else { "under" };
+            format!(", {how} {}", kin_name(overview, kin))
+        })
+        .collect()
+}
+
 /// The overview's agent panes in `scope`, shells left out.
 pub(crate) fn agents<'a>(overview: &'a Value, scope: Option<&Target>) -> Vec<Agent<'a>> {
     panes(overview)
@@ -189,6 +224,7 @@ async fn agents_brief(ctx: &Ctx, scope: Option<&Target>) -> Result<String, Strin
         if let Some(age) = agent.age {
             line += &format!(", last active {}", ago(age));
         }
+        line += &lineage(&overview, agent.card);
         let haystack = [s("session"), s("name"), s("last")].join("\n");
         if let Some(t) = known_ticket(ctx, &haystack) {
             line += &format!(", on {}", t.label);
@@ -217,6 +253,23 @@ mod tests {
         let mut ctx = fakes::ctx(cliban, Some(app), "which agents are running");
         ctx.targets = vec![Target::issue("PROJ-4", "in-progress", "Ship the thing")];
         (VERB.run)(&ctx, scope.as_ref()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_tuios_agent_says_who_started_it_and_a_closed_parent_is_named_closed() {
+        let (cliban, _) = fakes::cliban("agents-tree", "true");
+        let app = fake_daemon(vec![("/api/overview", fakes::TUIOS_TREE.into())]).await;
+        let ctx = fakes::ctx(cliban, Some(app), "which agents are running");
+        let out = (VERB.run)(&ctx, None).await.unwrap();
+        assert!(out.contains("The claude agent implementer-a in probe session finished its turn and is waiting for you, last active 1m ago, started by the claude agent planner in probe session"), "{out}");
+        assert!(out.contains("The claude agent orphan in probe session finished its turn and is waiting for you, last active 1m ago, started by a closed agent in probe session"), "{out}");
+        assert!(!out.contains("planner in probe session is waiting on background agents of its own, last active just now, started"), "{out}");
+        // Not marked gone, just absent from the overview (another host unread): not "closed".
+        let kin = serde_json::json!({"id":"far/1","session":"probe","gone":false});
+        assert_eq!(
+            kin_name(&serde_json::json!({"panes":[]}), &kin),
+            "an agent in probe session"
+        );
     }
 
     #[tokio::test]
