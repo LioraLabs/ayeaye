@@ -124,6 +124,21 @@ impl Tuios {
             .map(drop)
     }
 
+    /// Write `key=value` pairs into the agent's rail meta, as AyeAye's source.
+    pub async fn set_agent_meta(&self, agent: &Agent, pairs: &[String]) -> Result<(), Trouble> {
+        let mut args = vec![
+            "set-agent-meta",
+            "-s",
+            &agent.session,
+            "-w",
+            &agent.window,
+            "--source",
+            "ayeaye",
+        ];
+        args.extend(pairs.iter().map(String::as_str));
+        self.ask(&args).await.map(drop)
+    }
+
     /// What `tuios --version` printed.
     pub async fn version(&self) -> Result<String, Trouble> {
         self.ask(&["--version"]).await

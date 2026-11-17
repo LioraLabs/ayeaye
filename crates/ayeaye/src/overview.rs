@@ -8,13 +8,13 @@
 //! daemon's own cost per poll, and `Agents::behind` was put on the blocking
 //! pool in advance of exactly this caller.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::io::Read;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::task::{Context, Poll};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::mpsc;
 
@@ -387,6 +387,7 @@ pub(crate) async fn cards(settings: &Settings) -> Result<Vec<Card>, Trouble> {
     // is still the error unless TuiOS has cards to show.
     let tuios: Vec<Card> = match settings.tuios.agents().await {
         Ok(agents) => {
+            feed_prs(&settings.tuios, &agents);
             let places = places(settings, &agents).await;
             agents
                 .iter()
@@ -418,6 +419,92 @@ pub(crate) async fn cards(settings: &Settings) -> Result<Vec<Card>, Trouble> {
     cards.extend(tuios);
     overview::order(&mut cards);
     Ok(cards)
+}
+
+/// How often one agent directory's Gitea PR is looked up again.
+const PR_EVERY: Duration = Duration::from_secs(60);
+
+/// When each agent directory's PR was last looked up.
+static PR_LOOKUPS: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
+
+/// Feed each agent's Gitea PR onto the TuiOS rail (`pr`/`pr_state` meta, the
+/// line TuiOS draws only for GitHub itself). Runs in the background, at most
+/// once a minute per directory, and writes only an agent whose meta differs.
+fn feed_prs(tuios: &crate::tuios::Tuios, agents: &[ayeaye_core::tuios::Agent]) {
+    let mut by_dir: HashMap<&str, Vec<ayeaye_core::tuios::Agent>> = HashMap::new();
+    for agent in agents.iter().filter(|a| !a.cwd.is_empty()) {
+        by_dir.entry(&agent.cwd).or_default().push(agent.clone());
+    }
+    let Ok(mut lookups) = PR_LOOKUPS.lock() else {
+        return;
+    };
+    for (dir, agents) in by_dir {
+        if lookups.get(dir).is_some_and(|at| at.elapsed() < PR_EVERY) {
+            continue;
+        }
+        // Claimed before the run, so the next poll does not start a second one.
+        lookups.insert(dir.to_string(), Instant::now());
+        let (tuios, dir) = (tuios.clone(), dir.to_string());
+        tokio::spawn(async move {
+            let Some((url, state)) = gitea_pr(&dir).await else {
+                return;
+            };
+            for agent in agents {
+                if let Some(pairs) = hierarchy::pr_meta_change(&agent.meta, &url, &state)
+                    && let Err(trouble) = tuios.set_agent_meta(&agent, &pairs).await
+                {
+                    eprintln!("ayeaye: {trouble}");
+                }
+            }
+        });
+    }
+}
+
+/// The tea to run: `AYEAYE_TEA`, else the first on PATH, else
+/// `~/.local/bin/tea` (the service's PATH lacks ~/.local/bin, where it lives).
+static TEA: LazyLock<String> = LazyLock::new(|| {
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    var("AYEAYE_TEA")
+        .or_else(|| {
+            var("PATH")?
+                .split(':')
+                .map(|dir| std::path::Path::new(dir).join("tea"))
+                .find(|path| path.is_file())
+                .map(|path| path.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| format!("{}/.local/bin/tea", var("HOME").unwrap_or_default()))
+});
+
+/// The Gitea PR for the branch checked out in `dir`: its url and state.
+async fn gitea_pr(dir: &str) -> Option<(String, String)> {
+    async fn said(argv: Vec<&str>) -> Option<String> {
+        crate::command::run(&argv, Duration::from_secs(10))
+            .await
+            .ok()
+            .filter(|ran| ran.ok)
+            .map(|ran| ran.stdout.trim().to_string())
+    }
+    let branch = said(vec!["git", "-C", dir, "branch", "--show-current"]).await?;
+    let repo = hierarchy::gitea_repo(&said(vec!["git", "-C", dir, "remote", "-v"]).await?)?;
+    let listed = said(vec![
+        &TEA,
+        "pr",
+        "ls",
+        "--login",
+        "agents",
+        "--repo",
+        &repo,
+        "--state",
+        "all",
+        "--limit",
+        "50",
+        "--fields",
+        "index,state,url,head",
+        "-o",
+        "json",
+    ])
+    .await?;
+    hierarchy::branch_pr(&listed, &branch)
 }
 
 /// Each TuiOS agent's place, in `agents`' order: the tree from the same
@@ -780,6 +867,37 @@ mod tests {
             .await
             .expect("the disconnected tail must end")
             .expect("the tail returns without panicking");
+    }
+}
+
+/// Run by hand: `AYEAYE_TUIOS_LIVE_SESSION` names a scratch session holding
+/// one agent whose directory is on a branch with a Gitea PR.
+#[cfg(test)]
+mod pr_feed_live {
+    #[tokio::test]
+    #[ignore = "needs a live tuios, tea and a scratch session"]
+    async fn the_feed_writes_a_scratch_agents_pr_once() {
+        let session = std::env::var("AYEAYE_TUIOS_LIVE_SESSION").expect("a scratch session");
+        let tuios = crate::tuios::Tuios::new();
+        let mine = |agents: Vec<ayeaye_core::tuios::Agent>| {
+            agents
+                .into_iter()
+                .filter(|a| a.session == session)
+                .collect::<Vec<_>>()
+        };
+        let before = mine(tuios.agents().await.unwrap());
+        assert_eq!(before.len(), 1, "one agent in the scratch session");
+        super::feed_prs(&tuios, &before);
+        tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+        let after = mine(tuios.agents().await.unwrap());
+        println!("meta: {:?}", after[0].meta);
+        assert!(after[0].meta.iter().any(|(k, _)| k == "pr"), "pr written");
+        let (url, state) = super::gitea_pr(&after[0].cwd).await.unwrap();
+        assert_eq!(
+            ayeaye_core::hierarchy::pr_meta_change(&after[0].meta, &url, &state),
+            None,
+            "a second feed would write nothing"
+        );
     }
 }
 

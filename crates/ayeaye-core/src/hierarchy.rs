@@ -163,6 +163,60 @@ pub fn pr(url: &str, state: Option<&str>) -> Option<Pr> {
     })
 }
 
+/// The Gitea `owner/repo` out of `git remote -v`: the first fetch remote that
+/// is a URL and not GitHub (TuiOS draws GitHub PRs itself).
+pub fn gitea_repo(remotes: &str) -> Option<String> {
+    remotes.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        let url = words.nth(1)?;
+        if words.next() != Some("(fetch)") || url.contains("github.com") {
+            return None;
+        }
+        // ssh://host/o/r.git, https://host/o/r, or scp-style git@host:o/r.git.
+        let path = match url.split_once("://") {
+            Some((_, rest)) => rest.split_once('/')?.1,
+            None => url.split_once(':')?.1,
+        };
+        let path = path.trim_end_matches('/').trim_end_matches(".git");
+        let (owner, repo) = path.rsplit_once('/')?;
+        let owner = owner.rsplit('/').next()?;
+        (!owner.is_empty() && !repo.is_empty()).then(|| format!("{owner}/{repo}"))
+    })
+}
+
+/// The newest PR `tea pr ls --state all --fields index,state,url,head -o json`
+/// lists for `branch`: its url and state (open|merged|closed). A state tea
+/// never documented is no answer rather than a guess.
+pub fn branch_pr(text: &str, branch: &str) -> Option<(String, String)> {
+    let Ok(Value::List(prs)) = json::parse(text) else {
+        return None;
+    };
+    let field = |v: &Value, name: &str| v.get(name).and_then(Value::text).map(str::to_string);
+    prs.iter()
+        .filter(|v| field(v, "head").as_deref() == Some(branch))
+        .filter_map(|v| {
+            let index: u64 = field(v, "index")?.parse().ok()?;
+            let state = field(v, "state")?;
+            matches!(state.as_str(), "open" | "merged" | "closed").then_some((
+                index,
+                field(v, "url")?,
+                state,
+            ))
+        })
+        .max_by_key(|(index, _, _)| *index)
+        .map(|(_, url, state)| (url, state))
+}
+
+/// The `set-agent-meta` pairs that bring an agent's meta to this PR, or `None`
+/// when its meta already says it: the feed writes once per change. TuiOS
+/// keeps 80 characters of a value, so that is what is compared.
+pub fn pr_meta_change(meta: &[(String, String)], url: &str, state: &str) -> Option<[String; 2]> {
+    let kept = |text: &str| text.chars().take(80).collect::<String>();
+    let has = |key: &str, want: &str| meta.iter().any(|(k, v)| k == key && *v == kept(want));
+    (!(has("pr", url) && has("pr_state", state)))
+        .then(|| [format!("pr={url}"), format!("pr_state={state}")])
+}
+
 /// The ticket key a card title starts with ("AYEAYE-188: …" or "AYEAYE-188 …").
 pub fn ticket_in(title: &str) -> Option<&str> {
     let word = title.split([' ', ':']).next()?;
@@ -458,5 +512,76 @@ mod tests {
             v.get("parent").unwrap().get("id").and_then(Value::text),
             Some(format!("desk/{}", w(1)).as_str())
         );
+    }
+
+    #[test]
+    fn the_gitea_repo_is_the_first_fetch_remote_off_github() {
+        let remotes = "gitea\tssh://gitea/lioralabs/ayeaye.git (fetch)\n\
+                       gitea\tno_push (push)\n\
+                       origin\thttps://github.com/LioraLabs/ayeaye.git (fetch)\n";
+        assert_eq!(gitea_repo(remotes).as_deref(), Some("lioralabs/ayeaye"));
+        assert_eq!(
+            gitea_repo("o\tgit@git.gilbert.haus:ppu.toys/ppu.toys.git (fetch)\n").as_deref(),
+            Some("ppu.toys/ppu.toys")
+        );
+        assert_eq!(
+            gitea_repo("o\thttps://git.gilbert.haus/sandbox/brocard/ (fetch)\n").as_deref(),
+            Some("sandbox/brocard")
+        );
+        assert_eq!(
+            gitea_repo("origin\thttps://github.com/a/b.git (fetch)\n"),
+            None
+        );
+        assert_eq!(gitea_repo("local\t/srv/repo (fetch)\n"), None);
+        assert_eq!(gitea_repo(""), None);
+    }
+
+    #[test]
+    fn the_branch_pr_is_the_newest_with_that_head_and_a_known_state() {
+        let tea = r#"[
+            {"index":"3","state":"closed","url":"https://g/o/r/pulls/3","head":"b"},
+            {"index":"7","state":"merged","url":"https://g/o/r/pulls/7","head":"b"},
+            {"index":"9","state":"open","url":"https://g/o/r/pulls/9","head":"other"},
+            {"index":"11","state":"draft?","url":"https://g/o/r/pulls/11","head":"b"}
+        ]"#;
+        assert_eq!(
+            branch_pr(tea, "b"),
+            Some(("https://g/o/r/pulls/7".into(), "merged".into()))
+        );
+        assert_eq!(branch_pr(tea, "none"), None);
+        assert_eq!(branch_pr("[]", "b"), None);
+        assert_eq!(branch_pr("Error: not found", "b"), None);
+    }
+
+    #[test]
+    fn meta_is_written_only_when_it_differs() {
+        let url = "https://g/o/r/pulls/7";
+        let meta = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
+            pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect()
+        };
+        let want = Some([format!("pr={url}"), "pr_state=open".to_string()]);
+        assert_eq!(pr_meta_change(&meta(&[]), url, "open"), want);
+        assert_eq!(
+            pr_meta_change(&meta(&[("pr", url), ("pr_state", "open")]), url, "open"),
+            None
+        );
+        assert_eq!(
+            pr_meta_change(&meta(&[("pr", url), ("pr_state", "open")]), url, "merged"),
+            Some([format!("pr={url}"), "pr_state=merged".to_string()])
+        );
+        assert_eq!(
+            pr_meta_change(
+                &meta(&[("pr", "https://g/o/r/pulls/3"), ("pr_state", "open")]),
+                url,
+                "open"
+            ),
+            want
+        );
+        let long = format!("https://g/{}/pulls/7", "o".repeat(90));
+        let stored = meta(&[("pr", &long[..80]), ("pr_state", "open")]);
+        assert_eq!(pr_meta_change(&stored, &long, "open"), None);
     }
 }
