@@ -367,10 +367,19 @@ pub fn clip(text: &str) -> (String, bool) {
 /// The ref `line:item` is what the "view full message" link carries back to
 /// `/api/message`, so it names the line in the *file*, not the row's place in
 /// the stream — a clipped row must stay findable after two hundred more land.
-pub fn row_event(row: &Row, line: usize, item: usize) -> String {
+/// Tool traffic also carries what [`Fold::push`] made of it, as `call` and
+/// `fold`; conversation frames are unchanged.
+pub fn row_event(row: &Row, line: usize, item: usize, folded: Option<&Folded>) -> String {
     let (text, clipped) = clip(&row.text);
+    let fold = folded.map_or(String::new(), |folded| {
+        format!(
+            ",\"call\":{},\"fold\":{}",
+            json::string(&folded.call),
+            json::string(&folded.summary)
+        )
+    });
     format!(
-        "event: row\ndata: {{\"cls\":{},\"ts\":{},\"label\":{},\"text\":{},\"ref\":{},\"clipped\":{}}}\n\n",
+        "event: row\ndata: {{\"cls\":{},\"ts\":{},\"label\":{},\"text\":{},\"ref\":{},\"clipped\":{}{fold}}}\n\n",
         json::string(row.cls),
         json::string(&row.ts),
         json::string(&row.label),
@@ -378,6 +387,219 @@ pub fn row_event(row: &Row, line: usize, item: usize) -> String {
         json::string(&format!("{line}:{item}")),
         clipped,
     )
+}
+
+/// What one row of tool traffic adds to its fold: the call's own line, and the
+/// summary of the whole run so far.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Folded {
+    /// One line for this row: `Read crates/x.rs`, `Edit list.rs +14 −3`, or,
+    /// for a result, what it adds to its call (`6 ✓`, `✗`) — often nothing.
+    pub call: String,
+    /// The run's summary: `ran 4 tools · edited list.rs · 6 tests ✓`.
+    pub summary: String,
+}
+
+/// One run of tool traffic between two conversation rows, folded to a line.
+///
+/// A user or assistant row ends the run, so each stretch of tools between
+/// prose folds on its own. Works from row text alone, which is what lets codex
+/// rows fold too (counts and tests; codex patches name no edited file).
+#[derive(Debug, Default)]
+pub struct Fold {
+    tools: usize,
+    edited: Vec<String>,
+    tests: Option<(usize, usize)>,
+}
+
+/// The tools whose calls name a file they change.
+const EDIT_TOOLS: [&str; 4] = ["Edit", "MultiEdit", "Write", "NotebookEdit"];
+
+/// The input members, in order of preference, that say what a call is about.
+const BRIEF_KEYS: [&str; 10] = [
+    "file_path",
+    "notebook_path",
+    "command",
+    "cmd",
+    "pattern",
+    "path",
+    "url",
+    "query",
+    "description",
+    "prompt",
+];
+
+impl Fold {
+    /// Fold one row in: `Some` for tool traffic, `None` (and a fresh run) for
+    /// conversation.
+    pub fn push(&mut self, row: &Row) -> Option<Folded> {
+        let call = match row.cls {
+            "tool" => {
+                self.tools += 1;
+                let input = json::parse(&row.text).ok();
+                let edited = EDIT_TOOLS.contains(&row.label.as_str());
+                if edited {
+                    let path = input.as_ref().and_then(|input| {
+                        input
+                            .get("file_path")
+                            .or_else(|| input.get("notebook_path"))
+                            .and_then(Value::text)
+                    });
+                    if let Some(name) = path.map(base_name) {
+                        if !self.edited.iter().any(|seen| seen == name) {
+                            self.edited.push(name.to_string());
+                        }
+                    }
+                }
+                call_line(&row.label, input.as_ref(), &row.text)
+            }
+            "result" => match test_counts(&row.text) {
+                Some((passed, failed)) => {
+                    let (all_passed, all_failed): (usize, usize) = self.tests.unwrap_or((0, 0));
+                    self.tests = Some((
+                        all_passed.saturating_add(passed),
+                        all_failed.saturating_add(failed),
+                    ));
+                    tests_brief(passed, failed)
+                }
+                None if row.label == "error" => "✗".to_string(),
+                None => String::new(),
+            },
+            _ => {
+                *self = Fold::default();
+                return None;
+            }
+        };
+        Some(Folded {
+            call,
+            summary: self.summary(),
+        })
+    }
+
+    fn summary(&self) -> String {
+        let mut parts = Vec::new();
+        // A run can open on a result alone (a delegated agent reporting in).
+        if self.tools > 0 {
+            parts.push(format!(
+                "ran {} tool{}",
+                self.tools,
+                if self.tools == 1 { "" } else { "s" }
+            ));
+        }
+        match self.edited.len() {
+            0 => {}
+            1 | 2 => parts.push(format!("edited {}", self.edited.join(", "))),
+            n => parts.push(format!("edited {n} files")),
+        }
+        if let Some((passed, failed)) = self.tests {
+            parts.push(if failed == 0 {
+                format!("{passed} tests ✓")
+            } else {
+                format!("{failed} of {} tests ✗", passed.saturating_add(failed))
+            });
+        }
+        parts.join(" · ")
+    }
+}
+
+/// A test result in short, for the call line: `6 ✓`, `1 of 6 ✗`.
+fn tests_brief(passed: usize, failed: usize) -> String {
+    if failed == 0 {
+        format!("{passed} ✓")
+    } else {
+        format!("{failed} of {} ✗", passed.saturating_add(failed))
+    }
+}
+
+/// One line for a tool call: its name and what it is about, clipped.
+fn call_line(label: &str, input: Option<&Value>, text: &str) -> String {
+    let brief = input.and_then(|input| {
+        if label == "Edit" || label == "Write" {
+            let path = input.get("file_path").and_then(Value::text)?;
+            let lines = |name| {
+                input
+                    .get(name)
+                    .and_then(Value::text)
+                    .map_or(0, |text| text.lines().count())
+            };
+            let removed = if label == "Edit" {
+                lines("old_string")
+            } else {
+                0
+            };
+            let added = lines(if label == "Edit" {
+                "new_string"
+            } else {
+                "content"
+            });
+            return Some(format!("{} +{added} −{removed}", base_name(path)));
+        }
+        BRIEF_KEYS.iter().find_map(|key| match input.get(key)? {
+            Value::Text(text) => Some(text.clone()),
+            Value::List(items) => Some(
+                items
+                    .iter()
+                    .filter_map(Value::text)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+            _ => None,
+        })
+    });
+    let brief = brief.unwrap_or_else(|| text.to_string());
+    let first: String = brief
+        .lines()
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take(80)
+        .collect();
+    format!("{label} {first}").trim_end().to_string()
+}
+
+/// The last path component.
+fn base_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// Passed and failed counts from a test runner's summary lines, summed over
+/// the output, or `None` when there are none.
+///
+/// Cargo's `test result: ok. 6 passed; 0 failed; …` and pytest's
+/// `=== 6 passed, 1 failed in 0.3s ===`. shortcut: two runners only; add a
+/// runner's summary line here when its output starts showing up.
+fn test_counts(text: &str) -> Option<(usize, usize)> {
+    let mut found = None;
+    for line in text.lines().map(str::trim) {
+        let summary = line.starts_with("test result:")
+            || (line.len() > 2 && line.starts_with('=') && line.ends_with('='));
+        if !summary {
+            continue;
+        }
+        let words: Vec<&str> = line
+            .split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '.'))
+            .filter(|word| !word.is_empty())
+            .collect();
+        let (mut passed, mut failed, mut counted) = (0usize, 0usize, false);
+        for pair in words.windows(2) {
+            let Ok(n) = pair[0].parse::<usize>() else {
+                continue;
+            };
+            match pair[1] {
+                "passed" => (passed, counted) = (passed.saturating_add(n), true),
+                "failed" => (failed, counted) = (failed.saturating_add(n), true),
+                _ => {}
+            }
+        }
+        if counted {
+            let (all_passed, all_failed): (usize, usize) = found.unwrap_or((0, 0));
+            found = Some((
+                all_passed.saturating_add(passed),
+                all_failed.saturating_add(failed),
+            ));
+        }
+    }
+    found
 }
 
 /// The `init` event: what the client is about to be shown, and how much of the
@@ -452,8 +674,8 @@ pub fn message_body(row: &Row) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BACKLOG, MAX_BLOCK, PING, Row, clip, complete, init_event, message_body, ready_event,
-        reference, row_event, rows,
+        BACKLOG, Fold, Folded, MAX_BLOCK, PING, Row, clip, complete, init_event, message_body,
+        ready_event, reference, row_event, rows,
     };
     use crate::session::Kind;
 
@@ -677,7 +899,7 @@ mod tests {
             text: "hi".to_string(),
         };
         assert_eq!(
-            row_event(&row, 41, 1),
+            row_event(&row, 41, 1, None),
             "event: row\ndata: {\"cls\":\"user\",\"ts\":\"12:00:00\",\"label\":\"you\",\"text\":\"hi\",\"ref\":\"41:1\",\"clipped\":false}\n\n"
         );
         assert_eq!(
@@ -692,7 +914,7 @@ mod tests {
             text: "two\nlines".to_string(),
             ..row
         };
-        assert!(!row_event(&multiline, 0, 0).contains("\ndata: two"));
+        assert!(!row_event(&multiline, 0, 0, None).contains("\ndata: two"));
     }
 
     // AYEAYE-46 — the tailing correctness rule: only complete lines are ever
@@ -764,5 +986,170 @@ mod tests {
         assert_eq!(none[0].ts, "");
         let wrong = claude(r#"{"type":"user","timestamp":123,"message":{"content":"hi"}}"#);
         assert_eq!(wrong[0].ts, "");
+    }
+
+    /// Every row of a transcript, in order, through one fold: what the stream
+    /// sends for each row of tool traffic, `None` for conversation.
+    fn folded(lines: &[&str], kind: Kind) -> Vec<(String, Option<Folded>)> {
+        let mut fold = Fold::default();
+        lines
+            .iter()
+            .flat_map(|line| rows(line, kind))
+            .map(|row| {
+                let folded = fold.push(&row);
+                (row.label, folded)
+            })
+            .collect()
+    }
+
+    // A turn as Claude Code records it: you ask, it says one line, then reads,
+    // edits, runs the tests and a tape, then speaks again. The four calls fold
+    // to one summary; prose on either side does not fold.
+    #[test]
+    fn a_claude_turns_tool_calls_fold_into_one_summary() {
+        let turn = [
+            r#"{"type":"user","timestamp":"2026-11-17T10:00:00Z","message":{"role":"user","content":"Show me the badge before the verifier opens the PR."}}"#,
+            r#"{"type":"assistant","timestamp":"2026-11-17T10:00:02Z","message":{"role":"assistant","content":[{"type":"text","text":"I'll render the list and capture it."},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"crates/tui/src/list.rs"}}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"1 use ratatui::prelude::*;\n2 use crate::forge::PrRef;"}]}}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"/home/a/crates/tui/src/list.rs","old_string":"a\nb\nc","new_string":"x\ny"}}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t2","type":"tool_result","content":"The file has been updated."}]}}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t3","name":"Bash","input":{"command":"cargo test -p tui list::badge","description":"Run badge tests"}}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t3","type":"tool_result","content":[{"type":"text","text":"running 6 tests\ntest list::badge::fits_80 ... ok\n\ntest result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.01s\n\n   Doc-tests tui\n\ntest result: ok. 0 passed; 0 failed; 0 ignored"}]}]}}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t4","name":"Bash","input":{"command":"vhs badge.tape\ndrop tui-badge.png"}}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t4","type":"tool_result","content":"https://paste.example/x7Kq.png"}]}}"#,
+            r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Badge renders right of the title."}]}}"#,
+        ];
+        let got = folded(&turn, Kind::Claude);
+        let calls: Vec<&str> = got
+            .iter()
+            .filter_map(|(_, folded)| folded.as_ref().map(|f| f.call.as_str()))
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                "Read crates/tui/src/list.rs",
+                "",
+                "Edit list.rs +2 −3",
+                "",
+                "Bash cargo test -p tui list::badge",
+                "6 ✓",
+                "Bash vhs badge.tape",
+                "",
+            ]
+        );
+        assert_eq!(got[0], ("you".to_string(), None));
+        assert_eq!(got[1], ("claude".to_string(), None));
+        assert_eq!(got.last().unwrap(), &("claude".to_string(), None));
+        let last = got[got.len() - 2].1.as_ref().unwrap();
+        assert_eq!(last.summary, "ran 4 tools · edited list.rs · 6 tests ✓");
+        // The summary is a running one: after the first call it says so.
+        assert_eq!(got[2].1.as_ref().unwrap().summary, "ran 1 tool");
+    }
+
+    // Prose ends a run: the next tools start a fresh summary, and failures,
+    // errors and many edited files read as such.
+    #[test]
+    fn prose_starts_a_fresh_fold_and_failures_show() {
+        let mut fold = Fold::default();
+        let tool = |label: &str, text: &str| Row {
+            cls: "tool",
+            ts: String::new(),
+            label: label.to_string(),
+            text: text.to_string(),
+        };
+        let result = |label: &str, text: &str| Row {
+            cls: "result",
+            ..tool(label, text)
+        };
+        for name in ["a.rs", "b.rs", "c.rs"] {
+            fold.push(&tool(
+                "Write",
+                &format!(r#"{{"file_path": "src/{name}", "content": "x"}}"#),
+            ));
+        }
+        let run = fold
+            .push(&tool("Bash", r#"{"command": "pytest -q"}"#))
+            .unwrap();
+        assert_eq!(run.summary, "ran 4 tools · edited 3 files");
+        let tested = fold
+            .push(&result(
+                "result",
+                "..F\n==== 1 failed, 5 passed in 0.31s ====",
+            ))
+            .unwrap();
+        assert_eq!(tested.call, "1 of 6 ✗");
+        assert_eq!(
+            tested.summary,
+            "ran 4 tools · edited 3 files · 1 of 6 tests ✗"
+        );
+        assert_eq!(
+            fold.push(&result("error", "no such file")).unwrap().call,
+            "✗"
+        );
+
+        let prose = Row {
+            cls: "assistant",
+            ..tool("claude", "next")
+        };
+        assert_eq!(fold.push(&prose), None);
+        let fresh = fold
+            .push(&tool("Glob", r#"{"pattern": "**/*.rs"}"#))
+            .unwrap();
+        assert_eq!(fresh.call, "Glob **/*.rs");
+        assert_eq!(fresh.summary, "ran 1 tool");
+        // A run that opens on a result alone claims no tools.
+        assert_eq!(fold.push(&prose), None);
+        let alone = fold
+            .push(&result("agent", "<task-notification>done"))
+            .unwrap();
+        assert_eq!(alone.summary, "");
+        fold.push(&prose);
+        fold.push(&tool("Glob", r#"{"pattern": "**/*.rs"}"#));
+        // Input that is not JSON is its own brief.
+        assert_eq!(
+            fold.push(&tool("Probe", "null")).unwrap().call,
+            "Probe null"
+        );
+    }
+
+    // Codex calls fold too: their arguments are JSON text, a command may be a
+    // list, and a test run's output is counted the same way.
+    #[test]
+    fn codex_tool_calls_fold() {
+        let got = folded(
+            &[
+                r#"{"payload":{"type":"agent_message","message":"running tests"}}"#,
+                r#"{"payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"cargo test\"]}"}}"#,
+                r#"{"payload":{"type":"function_call_output","output":{"content":"test result: ok. 3 passed; 0 failed"}}}"#,
+            ],
+            Kind::Codex,
+        );
+        assert_eq!(got[0].1, None);
+        assert_eq!(got[1].1.as_ref().unwrap().call, "shell bash -lc cargo test");
+        let last = got[2].1.as_ref().unwrap();
+        assert_eq!(
+            (last.call.as_str(), last.summary.as_str()),
+            ("3 ✓", "ran 1 tool · 3 tests ✓")
+        );
+    }
+
+    // Tool traffic carries its fold on the frame; conversation frames do not
+    // change (see the frames test above).
+    #[test]
+    fn a_tool_frame_carries_its_fold() {
+        let row = Row {
+            cls: "tool",
+            ts: String::new(),
+            label: "Read".to_string(),
+            text: "{}".to_string(),
+        };
+        let folded = Folded {
+            call: "Read a.rs".to_string(),
+            summary: "ran 1 tool".to_string(),
+        };
+        assert_eq!(
+            row_event(&row, 3, 0, Some(&folded)),
+            "event: row\ndata: {\"cls\":\"tool\",\"ts\":\"\",\"label\":\"Read\",\"text\":\"{}\",\"ref\":\"3:0\",\"clipped\":false,\"call\":\"Read a.rs\",\"fold\":\"ran 1 tool\"}\n\n"
+        );
     }
 }

@@ -171,6 +171,20 @@
   .m details[open] summary{color:var(--fg)}
   .m .full-message{display:inline-block;margin-top:8px;color:var(--blue);
                    font-size:12px;text-decoration:none}
+  /* A run of tool calls: one line that opens to one line per call, each call
+     opening to its full input and output. */
+  .fold{margin:10px 0}
+  .fold>summary{border:1px solid var(--line);border-radius:var(--r-m);padding:8px 12px;
+                color:var(--muted);font:12px/1.5 var(--mono);cursor:pointer;list-style:none;
+                white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fold>summary::-webkit-details-marker,.fold .call>summary::-webkit-details-marker{display:none}
+  .fold>summary::before{content:'›';display:inline-block;width:1.4em;transition:transform .15s}
+  .fold[open]>summary::before{transform:rotate(90deg)}
+  .fold .calls{margin:6px 0 2px 16px;padding-left:12px;border-left:1px solid var(--line2)}
+  .fold .call>summary{color:var(--fg);font:12px/1.75 var(--mono);list-style:none;cursor:pointer;
+                      white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fold .call pre{white-space:pre-wrap;word-break:break-word;margin:2px 0 8px;
+                  font:11.5px/1.5 var(--mono);color:var(--muted)}
 
   #messagePage{display:none;flex:1;overflow:auto;padding:18px 14px 48px}
   body.message-open{display:block;max-width:760px;overflow:auto}
@@ -2074,6 +2088,36 @@ function card(row){
   return el;
 }
 
+// Tool traffic arrives folded: consecutive tool rows share one fold line (the
+// server's running summary), a call opens a line, and its result joins it.
+function foldRow(row){
+  const rows = $('#txrows');
+  let f = rows.lastElementChild;
+  if(!f || !f.classList.contains('fold')){
+    f = document.createElement('details'); f.className = 'fold';
+    f.append(document.createElement('summary'), document.createElement('div'));
+    f.lastElementChild.className = 'calls';
+    rows.appendChild(f);
+  }
+  f.firstElementChild.textContent = row.fold;
+  const calls = f.lastElementChild;
+  // Parallel calls arrive as tool, tool, result, result: a result joins the
+  // oldest call still waiting for one.
+  let c = row.cls==='tool' ? null : calls.querySelector('.call:not([data-done])') || calls.lastElementChild;
+  if(!c){
+    c = document.createElement('details'); c.className = 'call';
+    c.appendChild(document.createElement('summary'));
+    calls.appendChild(c);
+  }
+  if(row.cls!=='tool') c.dataset.done = '1';
+  const s = c.firstElementChild;
+  if(row.call) s.textContent = s.textContent ? s.textContent+'  '+row.call : row.call;
+  if(!s.textContent) s.textContent = row.label;
+  const pre = document.createElement('pre');
+  pre.innerHTML = linkify(row.text);
+  c.appendChild(pre);
+}
+
 async function loadFullMessage(){
   document.body.classList.add('message-open');
   const query = new URLSearchParams(location.search);
@@ -2127,7 +2171,8 @@ function startStream(){
     // Only follow if already at the bottom, so scrolling back through
     // history is not yanked away every time the agent does something.
     const stick = pinned();
-    $('#txrows').appendChild(card(JSON.parse(e.data)));
+    const row = JSON.parse(e.data);
+    if(row.fold !== undefined) foldRow(row); else $('#txrows').appendChild(card(row));
     if(stick) $('#tx').scrollTop = $('#tx').scrollHeight;
   });
   es.addEventListener('ready', ()=>{

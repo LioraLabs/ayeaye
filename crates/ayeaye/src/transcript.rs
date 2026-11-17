@@ -201,11 +201,15 @@ async fn tail(
     // most the row it is in.
     let text = String::from_utf8_lossy(&data[..offset]);
 
+    // One fold across backlog and live rows: a run of tools that straddles
+    // the attach still sums as one.
+    let mut fold = transcript::Fold::default();
     let mut rows = Vec::new();
     let mut next_line = 0;
     for (line, raw) in text.split_terminator('\n').enumerate() {
         for (item, row) in transcript::rows(raw, kind).into_iter().enumerate() {
-            rows.push(transcript::row_event(&row, line, item));
+            let folded = fold.push(&row);
+            rows.push(transcript::row_event(&row, line, item, folded.as_ref()));
         }
         next_line = line + 1;
     }
@@ -252,7 +256,9 @@ async fn tail(
                 let text = String::from_utf8_lossy(&chunk[..cut]);
                 for (line, raw) in text.split_terminator('\n').enumerate() {
                     for (item, row) in transcript::rows(raw, kind).into_iter().enumerate() {
-                        let event = transcript::row_event(&row, next_line + line, item);
+                        let folded = fold.push(&row);
+                        let event =
+                            transcript::row_event(&row, next_line + line, item, folded.as_ref());
                         if sender.send(event).await.is_err() {
                             return;
                         }
@@ -416,6 +422,34 @@ mod tests {
         assert_eq!(
             next_event(&mut stream, "the live row").await,
             user_row_event("four", "3:0")
+        );
+    }
+
+    // Tool traffic carries its fold, and one fold spans the backlog and the
+    // live rows: a call landing after attach still counts the ones before it.
+    #[tokio::test]
+    async fn a_run_of_tools_folds_across_backlog_and_live() {
+        let call = |cmd: &str| {
+            format!(
+                r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","name":"Bash","input":{{"command":"{cmd}"}}}}]}}}}"#
+            )
+        };
+        let file = File::holding("fold", &format!("{}\n{}\n", user_line("go"), call("ls")));
+        let mut stream = tailing(&file, 10, None);
+        next(&mut stream, "init").await;
+        assert_eq!(next(&mut stream, "you").await, user_row_event("go", "0:0"));
+        let first = next(&mut stream, "the first call").await;
+        assert!(
+            first.contains(r#""call":"Bash ls","fold":"ran 1 tool"}"#),
+            "{first}"
+        );
+        next(&mut stream, "ready").await;
+
+        file.append(&format!("{}\n", call("pwd")));
+        let live = next_event(&mut stream, "the live call").await;
+        assert!(
+            live.contains(r#""call":"Bash pwd","fold":"ran 2 tools"}"#),
+            "{live}"
         );
     }
 
