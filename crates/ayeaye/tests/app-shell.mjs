@@ -32,7 +32,7 @@ const dropsFixture=[
   {id:'d4',time:Math.floor(Date.now()/1000)-3600,title:'drop: clip',message:'git.gilbert.haus/cliban/cliban/pulls/61',click:null,host:'cachy-two',tuios:null,claude:null,agent:null},
   {id:'d5',time:Math.floor(Date.now()/1000)-7200,title:'drop: gone.png',message:'x',click:'javascript:alert(1)//gone.png',host:'laptop',tuios:'dead-window',claude:null,agent:null},
 ];
-let offline=false, partial=false, transcript=false, uploadFailure=true, rambleFailure=true, holdSend=false, heldSend;
+let ready=[], offline=false, partial=false, transcript=false, uploadFailure=true, rambleFailure=true, holdSend=false, heldSend;
 await page.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
   if(url.origin!=='http://ayeaye.test')return route.abort();
@@ -45,7 +45,8 @@ await page.route('**/*',async route=>{
   if(url.pathname==='/api/overview'){
     if(offline)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'offline'})});
     body={host:'desk',hosts:[{host:'desk'},...(partial?[{host:'laptop',error:'connection refused'}]:[])],panes,voice:true};
-  }else if(url.pathname==='/api/panes')body={host:'desk',panes};
+  }else if(url.pathname==='/api/ready')body={tickets:ready};
+  else if(url.pathname==='/api/panes')body={host:'desk',panes};
   else if(url.pathname==='/api/session')body=transcript?{kind:'claude'}:{};
   else if(url.pathname==='/api/pane')body={text:'Actual terminal output'};
   else if(url.pathname==='/api/butler/chat')body={version:1,generation:0,connected:false,phase:'closed',model:'local',provider:'llama-swap',messages:[],confirmations:[],submissions:[]};
@@ -60,9 +61,10 @@ await page.route('**/*',async route=>{
 });
 try{
   await page.goto('http://ayeaye.test/');
-  assert.equal(await page.getByRole('button',{name:'Sections: Butler',exact:true}).isVisible(),true,'the sections button is present');
-  await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
-  await page.getByRole('heading',{name:/^Waiting/}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Sections: Inbox',exact:true}).isVisible(),true,'the sections button is present');
+  await page.getByRole('heading',{name:'Inbox',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Running',exact:true}).waitFor();
+  assert.equal(await page.locator('#butlerHome').isVisible(),false,'Butler has its own page');
   await page.locator('#sessionCount').filter({hasText:'2'}).waitFor();
   await page.locator('#waitingCount').filter({hasText:'1'}).waitFor();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(24, 22, 22)');
@@ -141,7 +143,7 @@ try{
   await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
   assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
-  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceInbox').click();
   offline=true;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.locator('#homeSummary').filter({hasText:'Overview unavailable'}).waitFor();
@@ -157,7 +159,7 @@ try{
   partial=false;
   for(const viewport of [{width:320,height:568},{width:375,height:812},{width:812,height:375}]){
     await page.setViewportSize(viewport);
-    for(const id of ['#spaceButler','#spaceAgents','#spaceDrops']){
+    for(const id of ['#spaceInbox','#spaceButler','#spaceAgents','#spaceDrops']){
       await page.locator('#spacesOpen').click();await page.locator(id).click();
       const nav=await page.locator('#spacesOpen').boundingBox();
       assert.ok(nav.y>=0 && nav.y+nav.height<=viewport.height+1,'the sections button fits inside the viewport');
@@ -221,8 +223,26 @@ try{
   const place=(n,parent,extra)=>({project:'cliban',milestone:'Ship it',ticket:null,parent:parent?kin(parent):null,root:parent?kin(1):null,depth:parent?1:0,ancestors:parent?[kin(parent)]:[],siblings:[],pr:null,task:null,...extra});
   panes.push(
     {id:'desk/w1',session:'s',window:'',name:'orchestrator',cmd:'claude-code',kind:'claude',state:'delegating',age:5,last:'wave 1',tree:place(1,0,{pr:{number:61,url:'https://git.example/o/r/pulls/61',state:'open'}})},
-    {id:'desk/w2',agent_id:'abcd1234',session:'s',window:'',name:'verifier',cmd:'claude-code',kind:'claude',state:'blocked',age:5,last:'Allow Bash',tree:place(2,1,{ticket:'CLI-1',siblings:['desk/'+U],pr:{number:62,url:'https://git.example/o/r/pulls/62',state:'open'},task:{id:'t',session:'s',stage:'verify',blocked:false}})},
+    {id:'desk/w2',agent_id:'abcd1234',session:'s',window:'',name:'verifier',cmd:'claude-code',kind:'claude',state:'blocked',age:5,last:'Allow Bash',prompt:{id:'pr1',kind:'permission',tool:'Bash',summary:'open the PR',question:'Proceed?',command:'gt pr create',options:[{key:'1',label:'Yes',effect:'once'},{key:'2',label:'Yes always',effect:'always',scope:'gt pr create'},{key:'3',label:'No',effect:'deny'}]},tree:place(2,1,{ticket:'CLI-1',siblings:['desk/'+U],pr:{number:62,url:'https://git.example/o/r/pulls/62',state:'open'},task:{id:'t',session:'s',stage:'verify',blocked:false}})},
     {id:'desk/'+U,session:'s',window:'',name:'implementer',cmd:'claude-code',kind:'claude',state:'working',age:5,last:'cargo test',tree:place(3,1,{siblings:['desk/w2']})});
+  // The inbox: a ready ticket starts with one POST, a TuiOS card answers its prompt, the crumb opens the ancestor sheet.
+  ready=[{key:'CLI-145',title:'PR badge in the TUI',project:'cliban',milestone:'Ship it',dir:'/w/cliban'}];
+  await page.goto('http://ayeaye.test/');
+  await page.getByRole('button',{name:'Start CLI-145',exact:true}).click();
+  await page.waitForFunction(()=>/started CLI-145/.test(document.querySelector('#msg').textContent));
+  assert.deepEqual(requests.filter(r=>r.path==='/api/start').map(r=>JSON.parse(r.body)),[{key:'CLI-145',dir:'/w/cliban'}]);
+  const ib=page.locator('#needsMe .ib-card');
+  await ib.getByRole('button',{name:'Allow once: Yes'}).click();
+  await page.waitForFunction(()=>/sent 1/.test(document.querySelector('#msg').textContent));
+  const ans=requests.filter(r=>r.path==='/api/answer').map(r=>JSON.parse(r.body)).at(-1);
+  assert.deepEqual([ans.pane,ans.key,ans.prompt],['desk/w2','1','pr1'],'Yes answers the prompt by id');
+  assert.match(await ib.locator('.ib-who').textContent(),/verify/,'inbox card shows the task stage');
+  await ib.locator('.ib-crumb').click();
+  await page.locator('#ancestorSheet[open]').waitFor();
+  assert.match(await page.locator('#ancestorSheet').textContent(),/orchestrator[\s\S]*wave 1[\s\S]*verifier[\s\S]*sibling: implementer/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#ancestorSheet').isVisible(),false,'Escape closes the sheet');
+  ready=[];
   await page.goto('http://ayeaye.test/?pane=desk%2Fw2');
   const panel=page.locator('#agentPanel');
   await panel.getByRole('button',{name:'orchestrator',exact:true}).waitFor();
@@ -287,5 +307,5 @@ try{
   await page.getByLabel('Message cook:tests').waitFor();
   assert.equal(await panel.isHidden(),true,'tmux panes have no agent panel');
   assert.deepEqual(errors,[]);
-  console.log('PASS: Butler-first shell browser journeys completed.');
+  console.log('PASS: Inbox-first shell browser journeys completed.');
 }finally{await browser.close();}

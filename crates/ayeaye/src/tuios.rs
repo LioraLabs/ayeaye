@@ -416,6 +416,7 @@ impl Tuios {
         agent: Spawnable,
         session: &str,
         cwd: &str,
+        task: Option<&str>,
         prompt: &str,
     ) -> Result<Started, Trouble> {
         let mut args = vec![
@@ -426,10 +427,49 @@ impl Tuios {
             ready_timeout(),
             "--json".to_string(),
         ];
+        // The agent claims this TuiOS task card.
+        if let Some(task) = task {
+            args.insert(4, format!("--task={task}"));
+        }
         if !prompt.is_empty() {
             args.extend(["--".to_string(), prompt.to_string()]);
         }
         self.started(args).await
+    }
+
+    /// Make a worktree of `repo` on `branch` with an agent running `prompt`
+    /// in it, and give back what tuios printed: an exit 0 is the success, the
+    /// shape is tuios's to change.
+    pub async fn worktree_new(
+        &self,
+        branch: &str,
+        repo: &str,
+        agent: Spawnable,
+        prompt: &str,
+    ) -> Result<String, Trouble> {
+        let mut argv = self.argv.clone();
+        argv.extend([
+            "worktree".to_string(),
+            "new".to_string(),
+            branch.to_string(),
+            format!("--repo={repo}"),
+            format!("--agent={}", agent.command()),
+            "--detach".to_string(),
+            format!("--prompt={prompt}"),
+            "--json".to_string(),
+        ]);
+        let ran = command::run(&argv, START_LIMIT.max(self.limit))
+            .await
+            .map_err(Trouble::NotRun)?;
+        if !ran.ok {
+            let said = if ran.stderr.trim().is_empty() {
+                ran.stdout
+            } else {
+                ran.stderr
+            };
+            return Err(Trouble::Refused(said));
+        }
+        Ok(ran.stdout)
     }
 
     /// Start an agent as a child of `parent`, in the parent's session, so list-agents

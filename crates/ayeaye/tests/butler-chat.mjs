@@ -94,13 +94,12 @@ try{
   assert.deepEqual(await page.locator('.iss .key').allTextContents(),['APP-1'],'retry preserves project and milestone filters');
   console.log('PASS: board partial rows, compact safe errors, truthful counts, filters and total failure recovery.');
   await page.setViewportSize({width:375,height:812});
-  await page.goto('http://ayeaye.test/');
+  await page.goto('http://ayeaye.test/#butler');
   await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
   const input=page.getByLabel('Message Butler',{exact:true});
   await input.waitFor();
   assert.equal(requests.some(r=>r.method==='POST'&&r.path.includes('/butler')),false,'opening dashboard never POSTs to Butler');
   assert.ok((await input.boundingBox()).y<150,'composer near top');
-  assert.ok((await page.locator('#needsMe a').boundingBox()).y<260,'waiting item near top');
   const shots=process.env.AYEAYE_SCREENSHOTS;
   if(shots){fs.mkdirSync(shots,{recursive:true});await page.screenshot({path:shots+'/dashboard-375.png'});}
   // No HTML or Markdown from the service can execute inside transcript/confirmations.
@@ -189,6 +188,7 @@ try{
   assert.equal(await input.inputValue(),'keep across reset');
   pollOffline=false;await page.locator('#chatPhase').getByText('idle',{exact:true}).waitFor();
   // Source hints add exact selected work only on request, never retarget the chat.
+  await page.locator('#spacesOpen').click();await page.locator('#spaceInbox').click();
   await page.locator('#needsMe a').click();await page.getByLabel('Message ayeaye:shell').waitFor();
   await page.locator('#draft').fill('pane draft');await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   await page.locator('#chatOptions summary').click();
@@ -258,6 +258,7 @@ try{
   // Fleet evidence uses qualified identities, including same-named sessions and an offline host.
   panes.push({...panes[0],id:'laptop/one'});hosts.push({host:'laptop'},{host:'offline',error:'Peer unreachable'});
   await page.setViewportSize({width:375,height:812});
+  await page.locator('#spacesOpen').click();await page.locator('#spaceInbox').click();
   await page.locator('#homeRefresh').click();
   await page.locator('#homeSessions [data-pane="laptop/one"]').waitFor();
   assert.match(await page.locator('#homeSessions [data-pane="laptop/one"]').innerText(),/laptop/);
@@ -267,6 +268,7 @@ try{
   await page.getByLabel('Dashboard host',{exact:true}).selectOption('laptop');
   await page.locator('#homeSessions [data-pane="laptop/one"]').waitFor();
   assert.equal(await page.locator('#homeSessions [data-pane="desk/one"]').count(),0);
+  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   const briefing=new Promise(resolve=>{heldSendReady=resolve;});
   await page.locator('#briefWork').click();await briefing;
   // Brief me asks Butler, which reads tmux and the board itself: a short request, never pasted evidence.
@@ -279,6 +281,7 @@ try{
   assert.equal(await page.locator('#voiceStart').evaluate(el=>el.classList.contains('voice')),true,'Brief me turns voice on so the answer is spoken');
   await page.locator('#voiceEnd').click();
   if(shots)await page.screenshot({path:shots+'/briefing-375.png'});
+  await page.locator('#spacesOpen').click();await page.locator('#spaceInbox').click();
   await page.locator('#homeSessions [data-pane="laptop/one"]').click();
   await page.locator('#crewPanel summary').first().click();
   await page.getByText('worker-canonical-full-id',{exact:true}).waitFor();
@@ -291,7 +294,7 @@ try{
   assert.match(await page.locator('#target').innerText(),/laptop/);
   await page.locator('#draft').fill('message for exact remote parent');await page.locator('#sendEnter').click();
   await page.waitForFunction(()=>document.querySelector('#sendEnter').disabled);
-  await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();await page.getByLabel('Dashboard host',{exact:true}).selectOption('desk');
+  await page.locator('#spacesOpen').click();await page.locator('#spaceInbox').click();await page.getByLabel('Dashboard host',{exact:true}).selectOption('desk');
   await page.locator('#homeSessions [data-pane="desk/one"]').click();
   await page.locator('#draft').fill('local draft survives');
   assert.equal(JSON.parse(requests.filter(r=>r.path==='/api/send').at(-1).body).pane,'laptop/one');

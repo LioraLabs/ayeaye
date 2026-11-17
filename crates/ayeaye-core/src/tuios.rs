@@ -470,6 +470,21 @@ pub struct Started {
     pub waits: Option<String>,
 }
 
+/// The session and window `tuios worktree new --json` names, when it names
+/// them: its shape is tuios's, so anything unrecognized is just "unknown".
+pub fn worktree_started(text: &str) -> (Option<String>, Option<String>) {
+    let Ok(v) = json::parse(text) else {
+        return (None, None);
+    };
+    let first = |names: [&str; 2]| {
+        names
+            .iter()
+            .find_map(|name| v.get(name).and_then(Value::text))
+            .map(str::to_string)
+    };
+    (first(["session", "name"]), first(["window_id", "window"]))
+}
+
 /// Read the JSON of `start-agent` or `delegate`. A blocked start still has a
 /// pane, so it is a `Started` with `waits`; JSON without a `window_id` is
 /// refused, because there is no pane to name. `start-agent` says `outcome`,
@@ -624,6 +639,15 @@ pub fn inbox_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worktree_answer_names_what_it_names_and_nothing_else() {
+        assert_eq!(
+            worktree_started(r#"{"name":"x-1","window_id":"w"}"#),
+            (Some("x-1".into()), Some("w".into()))
+        );
+        assert_eq!(worktree_started("not json"), (None, None));
+    }
 
     const AGENTS: &str = include_str!("../../../tests/fixtures/tuios/list-agents.json");
     const ATTENTION: &str = include_str!("../../../tests/fixtures/tuios/list-attention.json");

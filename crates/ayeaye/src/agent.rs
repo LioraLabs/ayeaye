@@ -90,7 +90,7 @@ pub async fn spawn(settings: &Settings, body: &[u8]) -> Answered {
         None => {
             settings
                 .tuios
-                .start_agent(agent, &session, dir, &prompt)
+                .start_agent(agent, &session, dir, None, &prompt)
                 .await
         }
         Some(named) => match tuios::resolve(settings, named).await {
@@ -133,6 +133,78 @@ pub async fn spawn(settings: &Settings, body: &[u8]) -> Answered {
         agent,
         started.waits.as_deref(),
     ))
+}
+
+/// Start work on one ticket: claim its open TuiOS task card with a new agent,
+/// or else make a worktree for it. One call, one TuiOS action.
+///
+/// `{"key": "PROJ-12", "dir": "/abs/repo"}`.
+pub async fn start(settings: &Settings, body: &[u8]) -> Answered {
+    let Some(request) = Request::read(body) else {
+        return Answered::refused(bad_request::BAD_JSON);
+    };
+    let key = request.field("key").unwrap_or_default();
+    if !ayeaye_core::board::is_issue_key(key) {
+        return Answered::refused(refused::not_a_ticket(key));
+    }
+    let dir = request.field("dir").unwrap_or_default();
+    if dir.is_empty() || !is_dir(dir).await {
+        return Answered::refused(refused::NO_SUCH_DIRECTORY);
+    }
+    let prompt = match agent::prompt(&format!("complete-issue {key}")) {
+        Ok(prompt) => prompt,
+        Err(said) => return Answered::refused(said),
+    };
+    let claude = agent::agent("claude").expect("claude is an allowed agent");
+    let here = settings.peers.here().name();
+    // A card list that cannot be read is not "no card": starting a worktree
+    // beside an open card would split the ticket's work.
+    let cards = match settings
+        .tuios
+        .ask(&["task", "ls", "--all-sessions", "--json"])
+        .await
+        .map_err(|trouble| trouble.to_string())
+        .and_then(|said| ayeaye_core::hierarchy::task_cards(&said))
+    {
+        Ok(cards) => cards,
+        Err(said) => return Answered::refused(said),
+    };
+    if let Some(card) = ayeaye_core::hierarchy::card_to_start(&cards, key) {
+        let started = settings
+            .tuios
+            .start_agent(claude, &card.session, dir, Some(&card.id), &prompt)
+            .await;
+        return match started {
+            Ok(started) => {
+                let pane = ayeaye_core::peer::PaneId::new(here.clone(), &started.window)
+                    .map(|pane| json::string(&pane.qualified()));
+                Answered::done(format!(
+                    "{{\"via\":\"task\",\"session\":{},\"pane\":{}}}",
+                    json::string(&started.session),
+                    pane.unwrap_or_else(|_| "null".to_string())
+                ))
+            }
+            Err(trouble) => Answered::refused(trouble.to_string()),
+        };
+    }
+    match settings
+        .tuios
+        .worktree_new(&key.to_lowercase(), dir, claude, &prompt)
+        .await
+    {
+        Ok(said) => {
+            let (session, window) = ayeaye_core::tuios::worktree_started(&said);
+            let pane = window
+                .and_then(|id| ayeaye_core::peer::PaneId::new(here.clone(), &id).ok())
+                .map(|pane| json::string(&pane.qualified()));
+            Answered::done(format!(
+                "{{\"via\":\"worktree\",\"session\":{},\"pane\":{}}}",
+                session.as_deref().map_or("null".to_string(), json::string),
+                pane.unwrap_or_else(|| "null".to_string())
+            ))
+        }
+        Err(trouble) => Answered::refused(trouble.to_string()),
+    }
 }
 
 /// Kill one pane, if it is a pane this server just listed.

@@ -34,6 +34,10 @@ pub enum Route {
     Send,
     /// Start an agent in a new pane.
     Spawn,
+    /// Start work on one ticket through TuiOS.
+    Start,
+    /// The tickets that are ready, across the milestones agents work in.
+    Ready,
     /// Kill one pane.
     Kill,
     /// A clip of audio, transcribed and cleaned up.
@@ -104,6 +108,10 @@ pub const SEND: &str = "/api/send";
 /// Starting an agent; also where a confirmed Butler spawn goes. A write, so
 /// the gate below refuses it without a token whatever the route table says.
 pub const SPAWN: &str = "/api/spawn";
+/// Starting work on one ticket; a write, gated like [`SPAWN`].
+pub const START: &str = "/api/start";
+/// The ready tickets of the milestones agents work in.
+pub const READY: &str = "/api/ready";
 
 /// Killing a pane. The same, and the one endpoint here that destroys
 /// something; also where a confirmed Butler close goes.
@@ -213,6 +221,8 @@ pub fn resolve(path: &str, has_token_query: bool) -> Route {
             ANSWER => Route::Answer,
             SEND => Route::Send,
             SPAWN => Route::Spawn,
+            START => Route::Start,
+            READY => Route::Ready,
             KILL => Route::Kill,
             DICTATE => Route::Dictate,
             VOICE => Route::Voice,
@@ -260,6 +270,8 @@ pub fn gate(method: &str, route: Route) -> Gate {
         | Route::Answer
         | Route::Send
         | Route::Spawn
+        | Route::Start
+        | Route::Ready
         | Route::Kill
         | Route::Dictate
         | Route::Voice
@@ -480,6 +492,18 @@ mod tests {
         // Only that path, so a neighbouring endpoint cannot arrive by accident.
         assert_eq!(resolve("/api/spawn/now", false), Route::Api);
         assert_eq!(resolve("/api/spawner", false), Route::Api);
+    }
+
+    #[test]
+    fn start_and_ready_are_routes_and_need_a_token() {
+        assert_eq!(resolve("/api/start", false), Route::Start);
+        assert_eq!(resolve("/api/ready", false), Route::Ready);
+        for route in [Route::Start, Route::Ready] {
+            for method in ["GET", "HEAD", "POST"] {
+                assert_eq!(gate(method, route), Gate::Token);
+            }
+        }
+        assert_eq!(resolve("/api/starts", false), Route::Api);
     }
 
     // AYEAYE-51 — and killing one. Its own route for the same reason: the

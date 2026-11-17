@@ -271,6 +271,49 @@ pub async fn body(settings: &Settings, hub: &crate::hub::Hub) -> String {
     }
 }
 
+/// The `/api/ready` body: the ready tickets of every milestone an agent works
+/// in, each with the directory of that milestone's shallowest agent.
+pub async fn ready(settings: &Settings) -> String {
+    let cards = cards(settings).await.unwrap_or_default();
+    let agents = match settings.tuios.latest() {
+        Some(snapshot) => snapshot.agents.clone(),
+        None => settings.tuios.agents().await.unwrap_or_default(),
+    };
+    let cwd = |card: &Card| {
+        agents
+            .iter()
+            .find(|agent| agent.window == card.pane.id.pane())
+            .map_or("", |agent| agent.cwd.as_str())
+    };
+    let pairs = hierarchy::ready_pairs(
+        cards
+            .iter()
+            .filter_map(|card| Some((card.tree.as_ref()?, cwd(card)))),
+    );
+    let mut groups = Vec::new();
+    for pair in pairs {
+        let rows = settings.cliban.ready(&pair.0, &pair.1).await;
+        groups.push((pair, rows));
+    }
+    let rows = groups.iter().flat_map(|((project, milestone, dir), rows)| {
+        rows.iter().map(move |row| {
+            let priority = row.priority.as_deref().map_or(String::new(), |p| {
+                format!(",\"priority\":{}", ayeaye_core::json::string(p))
+            });
+            let s = ayeaye_core::json::string;
+            format!(
+                "{{\"key\":{},\"title\":{},\"project\":{},\"milestone\":{},\"dir\":{}{priority}}}",
+                s(&row.key),
+                s(&row.title),
+                s(project),
+                s(milestone),
+                s(dir)
+            )
+        })
+    });
+    format!("{{\"tickets\":[{}]}}", rows.collect::<Vec<_>>().join(","))
+}
+
 /// The overview's snapshots, followed by changed snapshots and heartbeats.
 ///
 /// Each data frame is exactly [`body`]'s JSON rather than a second shape for

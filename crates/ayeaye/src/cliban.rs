@@ -50,6 +50,35 @@ pub struct Cliban {
     /// Recent issue lookups, so the overview's once-a-second poll does not run
     /// cliban once a second per agent. Shared by clones.
     lookups: Arc<Mutex<HashMap<String, (Instant, Option<Issue>)>>>,
+    /// Recent ready lists, by project and milestone. Shared by clones.
+    readies: Arc<Mutex<HashMap<(String, String), (Instant, Vec<ReadyRow>)>>>,
+}
+
+/// One row of `cliban issue ls --ready --json`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadyRow {
+    pub key: String,
+    pub title: String,
+    pub priority: Option<String>,
+}
+
+/// Read that NDJSON, one row per line. A line that is not an object with a
+/// key is skipped, so one odd row costs itself and not the list.
+pub fn ready_rows(text: &str) -> Vec<ReadyRow> {
+    use ayeaye_core::json::{self, Value};
+    text.lines()
+        .filter_map(|line| {
+            let row = json::parse(line).ok()?;
+            let text_of = |name: &str| row.get(name).and_then(Value::text);
+            Some(ReadyRow {
+                key: text_of("key")
+                    .filter(|key| ayeaye_core::board::is_issue_key(key))?
+                    .to_string(),
+                title: text_of("title").unwrap_or("").to_string(),
+                priority: text_of("priority").map(str::to_string),
+            })
+        })
+        .collect()
 }
 
 /// An issue's key and milestone, as far as the overview needs one.
@@ -67,6 +96,7 @@ impl Cliban {
             program,
             timeout: TIMEOUT,
             lookups: Arc::default(),
+            readies: Arc::default(),
         }
     }
 
@@ -91,6 +121,31 @@ impl Cliban {
             &["issue", "show", key, "--json"],
         )
         .await
+    }
+
+    /// The ready tickets of one milestone, cached for [`LOOKUP_TTL`]. A cliban
+    /// that fails or runs past [`LOOKUP_LIMIT`] is no rows, cached like rows.
+    pub async fn ready(&self, project: &str, milestone: &str) -> Vec<ReadyRow> {
+        let slot = (project.to_string(), milestone.to_string());
+        if let Ok(readies) = self.readies.lock()
+            && let Some((at, rows)) = readies.get(&slot)
+            && at.elapsed() < LOOKUP_TTL
+        {
+            return rows.clone();
+        }
+        let args = [
+            "issue", "ls", "--ready", "-p", project, "-m", milestone, "--json",
+        ];
+        let rows = tokio::time::timeout(LOOKUP_LIMIT, self.run_in(None, &args, None))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .map(|out| ready_rows(&out))
+            .unwrap_or_default();
+        if let Ok(mut readies) = self.readies.lock() {
+            readies.insert(slot, (Instant::now(), rows.clone()));
+        }
+        rows
     }
 
     /// One cached lookup. A failure is cached like an answer: a pane outside
@@ -381,5 +436,21 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+}
+
+#[cfg(test)]
+mod ready_tests {
+    use super::ready_rows;
+
+    #[test]
+    fn ready_rows_skip_lines_that_are_not_tickets() {
+        let rows = ready_rows(
+            "{\"key\":\"X-1\",\"title\":\"One\",\"priority\":\"high\"}\nnoise\n{\"key\":\"nope\"}\n{\"key\":\"X-2\",\"title\":\"Two\"}\n",
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].priority.as_deref(), Some("high"));
+        assert_eq!(rows[1].priority, None);
+        assert!(ready_rows("").is_empty());
     }
 }

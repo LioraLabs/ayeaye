@@ -4421,3 +4421,111 @@ async fn a_delegated_task_cannot_be_empty_and_a_dash_cannot_be_a_flag() {
     let delegate = calls.iter().find(|call| call[0] == "delegate").unwrap();
     assert_eq!(delegate[1], " --force it", "{delegate:?}");
 }
+
+/// A server whose tuios answers `task ls` with `cards`, and logs its argv.
+async fn server_on_start_tuios(what: &str, cards: &str) -> (Server, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch().join(format!("tuios-{what}"));
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let log = dir.join("argv.log");
+    let _ = std::fs::remove_file(&log);
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/tuios");
+    let script = dir.join("tuios");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{log}'\necho --- >> '{log}'\ncase \"$1\" in\n  list-agents) echo '{{\"agents\":[]}}' ;;\n  list-attention) echo '{{\"items\":[]}}' ;;\n  task) echo '{cards}' ;;\n  start-agent) cat '{start}' ;;\n  worktree) echo '{{\"session\":\"x-1\",\"window_id\":\"6084c1fd-cdda-4cf6-a155-1a482036692b\"}}' ;;\nesac\n",
+            log = log.display(),
+            start = fixtures.join("start-agent.json").display(),
+        ),
+    )
+    .expect("a fake tuios");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    let mut settings = settings_on_port(0);
+    settings.tuios =
+        ayeaye::tuios::Tuios::spelled(&[script.to_str().expect("a path")], Duration::from_secs(5));
+    (Server::start(settings).await, log)
+}
+
+#[tokio::test]
+async fn start_claims_the_open_task_card_for_the_key() {
+    let cards = r#"{"tasks":[{"id":"t3","session":"s3","title":"X-1: do it","stage":"todo","blocked":null,"holder":null}]}"#;
+    let (server, log) = server_on_start_tuios("start-task", cards).await;
+    let dir = project_dir("ayeaye-start-task");
+    let answer = server
+        .post_as_us("/api/start", &format!(r#"{{"key":"X-1","dir":"{dir}"}}"#))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    assert_eq!(
+        answer.body_text(),
+        r#"{"via":"task","session":"ay187probe","pane":"desktop/6084c1fd-cdda-4cf6-a155-1a482036692b"}"#
+    );
+    assert!(
+        tuios_was_asked(
+            &log,
+            &[
+                "start-agent",
+                "claude",
+                "--session=s3",
+                &format!("--cwd={dir}"),
+                "--task=t3",
+                "--ready-timeout=20000",
+                "--json",
+                "--",
+                "complete-issue X-1"
+            ]
+        ),
+        "{:?}",
+        tuios_calls(&log)
+    );
+    assert!(!tuios_ran(&log, "worktree"));
+}
+
+#[tokio::test]
+async fn start_without_a_card_makes_a_worktree() {
+    let (server, log) = server_on_start_tuios("start-worktree", r#"{"tasks":[]}"#).await;
+    let dir = project_dir("ayeaye-start-worktree");
+    let answer = server
+        .post_as_us("/api/start", &format!(r#"{{"key":"X-1","dir":"{dir}"}}"#))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    assert_eq!(
+        answer.body_text(),
+        r#"{"via":"worktree","session":"x-1","pane":"desktop/6084c1fd-cdda-4cf6-a155-1a482036692b"}"#
+    );
+    assert!(
+        tuios_was_asked(
+            &log,
+            &[
+                "worktree",
+                "new",
+                "x-1",
+                &format!("--repo={dir}"),
+                "--agent=claude",
+                "--detach",
+                "--prompt=complete-issue X-1",
+                "--json"
+            ]
+        ),
+        "{:?}",
+        tuios_calls(&log)
+    );
+}
+
+#[tokio::test]
+async fn start_refuses_a_non_key_or_missing_dir_without_running_tuios() {
+    let (server, log) = server_on_start_tuios("start-refuse", r#"{"tasks":[]}"#).await;
+    let dir = project_dir("ayeaye-start-refuse");
+    for body in [
+        format!(r#"{{"key":"not a key","dir":"{dir}"}}"#),
+        r#"{"key":"X-1","dir":"/nonexistent/dir"}"#.to_string(),
+        r#"{"dir":"/tmp"}"#.to_string(),
+    ] {
+        let answer = server.post_as_us("/api/start", &body).await;
+        assert_eq!(answer.status, 400, "{body}: {}", answer.body_text());
+        assert!(answer.body_text().contains("error"));
+    }
+    assert!(tuios_calls(&log).is_empty(), "{:?}", tuios_calls(&log));
+    assert_eq!(server.request("GET", "/api/start", &[]).await.status, 401);
+}

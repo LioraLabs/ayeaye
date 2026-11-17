@@ -238,6 +238,47 @@ pub fn issue(text: &str) -> Option<(String, Option<String>)> {
     Some((key, milestone))
 }
 
+/// The open card Start should claim for `key`: it names the ticket, nobody
+/// holds it, it is not blocked, and it is not finished.
+pub fn card_to_start<'a>(cards: &'a [TaskCard], key: &str) -> Option<&'a TaskCard> {
+    cards.iter().find(|card| {
+        ticket_in(&card.title) == Some(key)
+            && card.holder.is_none()
+            && !card.blocked
+            && !matches!(card.stage.as_str(), "done" | "shipped")
+    })
+}
+
+/// Each distinct (project, milestone) among `agents` (place, cwd) with the cwd of
+/// the shallowest agent in it, first on a tie. No milestone, no pair.
+pub fn ready_pairs<'a>(
+    agents: impl Iterator<Item = (&'a Place, &'a str)>,
+) -> Vec<(String, String, String)> {
+    let mut found: Vec<(String, String, String, usize)> = Vec::new();
+    for (place, cwd) in agents {
+        let (Some(project), Some(milestone)) = (&place.project, &place.milestone) else {
+            continue;
+        };
+        if cwd.is_empty() {
+            continue;
+        }
+        match found
+            .iter_mut()
+            .find(|f| (&f.0, &f.1) == (project, milestone))
+        {
+            Some(f) if place.depth < f.3 => (f.2, f.3) = (cwd.to_string(), place.depth),
+            Some(_) => {}
+            None => found.push((
+                project.clone(),
+                milestone.clone(),
+                cwd.to_string(),
+                place.depth,
+            )),
+        }
+    }
+    found.into_iter().map(|(p, m, d, _)| (p, m, d)).collect()
+}
+
 /// The project a ticket key belongs to: its prefix.
 pub fn project_of(key: &str) -> Option<&str> {
     key.split_once('-').map(|(project, _)| project)
@@ -308,6 +349,46 @@ pub fn object(place: &Place) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tcard(title: &str, stage: &str, blocked: bool, holder: Option<&str>) -> TaskCard {
+        TaskCard {
+            id: "t3".into(),
+            session: "s".into(),
+            title: title.into(),
+            stage: stage.into(),
+            blocked,
+            holder: holder.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn start_claims_only_an_open_unheld_card_for_the_key() {
+        let cards = vec![
+            tcard("X-1: held", "doing", false, Some("w")),
+            tcard("X-1: blocked", "todo", true, None),
+            tcard("X-1: done", "done", false, None),
+            tcard("X-1: shipped", "shipped", false, None),
+            tcard("X-2: other", "todo", false, None),
+        ];
+        assert_eq!(card_to_start(&cards, "X-1"), None);
+        let mut cards = cards;
+        cards.push(tcard("X-1: open", "plan", false, None));
+        assert_eq!(card_to_start(&cards, "X-1").unwrap().title, "X-1: open");
+        assert_eq!(card_to_start(&cards, "X-3"), None);
+    }
+
+    #[test]
+    fn ready_pairs_take_the_shallowest_agents_dir() {
+        let at = |m: Option<&str>, depth| Place {
+            project: Some("X".into()),
+            milestone: m.map(str::to_string),
+            depth,
+            ..Place::default()
+        };
+        let (deep, root, none) = (at(Some("M"), 2), at(Some("M"), 0), at(None, 0));
+        let pairs = ready_pairs([(&deep, "/deep"), (&root, "/root"), (&none, "/n")].into_iter());
+        assert_eq!(pairs, vec![("X".into(), "M".into(), "/root".into())]);
+    }
 
     const CARDS: &str = include_str!("../../../tests/fixtures/tuios/task-ls.json");
 

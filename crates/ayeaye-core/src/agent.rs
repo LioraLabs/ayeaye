@@ -226,6 +226,11 @@ pub mod refused {
         format!("{host} is another machine, and reaching one is not built yet")
     }
 
+    /// Start was given something that is not a ticket key.
+    pub fn not_a_ticket(key: &str) -> String {
+        format!("{key:?} is not a ticket key")
+    }
+
     /// A prompt holding a control character that collapsing whitespace left.
     pub const CONTROL_IN_PROMPT: &str = "the prompt cannot carry control characters";
 

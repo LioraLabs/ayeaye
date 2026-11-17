@@ -283,6 +283,7 @@ async fn handle(
             | Route::Answer
             | Route::Send
             | Route::Spawn
+            | Route::Start
             | Route::Kill
             | Route::FilesResolve
     ) && method == Method::POST
@@ -438,6 +439,13 @@ async fn handle(
             Ok(bytes) => answered(crate::agent::spawn(&settings, &bytes).await),
             Err(response) => response,
         },
+        Route::Start if method == Method::POST => match body_bytes(body).await {
+            Ok(bytes) => answered(crate::agent::start(&settings, &bytes).await),
+            Err(response) => response,
+        },
+        Route::Ready if method == Method::GET || method == Method::HEAD => {
+            json_owned(StatusCode::OK, crate::overview::ready(&settings).await)
+        }
         Route::Kill if method == Method::POST => match body_bytes(body).await {
             Ok(bytes) => answered(crate::agent::kill(&settings, &bytes).await),
             Err(response) => response,
@@ -471,6 +479,8 @@ async fn handle(
         | Route::Answer
         | Route::Send
         | Route::Spawn
+        | Route::Start
+        | Route::Ready
         | Route::Kill
         | Route::Dictate
         | Route::Voice
