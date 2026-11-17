@@ -18,6 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use tokio::sync::mpsc;
 
+use ayeaye_core::hierarchy::{self, Place};
 use ayeaye_core::overview::{self, Card};
 use ayeaye_core::prompt;
 use ayeaye_core::session::Session;
@@ -385,10 +386,18 @@ pub(crate) async fn cards(settings: &Settings) -> Result<Vec<Card>, Trouble> {
     // TuiOS's failure is logged and costs only its own cards; a tmux failure
     // is still the error unless TuiOS has cards to show.
     let tuios: Vec<Card> = match settings.tuios.agents().await {
-        Ok(agents) => agents
-            .iter()
-            .filter_map(|agent| ayeaye_core::tuios::card(here, agent))
-            .collect(),
+        Ok(agents) => {
+            let places = places(settings, &agents).await;
+            agents
+                .iter()
+                .zip(places)
+                .filter_map(|(agent, place)| {
+                    let mut card = ayeaye_core::tuios::card(here, agent)?;
+                    card.tree = Some(place);
+                    Some(card)
+                })
+                .collect()
+        }
         Err(trouble) => {
             eprintln!("ayeaye: {trouble}");
             Vec::new()
@@ -409,6 +418,65 @@ pub(crate) async fn cards(settings: &Settings) -> Result<Vec<Card>, Trouble> {
     cards.extend(tuios);
     overview::order(&mut cards);
     Ok(cards)
+}
+
+/// Each TuiOS agent's place, in `agents`' order: the tree from the same
+/// `list-agents` answer, its task card, and its ticket, milestone and PR.
+///
+/// The ticket comes from the card's title when it names one, else from the
+/// branch checked out in the agent's directory. The PR is the agent's `pr`
+/// meta (with `pr_state`), the line the TuiOS rail draws. A failed `task ls`
+/// or cliban costs only those fields, never the card.
+async fn places(settings: &Settings, agents: &[ayeaye_core::tuios::Agent]) -> Vec<Place> {
+    let here = settings.peers.here().name();
+    if agents.is_empty() {
+        return Vec::new();
+    }
+    let cards = match settings
+        .tuios
+        .ask(&["task", "ls", "--all-sessions", "--json"])
+        .await
+    {
+        Ok(said) => hierarchy::task_cards(&said).unwrap_or_else(|why| {
+            eprintln!("ayeaye: tuios task ls: {why}");
+            Vec::new()
+        }),
+        Err(trouble) => {
+            eprintln!("ayeaye: {trouble}");
+            Vec::new()
+        }
+    };
+    let mut places = hierarchy::tree(here, agents);
+    // shortcut: lookups run one after another; each is cached for
+    // cliban::LOOKUP_TTL, so only a poll that meets a new directory pays.
+    for (agent, place) in agents.iter().zip(places.iter_mut()) {
+        let task = cards
+            .iter()
+            .find(|card| card.holder.as_deref() == Some(agent.window.as_str()))
+            .cloned();
+        let issue = match task.as_ref().and_then(|t| hierarchy::ticket_in(&t.title)) {
+            Some(key) => settings.cliban.issue(key).await,
+            None if !agent.cwd.is_empty() => settings.cliban.issue_in(&agent.cwd).await,
+            None => None,
+        };
+        // A key the card names stands even when cliban cannot say more.
+        let named = task.as_ref().and_then(|t| hierarchy::ticket_in(&t.title));
+        if let Some((key, milestone)) = issue.or(named.map(|key| (key.to_string(), None))) {
+            place.project = hierarchy::project_of(&key).map(str::to_string);
+            place.milestone = milestone;
+            place.ticket = Some(key);
+        }
+        let meta = |name: &str| {
+            agent
+                .meta
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str())
+        };
+        place.pr = meta("pr").and_then(|url| hierarchy::pr(url, meta("pr_state")));
+        place.task = task;
+    }
+    places
 }
 
 /// One pane's three answers, gathered.

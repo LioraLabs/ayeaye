@@ -6,7 +6,9 @@
 //! the effect: a program, some arguments, and a bounded wait. What the output
 //! means is `ayeaye_core::board`'s.
 
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// How long cliban gets to answer.
 ///
@@ -45,14 +47,79 @@ pub struct Cliban {
     /// How long it gets. A field rather than a constant read inside, so a test
     /// can observe the timeout without waiting out the real one.
     pub timeout: Duration,
+    /// Recent issue lookups, so the overview's once-a-second poll does not run
+    /// cliban once a second per agent. Shared by clones.
+    lookups: Arc<Mutex<HashMap<String, (Instant, Option<Issue>)>>>,
 }
+
+/// An issue's key and milestone, as far as the overview needs one.
+pub type Issue = (String, Option<String>);
+
+/// How long a lookup answer, found or not, is reused.
+pub const LOOKUP_TTL: Duration = Duration::from_secs(30);
+
+/// How long one overview lookup may take before it counts as "no issue".
+pub const LOOKUP_LIMIT: Duration = Duration::from_secs(2);
 
 impl Cliban {
     pub fn new(program: String) -> Cliban {
         Cliban {
             program,
             timeout: TIMEOUT,
+            lookups: Arc::default(),
         }
+    }
+
+    /// The issue for the git branch checked out in `dir` (`issue current`).
+    pub async fn issue_in(&self, dir: &str) -> Option<Issue> {
+        self.lookup(
+            format!("dir:{dir}"),
+            Some(dir),
+            &["issue", "current", "--json"],
+        )
+        .await
+    }
+
+    /// The issue `key` names (`issue show`).
+    pub async fn issue(&self, key: &str) -> Option<Issue> {
+        if !ayeaye_core::board::is_issue_key(key) {
+            return None;
+        }
+        self.lookup(
+            format!("key:{key}"),
+            None,
+            &["issue", "show", key, "--json"],
+        )
+        .await
+    }
+
+    /// One cached lookup. A failure is cached like an answer: a pane outside
+    /// any ticket branch is the common case, and asking again each poll would
+    /// cost the same every time.
+    async fn lookup(&self, slot: String, dir: Option<&str>, args: &[&str]) -> Option<Issue> {
+        {
+            let mut lookups = self.lookups.lock().ok()?;
+            if let Some((at, hit)) = lookups.get(&slot)
+                && at.elapsed() < LOOKUP_TTL
+            {
+                return hit.clone();
+            }
+            // Claimed before the run: a poll or sweep arriving meanwhile reads
+            // "nothing yet" instead of starting a second cliban for the slot.
+            lookups.insert(slot.clone(), (Instant::now(), None));
+        }
+        // The overview polls each second, so a slow cliban costs this lookup,
+        // not the poll: it is cut at LOOKUP_LIMIT (the child dies on drop).
+        let found = tokio::time::timeout(LOOKUP_LIMIT, self.run_in(dir, args, None))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .and_then(|out| ayeaye_core::hierarchy::issue(&out));
+        self.lookups
+            .lock()
+            .ok()?
+            .insert(slot, (Instant::now(), found.clone()));
+        found
     }
 
     /// Run it, and return its stdout or a reason.
@@ -77,8 +144,21 @@ impl Cliban {
         args: &[&str],
         input: Option<&str>,
     ) -> Result<String, Failed> {
+        self.run_in(None, args, input).await
+    }
+
+    /// [`run_with_input`](Self::run_with_input), from directory `dir` when given.
+    async fn run_in(
+        &self,
+        dir: Option<&str>,
+        args: &[&str],
+        input: Option<&str>,
+    ) -> Result<String, Failed> {
         let said = |why: String| Failed::Said(why);
         let mut command = tokio::process::Command::new(&self.program);
+        if let Some(dir) = dir {
+            command.current_dir(dir);
+        }
         command
             .args(args)
             .stdin(if input.is_some() {
@@ -260,6 +340,37 @@ mod tests {
                 .is_err()
         );
         assert!(!log.exists());
+    }
+
+    #[tokio::test]
+    async fn issue_lookups_run_in_the_directory_and_are_cached() {
+        let (c, log) = fakes::cliban(
+            "current",
+            r#"echo "$PWD" >> "$(dirname "$0")/dirs"; echo '{"key":"TST-3","milestone":"M"}'"#,
+        );
+        let dir = std::env::temp_dir();
+        let dir = dir.to_str().unwrap();
+        let want = Some(("TST-3".to_string(), Some("M".to_string())));
+        assert_eq!(c.issue_in(dir).await, want);
+        assert_eq!(c.clone().issue_in(dir).await, want);
+        let dirs = std::fs::read_to_string(log.with_file_name("dirs")).unwrap();
+        assert_eq!(dirs.lines().count(), 1, "the second lookup is cached");
+        assert_eq!(
+            std::fs::canonicalize(dirs.trim()).unwrap(),
+            std::fs::canonicalize(dir).unwrap()
+        );
+        assert_eq!(c.issue("not a key").await, None);
+    }
+
+    #[tokio::test]
+    async fn a_slow_lookup_is_cut_short_and_not_run_twice() {
+        let (c, log) = fakes::cliban("slow", r#"echo x >> "$(dirname "$0")/runs"; sleep 5"#);
+        let started = std::time::Instant::now();
+        let (a, b) = tokio::join!(c.issue("TST-1"), c.issue("TST-1"));
+        assert_eq!((a, b), (None, None));
+        assert!(started.elapsed() < std::time::Duration::from_secs(4));
+        let runs = std::fs::read_to_string(log.with_file_name("runs")).unwrap();
+        assert_eq!(runs.lines().count(), 1, "one cliban for one slot");
     }
 
     #[tokio::test]

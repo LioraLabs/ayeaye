@@ -323,6 +323,7 @@ mod tests {
             }),
             risk: None,
             summary: None,
+            tree: None,
         }
     }
 

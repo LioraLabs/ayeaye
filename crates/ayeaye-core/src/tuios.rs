@@ -85,7 +85,11 @@ fn link(v: &Value, name: &str) -> Option<Link> {
 
 /// The envelope check shared by both lists: JSON, `success` not false, and the
 /// array under `key`.
-fn list<'a>(text: &str, key: &str, parsed: &'a mut Option<Value>) -> Result<&'a [Value], String> {
+pub(crate) fn list<'a>(
+    text: &str,
+    key: &str,
+    parsed: &'a mut Option<Value>,
+) -> Result<&'a [Value], String> {
     let value = json::parse(text).map_err(|e| format!("tuios output is not JSON: {e:?}"))?;
     if value.get("success").is_some_and(|s| !s.truthy()) {
         let said = value
@@ -242,6 +246,7 @@ pub fn card(host: &HostName, agent: &Agent) -> Option<Card> {
         prompt: None,
         risk: None,
         summary: None,
+        tree: None,
     })
 }
 

@@ -1,0 +1,462 @@
+//! Where each TuiOS agent sits: its place in the agent tree, its task card,
+//! and what the board says about its work.
+//!
+//! The tree is TuiOS's `parent`/`root` links, read over one `list-agents`
+//! answer. A link to a window that answer does not list is a closed agent: it
+//! stays in the chain, marked gone, so its children keep their place.
+
+use crate::json::{self, Value};
+use crate::peer::{HostName, PaneId};
+use crate::tuios::{self, Agent, Link};
+
+/// TuiOS stops a chain at this many agents; a walk never goes further, so a
+/// malformed answer with a cycle still ends.
+pub const DEPTH: usize = 8;
+
+/// One TuiOS task card, as `tuios task ls --json` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskCard {
+    pub id: String,
+    pub session: String,
+    pub title: String,
+    /// todo|plan|doing|verify|review|shipped|done.
+    pub stage: String,
+    pub blocked: bool,
+    /// The window holding it, when a pane does.
+    pub holder: Option<String>,
+}
+
+/// Read `tuios task ls --json` (with or without `--all-sessions`). A card
+/// without an id is skipped.
+pub fn task_cards(text: &str) -> Result<Vec<TaskCard>, String> {
+    let mut slot = None;
+    let text_of =
+        |v: &Value, name: &str| v.get(name).and_then(Value::text).unwrap_or("").to_string();
+    Ok(tuios::list(text, "tasks", &mut slot)?
+        .iter()
+        .filter_map(|t| {
+            let id = text_of(t, "id");
+            (!id.is_empty()).then(|| TaskCard {
+                session: text_of(t, "session"),
+                title: text_of(t, "title"),
+                stage: text_of(t, "stage"),
+                // `null` when it is not blocked, an object when it is.
+                blocked: matches!(t.get("blocked"), Some(Value::Map(_))),
+                holder: t
+                    .get("holder")
+                    .map(|h| text_of(h, "window"))
+                    .filter(|w| !w.is_empty()),
+                id,
+            })
+        })
+        .collect())
+}
+
+/// Another agent in the tree, by id; `gone` when `list-agents` no longer lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kin {
+    /// `host/<window>`, the id the overview selects with.
+    pub id: String,
+    pub session: String,
+    pub window: String,
+    pub gone: bool,
+}
+
+/// A pull request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pr {
+    pub number: u64,
+    pub url: String,
+    /// open|merged|closed as the source said it, when it said.
+    pub state: Option<String>,
+}
+
+/// One agent's place: the tree from TuiOS, the rest from its card and the board.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Place {
+    pub project: Option<String>,
+    pub milestone: Option<String>,
+    pub ticket: Option<String>,
+    pub parent: Option<Kin>,
+    pub root: Option<Kin>,
+    /// How many ancestors the chain shows: 0 for a top-level agent.
+    pub depth: usize,
+    /// Nearest first, ending at the root. A gone ancestor ends the walk (its
+    /// own parent is unknown), and the root follows it when that is known.
+    pub ancestors: Vec<Kin>,
+    /// The other agents with the same parent; none for a top-level agent.
+    pub siblings: Vec<String>,
+    pub pr: Option<Pr>,
+    pub task: Option<TaskCard>,
+}
+
+/// The tree part of each agent's [`Place`], in `agents`' order.
+pub fn tree(host: &HostName, agents: &[Agent]) -> Vec<Place> {
+    let id = |window: &str| match PaneId::new(host.clone(), window) {
+        Ok(id) => id.qualified(),
+        Err(_) => format!("{}/{window}", host.as_str()),
+    };
+    let find = |link: &Link| agents.iter().find(|a| a.window == link.window);
+    let kin = |link: &Link| Kin {
+        id: id(&link.window),
+        session: link.session.clone(),
+        window: link.window.clone(),
+        gone: find(link).is_none(),
+    };
+    agents
+        .iter()
+        .map(|agent| {
+            let mut ancestors: Vec<Kin> = Vec::new();
+            let mut next = agent.parent.clone();
+            while let Some(link) = next.take() {
+                if ancestors.len() == DEPTH
+                    || link.window == agent.window
+                    || ancestors.iter().any(|k| k.window == link.window)
+                {
+                    break;
+                }
+                let up = kin(&link);
+                next = find(&link).and_then(|a| a.parent.clone());
+                ancestors.push(up);
+            }
+            if let Some(root) = &agent.root
+                && root.window != agent.window
+                && ancestors.len() < DEPTH
+                && !ancestors.iter().any(|k| k.window == root.window)
+            {
+                ancestors.push(kin(root));
+            }
+            let siblings = match &agent.parent {
+                Some(parent) => agents
+                    .iter()
+                    .filter(|a| {
+                        a.window != agent.window
+                            && a.parent.as_ref().is_some_and(|p| p.window == parent.window)
+                    })
+                    .map(|a| id(&a.window))
+                    .collect(),
+                None => Vec::new(),
+            };
+            Place {
+                parent: agent.parent.as_ref().map(kin),
+                root: agent.root.as_ref().map(kin),
+                depth: ancestors.len(),
+                ancestors,
+                siblings,
+                ..Place::default()
+            }
+        })
+        .collect()
+}
+
+/// The pull request a link names: `…/pull/N` (GitHub) or `…/pulls/N` (Gitea).
+pub fn pr(url: &str, state: Option<&str>) -> Option<Pr> {
+    let path = url.split(['?', '#']).next()?.trim_end_matches('/');
+    let (rest, number) = path.rsplit_once('/')?;
+    if !(rest.ends_with("/pull") || rest.ends_with("/pulls")) {
+        return None;
+    }
+    Some(Pr {
+        number: number.parse().ok()?,
+        url: url.to_string(),
+        state: state.filter(|s| !s.is_empty()).map(str::to_string),
+    })
+}
+
+/// The ticket key a card title starts with ("AYEAYE-188: …" or "AYEAYE-188 …").
+pub fn ticket_in(title: &str) -> Option<&str> {
+    let word = title.split([' ', ':']).next()?;
+    crate::board::is_issue_key(word).then_some(word)
+}
+
+/// The key and milestone out of `cliban issue current|show --json`.
+pub fn issue(text: &str) -> Option<(String, Option<String>)> {
+    let value = json::parse(text).ok()?;
+    let key = value.get("key")?.text()?.to_string();
+    let milestone = value
+        .get("milestone")
+        .and_then(Value::text)
+        .map(str::to_string);
+    Some((key, milestone))
+}
+
+/// The project a ticket key belongs to: its prefix.
+pub fn project_of(key: &str) -> Option<&str> {
+    key.split_once('-').map(|(project, _)| project)
+}
+
+fn named(value: Option<&str>) -> String {
+    value.map_or_else(|| "null".to_string(), json::string)
+}
+
+fn kin_object(kin: &Kin) -> String {
+    format!(
+        "{{\"id\":{},\"session\":{},\"window\":{},\"gone\":{}}}",
+        json::string(&kin.id),
+        json::string(&kin.session),
+        json::string(&kin.window),
+        kin.gone
+    )
+}
+
+fn list(items: impl Iterator<Item = String>) -> String {
+    format!("[{}]", items.collect::<Vec<_>>().join(","))
+}
+
+/// The overview's `tree` member for one agent.
+pub fn object(place: &Place) -> String {
+    let kin = |k: &Option<Kin>| k.as_ref().map_or_else(|| "null".to_string(), kin_object);
+    let pr = place.pr.as_ref().map_or_else(
+        || "null".to_string(),
+        |pr| {
+            format!(
+                "{{\"number\":{},\"url\":{},\"state\":{}}}",
+                pr.number,
+                json::string(&pr.url),
+                named(pr.state.as_deref())
+            )
+        },
+    );
+    let task = place.task.as_ref().map_or_else(
+        || "null".to_string(),
+        |t| {
+            format!(
+                "{{\"id\":{},\"session\":{},\"stage\":{},\"blocked\":{}}}",
+                json::string(&t.id),
+                json::string(&t.session),
+                json::string(&t.stage),
+                t.blocked
+            )
+        },
+    );
+    format!(
+        concat!(
+            "{{\"project\":{},\"milestone\":{},\"ticket\":{},\"parent\":{},\"root\":{},",
+            "\"depth\":{},\"ancestors\":{},\"siblings\":{},\"pr\":{},\"task\":{}}}"
+        ),
+        named(place.project.as_deref()),
+        named(place.milestone.as_deref()),
+        named(place.ticket.as_deref()),
+        kin(&place.parent),
+        kin(&place.root),
+        place.depth,
+        list(place.ancestors.iter().map(kin_object)),
+        list(place.siblings.iter().map(|s| json::string(s))),
+        pr,
+        task,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CARDS: &str = include_str!("../../../tests/fixtures/tuios/task-ls.json");
+
+    fn host() -> HostName {
+        HostName::new("desk").unwrap()
+    }
+
+    /// A window uuid whose last group is `n`.
+    fn w(n: u32) -> String {
+        format!("00000000-0000-4000-8000-{n:012}")
+    }
+
+    fn link(n: u32) -> Link {
+        Link {
+            session: "s".into(),
+            window: w(n),
+        }
+    }
+
+    fn agent(n: u32, parent: Option<u32>, root: Option<u32>) -> Agent {
+        Agent {
+            window: w(n),
+            session: "s".into(),
+            name: format!("a{n}"),
+            state: "idle".into(),
+            last_state: String::new(),
+            blocked_by: String::new(),
+            needs_you: false,
+            ready: true,
+            message: String::new(),
+            cwd: String::new(),
+            harness: "claude-code".into(),
+            agent_session_id: None,
+            parent: parent.map(link),
+            root: root.map(link),
+            meta: vec![],
+            focused: false,
+        }
+    }
+
+    fn windows(kin: &[Kin]) -> Vec<(String, bool)> {
+        kin.iter().map(|k| (k.window.clone(), k.gone)).collect()
+    }
+
+    #[test]
+    fn reads_held_and_blocked_cards() {
+        let cards = task_cards(CARDS).unwrap();
+        assert_eq!(cards.len(), 2);
+        assert_eq!(cards[0].id, "t1");
+        assert!(cards[0].blocked);
+        assert_eq!(cards[0].stage, "doing");
+        assert_eq!(cards[1].id, "t2");
+        assert!(!cards[1].blocked);
+        assert_eq!(
+            cards[1].holder.as_deref(),
+            Some("f0eea839-0948-4bad-860f-618a369b6678")
+        );
+        assert!(task_cards(r#"{"success":false,"message":"no"}"#).is_err());
+        assert!(
+            task_cards(r#"{"tasks":[{"id":"","stage":"todo"}]}"#)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn top_level_agents_have_no_ancestors_or_siblings() {
+        let places = tree(&host(), &[agent(1, None, None), agent(2, None, None)]);
+        assert_eq!(places[0], Place::default());
+        assert_eq!(places[1], Place::default());
+    }
+
+    #[test]
+    fn children_know_parent_root_depth_and_siblings() {
+        let agents = [
+            agent(1, None, None),
+            agent(2, Some(1), Some(1)),
+            agent(3, Some(1), Some(1)),
+            agent(4, Some(2), Some(1)),
+        ];
+        let places = tree(&host(), &agents);
+        assert_eq!(places[1].siblings, vec![format!("desk/{}", w(3))]);
+        assert_eq!(places[2].siblings, vec![format!("desk/{}", w(2))]);
+        assert_eq!(places[3].depth, 2);
+        assert_eq!(
+            windows(&places[3].ancestors),
+            vec![(w(2), false), (w(1), false)]
+        );
+        assert_eq!(
+            places[3].parent.as_ref().unwrap().id,
+            format!("desk/{}", w(2))
+        );
+        assert_eq!(places[3].root.as_ref().unwrap().window, w(1));
+        assert!(places[3].siblings.is_empty());
+    }
+
+    #[test]
+    fn a_closed_parent_stays_in_the_chain_marked_gone() {
+        // 2 closed; 3 and 4 were its children, under root 1.
+        let agents = [
+            agent(1, None, None),
+            agent(3, Some(2), Some(1)),
+            agent(4, Some(2), Some(1)),
+        ];
+        let places = tree(&host(), &agents);
+        let child = &places[1];
+        assert!(child.parent.as_ref().unwrap().gone);
+        assert!(!child.root.as_ref().unwrap().gone);
+        assert_eq!(windows(&child.ancestors), vec![(w(2), true), (w(1), false)]);
+        assert_eq!(child.depth, 2);
+        assert_eq!(child.siblings, vec![format!("desk/{}", w(4))]);
+    }
+
+    #[test]
+    fn an_eight_deep_chain_is_walked_whole() {
+        // 1 is the root; 8 has seven ancestors: the eighth agent of the chain.
+        let agents: Vec<Agent> = (1..=8)
+            .map(|n| agent(n, (n > 1).then(|| n - 1), (n > 1).then_some(1)))
+            .collect();
+        let places = tree(&host(), &agents);
+        let deepest = &places[7];
+        assert_eq!(deepest.depth, 7);
+        assert_eq!(
+            windows(&deepest.ancestors),
+            (1..=7).rev().map(|n| (w(n), false)).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_cycle_ends_the_walk() {
+        let agents = [agent(1, Some(2), None), agent(2, Some(1), None)];
+        let places = tree(&host(), &agents);
+        assert_eq!(windows(&places[0].ancestors), vec![(w(2), false)]);
+    }
+
+    #[test]
+    fn pull_request_links() {
+        let gitea = pr(
+            "https://git.gilbert.haus/alex/ayeaye/pulls/12",
+            Some("open"),
+        )
+        .unwrap();
+        assert_eq!((gitea.number, gitea.state.as_deref()), (12, Some("open")));
+        assert_eq!(
+            pr("https://github.com/o/r/pull/7/", None).unwrap().number,
+            7
+        );
+        assert_eq!(pr("https://github.com/o/r/issues/7", None), None);
+        assert_eq!(pr("not a link", None), None);
+    }
+
+    #[test]
+    fn ticket_keys_in_card_titles() {
+        assert_eq!(
+            ticket_in("AYEAYE-188: Each agent knows"),
+            Some("AYEAYE-188")
+        );
+        assert_eq!(ticket_in("CLI-7 add retry"), Some("CLI-7"));
+        assert_eq!(ticket_in("card two"), None);
+        assert_eq!(
+            issue(r#"{"key":"AYEAYE-188","milestone":"AyeAye on TuiOS","x":1}"#),
+            Some(("AYEAYE-188".into(), Some("AyeAye on TuiOS".into())))
+        );
+        assert_eq!(
+            issue(r#"{"key":"A-1","milestone":null}"#),
+            Some(("A-1".into(), None))
+        );
+        assert_eq!(issue("no issue"), None);
+        assert_eq!(project_of("AYEAYE-188"), Some("AYEAYE"));
+    }
+
+    #[test]
+    fn the_object_names_every_field() {
+        let agents = [agent(1, None, None), agent(2, Some(1), Some(1))];
+        let mut place = tree(&host(), &agents).remove(1);
+        place.project = Some("AYEAYE".into());
+        place.ticket = Some("AYEAYE-188".into());
+        place.pr = pr("https://g/o/r/pulls/3", None);
+        place.task = task_cards(CARDS).unwrap().pop();
+        let v = json::parse(&object(&place)).unwrap();
+        for name in [
+            "project",
+            "milestone",
+            "ticket",
+            "parent",
+            "root",
+            "depth",
+            "ancestors",
+            "siblings",
+            "pr",
+            "task",
+        ] {
+            assert!(v.get(name).is_some(), "{name}");
+        }
+        assert_eq!(v.get("milestone"), Some(&Value::Null));
+        assert_eq!(v.get("depth"), Some(&Value::Number(1.0)));
+        assert_eq!(
+            v.get("pr").unwrap().get("number"),
+            Some(&Value::Number(3.0))
+        );
+        assert_eq!(
+            v.get("task").unwrap().get("stage").and_then(Value::text),
+            Some("doing")
+        );
+        assert_eq!(
+            v.get("parent").unwrap().get("id").and_then(Value::text),
+            Some(format!("desk/{}", w(1)).as_str())
+        );
+    }
+}

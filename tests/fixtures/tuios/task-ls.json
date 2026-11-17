@@ -1,0 +1,47 @@
+{
+  "message": "command executed",
+  "session": "ay188scratch",
+  "success": true,
+  "tasks": [
+    {
+      "at": 1794953041801964000,
+      "blocked": {
+        "at": 1794953044702167300,
+        "by": "shell",
+        "reason": "waiting on key"
+      },
+      "by": "shell",
+      "holder": {
+        "held_at": 1794953044697819100,
+        "name": "Terminal d021afda",
+        "state": "none",
+        "window": "d021afda-3bc2-4c33-9b38-937c8b8614bf"
+      },
+      "id": "t1",
+      "preview": "scratch prompt",
+      "session": "ay188scratch",
+      "stage": "doing",
+      "stage_at": 1794953044697819100,
+      "title": "scratch card one"
+    },
+    {
+      "at": 1794953051738761200,
+      "attachment_count": 1,
+      "blocked": null,
+      "by": "shell",
+      "holder": {
+        "harness": "claude-code",
+        "held_at": 1794953054266530800,
+        "name": "w188",
+        "state": "idle",
+        "window": "f0eea839-0948-4bad-860f-618a369b6678"
+      },
+      "id": "t2",
+      "preview": "p2",
+      "session": "ay188scratch",
+      "stage": "doing",
+      "stage_at": 1794953054266530800,
+      "title": "card two"
+    }
+  ]
+}

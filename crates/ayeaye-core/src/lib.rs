@@ -21,6 +21,7 @@ pub mod drop_feed;
 pub mod files;
 pub mod fit;
 pub mod health;
+pub mod hierarchy;
 pub mod http;
 pub mod identity;
 pub mod json;

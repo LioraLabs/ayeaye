@@ -43,6 +43,9 @@ pub struct Card {
     /// never sets it — the shell computes it afterwards, once, only for the
     /// panes worth the cost, and mutates it in.
     pub summary: Option<String>,
+    /// Where a TuiOS agent sits (tree, card, board); `None` for every other
+    /// pane and for relayed cards, whose spoke already wrote it.
+    pub tree: Option<crate::hierarchy::Place>,
 }
 
 /// One remote host's last complete overview snapshot.
@@ -127,6 +130,7 @@ impl Card {
                 .get("summary")
                 .and_then(json::Value::text)
                 .map(str::to_owned),
+            tree: None,
         })
     }
 
@@ -163,6 +167,7 @@ impl Card {
             prompt,
             risk: None,
             summary: None,
+            tree: None,
         }
     }
 }
@@ -331,7 +336,7 @@ fn card_object(card: &Card) -> String {
         concat!(
             "{{\"id\":{},\"session\":{},\"window\":{},\"name\":{},\"cmd\":{},\"active\":{},",
             "\"kind\":{},\"agent_id\":{},\"state\":{},\"age\":{},\"last\":{},\"prompt\":{},",
-            "\"summary\":{}}}"
+            "\"summary\":{},\"tree\":{}}}"
         ),
         json::string(&pane.id.qualified()),
         json::string(&pane.session),
@@ -355,6 +360,9 @@ fn card_object(card: &Card) -> String {
             None => "null".to_string(),
         },
         named(card.summary.as_deref()),
+        card.tree
+            .as_ref()
+            .map_or_else(|| "null".to_string(), crate::hierarchy::object),
     )
 }
 
@@ -555,9 +563,9 @@ mod tests {
             concat!(
                 r#"{"host":"desktop","panes":["#,
                 r#"{"id":"desktop/%1","session":"work","window":"1","name":"editor","cmd":"claude","active":false,"#,
-                r#""kind":"claude","agent_id":"abcd1234","state":"waiting","age":42,"last":"done — two bugs","prompt":null,"summary":null},"#,
+                r#""kind":"claude","agent_id":"abcd1234","state":"waiting","age":42,"last":"done — two bugs","prompt":null,"summary":null,"tree":null},"#,
                 r#"{"id":"desktop/%0","session":"work","window":"1","name":"editor","cmd":"sh","active":false,"#,
-                r#""kind":null,"agent_id":null,"state":null,"age":null,"last":"","prompt":null,"summary":null}"#,
+                r#""kind":null,"agent_id":null,"state":null,"age":null,"last":"","prompt":null,"summary":null,"tree":null}"#,
                 r#"],"voice":true,"notify":["blocked","waiting"]}"#
             )
         );
