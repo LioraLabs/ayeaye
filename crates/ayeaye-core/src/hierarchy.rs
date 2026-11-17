@@ -207,14 +207,18 @@ pub fn branch_pr(text: &str, branch: &str) -> Option<(String, String)> {
         .map(|(_, url, state)| (url, state))
 }
 
+/// The agent meta keys that hold a PR's url and state.
+pub const PR: &str = "pr";
+pub const PR_STATE: &str = "pr_state";
+
 /// The `set-agent-meta` pairs that bring an agent's meta to this PR, or `None`
 /// when its meta already says it: the feed writes once per change. TuiOS
 /// keeps 80 characters of a value, so that is what is compared.
 pub fn pr_meta_change(meta: &[(String, String)], url: &str, state: &str) -> Option<[String; 2]> {
     let kept = |text: &str| text.chars().take(80).collect::<String>();
     let has = |key: &str, want: &str| meta.iter().any(|(k, v)| k == key && *v == kept(want));
-    (!(has("pr", url) && has("pr_state", state)))
-        .then(|| [format!("pr={url}"), format!("pr_state={state}")])
+    (!(has(PR, url) && has(PR_STATE, state)))
+        .then(|| [format!("{PR}={url}"), format!("{PR_STATE}={state}")])
 }
 
 /// The ticket key a card title starts with ("AYEAYE-188: …" or "AYEAYE-188 …").

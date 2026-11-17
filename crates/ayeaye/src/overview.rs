@@ -560,7 +560,8 @@ async fn places(settings: &Settings, agents: &[ayeaye_core::tuios::Agent]) -> Ve
                 .find(|(key, _)| key == name)
                 .map(|(_, value)| value.as_str())
         };
-        place.pr = meta("pr").and_then(|url| hierarchy::pr(url, meta("pr_state")));
+        place.pr =
+            meta(hierarchy::PR).and_then(|url| hierarchy::pr(url, meta(hierarchy::PR_STATE)));
         place.task = task;
     }
     places
