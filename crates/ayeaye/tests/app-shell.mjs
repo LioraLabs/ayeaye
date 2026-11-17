@@ -207,6 +207,30 @@ try{
   await page.locator('#voiceStart[data-state=listening]').waitFor();
   assert.equal(new URL(page.url()).search,'','talk=1 is dropped so a reload does not re-listen');
   assert.equal(JSON.parse(fs.readFileSync(root+'/share/manifest.webmanifest','utf8')).shortcuts[0].url,'/?talk=1#butler');
+  // A TuiOS agent's place: ancestry rail, sibling strip, PR box, tree tab, quick replies.
+  const kin=n=>({id:'desk/w'+n,session:'s',window:'w'+n,gone:false});
+  const place=(n,parent,extra)=>({project:'cliban',milestone:'Ship it',ticket:null,parent:parent?kin(parent):null,root:parent?kin(1):null,depth:parent?1:0,ancestors:parent?[kin(parent)]:[],siblings:[],pr:null,task:null,...extra});
+  panes.push(
+    {id:'desk/w1',session:'s',window:'',name:'orchestrator',cmd:'claude-code',kind:'claude',state:'delegating',age:5,last:'wave 1',tree:place(1,0,{pr:{number:61,url:'https://git.example/o/r/pulls/61',state:'open'}})},
+    {id:'desk/w2',session:'s',window:'',name:'verifier',cmd:'claude-code',kind:'claude',state:'blocked',age:5,last:'Allow Bash',tree:place(2,1,{ticket:'CLI-1',siblings:['desk/w3'],pr:{number:62,url:'https://git.example/o/r/pulls/62',state:'open'},task:{id:'t',session:'s',stage:'verify',blocked:false}})},
+    {id:'desk/w3',session:'s',window:'',name:'implementer',cmd:'claude-code',kind:'claude',state:'working',age:5,last:'cargo test',tree:place(3,1,{siblings:['desk/w2']})});
+  await page.goto('http://ayeaye.test/?pane=desk%2Fw2');
+  const panel=page.locator('#agentPanel');
+  await panel.getByRole('button',{name:'orchestrator',exact:true}).waitFor();
+  assert.match(await panel.locator('.me').textContent(),/verifier.*needs you · verify/);
+  assert.equal(await panel.getByRole('link',{name:'Gitea ↗'}).getAttribute('href'),'https://git.example/o/r/pulls/62');
+  assert.equal(await panel.getByRole('link',{name:'pull request 61, open'}).count(),1,'ancestor PR chip');
+  assert.equal(await panel.locator('.ap-strip button').count(),3);
+  assert.match(await page.locator('#target').textContent(),/verify/,'stage beside state in the header');
+  await page.locator('#quick').getByRole('button',{name:'continue',exact:true}).click();
+  await page.waitForFunction(()=>/sent "continue"/.test(document.querySelector('#msg').textContent));
+  assert.ok(requests.some(r=>r.path==='/api/send' && JSON.parse(r.body).pane==='desk/w2' && JSON.parse(r.body).text==='continue' && JSON.parse(r.body).enter===true),'quick reply sends with Enter');
+  await panel.getByRole('tab',{name:'tree'}).click();
+  await panel.getByRole('button',{name:'open implementer'}).click();
+  await page.getByLabel('Message s:implementer').waitFor();
+  await page.goto('http://ayeaye.test/?pane=desk%2Ftwo');
+  await page.getByLabel('Message cook:tests').waitFor();
+  assert.equal(await panel.isHidden(),true,'tmux panes have no agent panel');
   assert.deepEqual(errors,[]);
   console.log('PASS: Butler-first shell browser journeys completed.');
 }finally{await browser.close();}
