@@ -1,0 +1,15 @@
+{
+  "kind": "choice",
+  "tool": "AskUserQuestion",
+  "summary": "PR badge",
+  "question": "Where should the PR badge sit in the issue list?",
+  "command": null,
+  "options": [
+    {"key": "1", "label": "Right of the title", "description": "truncate the title by 9 columns", "recommended": true},
+    {"key": "2", "label": "In the state column", "description": "replace the state word with [#62]"},
+    {"key": "3", "label": "Detail pane only", "description": "list stays as it is"},
+    {"key": "5", "label": "Chat about this"}
+  ],
+  "other": {"key": "4", "label": "Type something."},
+  "risk": "desk"
+}

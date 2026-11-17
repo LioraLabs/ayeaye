@@ -305,6 +305,35 @@
   .ask .q{font:12px/1.55 var(--mono);color:var(--fg);white-space:pre-wrap;
     display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;
     overflow:hidden;margin-bottom:10px}
+  /* backend-neutral prompt: header, prose question, full command, options */
+  .ask .hdr{font-size:12.5px;color:var(--muted);margin-bottom:6px;overflow-wrap:anywhere}
+  .ask .hdr b{color:var(--fg);font-weight:650}
+  .ask .q.prose{font:14px/1.45 var(--sans);display:block;overflow:visible;
+    -webkit-line-clamp:unset;overflow-wrap:anywhere}
+  .ask .q.head{font:600 15px/1.35 var(--sans)}
+  .ask .cmd{margin:0 0 10px;padding:9px 10px;border-radius:var(--r-s);
+    background:var(--panel2);border:1px solid var(--line2);color:var(--fg);
+    font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+  .ask>button .tx{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .ask>button .t{overflow-wrap:anywhere;font-weight:600}
+  .ask>button .t code{font:600 12.5px var(--mono);color:var(--yellow)}
+  .ask>button .s{font-size:11.5px;font-weight:400;color:var(--muted);overflow-wrap:anywhere}
+  .ask>button.once{border-color:rgba(135,169,135,.45);background:rgba(135,169,135,.1);
+    color:var(--green);font-weight:600}
+  .ask>button.armed{border-color:rgba(214,168,98,.7);box-shadow:0 0 0 1px rgba(214,168,98,.4) inset}
+  .ask>button.armed .s{color:var(--fg)}
+  .ask .star{color:var(--yellow);margin-left:4px}
+  .ask .typed{display:flex;gap:6px;margin:8px 0;align-items:center}
+  .ask .typed .k{flex:none;min-width:22px;height:22px;display:inline-flex;
+    align-items:center;justify-content:center;border-radius:7px;background:var(--well);
+    border:1px solid var(--line2);color:var(--muted);font:11px var(--mono)}
+  .ask .typed input{flex:1;min-width:0;min-height:44px;padding:8px 10px;
+    border:1px solid var(--line2);border-radius:var(--r-m);background:var(--panel2);
+    color:var(--fg);font:13.5px var(--sans);outline:none}
+  .ask .typed input:focus{border-color:var(--blue)}
+  .ask .typed button{flex:none;min-height:44px;padding:8px 14px;border:1px solid var(--line2);
+    border-radius:var(--r-m);background:var(--panel);color:var(--fg);font-size:13px}
+  .ask .foot{color:var(--muted);font-size:10.5px;margin-top:8px;text-align:center}
   .ask>button{
     display:flex;align-items:center;width:100%;text-align:left;gap:10px;
     margin:8px 0;padding:11px 12px;min-height:44px;
@@ -2214,13 +2243,164 @@ const YES_RE = /^\s*(yes|allow|approve|proceed|run|ok)\b/i;
 // One prompt card for anywhere a prompt appears: the overview and the
 // transcript dock render the exact same thing.
 function buildAsk(p, prompt){
+  return prompt.kind ? buildAskKind(p, prompt) : buildAskLegacy(p, prompt);
+}
+
+// True while a note / Other field in `root` has focus, so a re-render must not
+// replace it. Focus only: a field abandoned with text in it must not freeze the
+// overview, which is the screen that says who needs you.
+function askTyping(root){
+  return [...root.querySelectorAll('.ask input')].some(i=>i===document.activeElement);
+}
+
+// Key, then text + Enter: two requests for one gesture. keySent survives a
+// failed text send so a retry sends only the text, never the key twice (the
+// digit would be typed into the TUI's now-open input).
+function typedRow(p, key, placeholder, badge){
+  const row = document.createElement('div');
+  row.className = 'typed';
+  const input = document.createElement('input');
+  input.type = 'text'; input.placeholder = placeholder;
+  input.setAttribute('aria-label', placeholder);
+  const go = document.createElement('button');
+  go.type = 'button'; go.textContent = 'Send';
+  let keySent = false;
+  const send = async ()=>{
+    const text = input.value.trim();
+    if(!text || go.disabled) return;
+    go.disabled = true;
+    try{
+      if(!keySent){
+        if(!await press(p, key)) return;          // text stays in the field
+        keySent = true;
+        await new Promise(r=>setTimeout(r, 300)); // let the TUI open its input
+      }
+      const r = await fetch('/api/send', {method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({pane: p.id, text, enter:true}),
+        signal: AbortSignal.timeout(30000)});
+      const d = await r.json();
+      if(!r.ok || d.error) throw new Error(d.error || 'server refused the message');
+      input.value = ''; msg('sent '+key+' + text');
+      setTimeout(()=>{ loadOverview(); pollPrompt(); }, 400);
+    }catch(e){ msg('key sent, text not sent: '+e.message+' · tap Send to retry', true); }
+    finally{ go.disabled = false; }
+  };
+  go.onclick = ev=>{ ev.stopPropagation(); send(); };
+  ['click','keyup'].forEach(t=>input.addEventListener(t, ev=>ev.stopPropagation()));
+  input.addEventListener('keydown', ev=>{
+    ev.stopPropagation();
+    if(ev.key==='Enter'){ ev.preventDefault(); send(); }
+  });
+  if(badge){ const k = document.createElement('span'); k.className='k'; k.textContent = key; row.appendChild(k); }
+  row.append(input, go);
+  return {row, input};
+}
+
+// The backend-neutral prompt: {kind, tool, summary, question, command,
+// options[{key,label,description,effect,scope,recommended}], other}. Agent
+// text only ever enters through textContent.
+function buildAskKind(p, prompt){
+  const ask = document.createElement('div');
+  ask.className = 'ask';
+  const choice = prompt.kind === 'choice';
+  const T = (tag, cls, text)=>{
+    const e = document.createElement(tag);
+    if(cls) e.className = cls;
+    if(text != null) e.textContent = text;
+    return e;
+  };
+  if(prompt.tool || prompt.summary){
+    const h = T('div', 'hdr');
+    if(prompt.tool) h.appendChild(T('b', '', prompt.tool));
+    if(prompt.tool && prompt.summary) h.appendChild(document.createTextNode(' \u00b7 '));
+    if(prompt.summary) h.appendChild(document.createTextNode(prompt.summary));
+    ask.appendChild(h);
+  }
+  const q = T('div', 'q prose' + (choice ? ' head' : ''));
+  q.innerHTML = linkify(prompt.question || '');
+  ask.appendChild(q);
+  if(prompt.command) ask.appendChild(T('pre', 'cmd', prompt.command));
+
+  const opts = (Array.isArray(prompt.options) ? prompt.options : []).filter(o=>o && o.key != null);
+  opts.forEach(o=>{
+    const b = T('button'); b.type = 'button';
+    const tx = T('span', 'tx');
+    const t = T('span', 't'), s = T('span', 's');
+    const label = o.label != null && o.label !== '' ? String(o.label) : String(o.key);
+    let sub = o.description || '';
+    let arm = null, deny = false;
+    if(!choice && o.effect === 'once'){
+      b.classList.add('once'); t.textContent = 'Allow once'; sub = 'agent: "'+label+'"';
+    }else if(!choice && o.effect === 'always'){
+      t.append('Always allow' + (o.scope ? ' ' : ''));
+      if(o.scope) t.appendChild(T('code', '', o.scope));
+      sub = 'agent: "'+label+'" \u00b7 tap twice'; arm = {timer:0};
+    }else if(!choice && o.effect === 'deny'){
+      t.textContent = 'Deny'; sub = 'hold to add a note \u00b7 agent: "'+label+'"'; deny = true;
+    }else{
+      t.textContent = label;
+      if(choice && o.recommended) t.appendChild(T('span', 'star', '\u2605'));
+    }
+    s.textContent = sub;
+    if(choice){ const k = T('span', 'k', o.key); b.appendChild(k); }
+    tx.appendChild(t); if(sub) tx.appendChild(s);
+    b.appendChild(tx);
+    if(lastPick && lastPick.pane===p.id && lastPick.key===o.key &&
+       Date.now()-lastPick.t < 60000) b.classList.add('picked');
+
+    if(arm){
+      const disarm = ()=>{ clearTimeout(arm.timer); arm.timer = 0;
+        b.classList.remove('armed'); s.textContent = sub; };
+      b.onclick = ev=>{
+        ev.stopPropagation();
+        if(!arm.timer){
+          b.classList.add('armed'); s.textContent = 'tap again to always allow';
+          arm.timer = setTimeout(disarm, 4000); return;
+        }
+        disarm(); answer(p, o, prompt.kind);
+      };
+    }else if(deny){
+      let held = false, timer = 0, note = null;
+      const clear = ()=>clearTimeout(timer);
+      b.addEventListener('pointerdown', ()=>{
+        held = false; clear();
+        timer = setTimeout(()=>{
+          held = true;
+          if(note){ note.row.querySelector('input').focus(); return; }
+          note = typedRow(p, o.key, 'Tell it what to do differently\u2026');
+          b.after(note.row); note.input.focus();
+        }, 500);
+      });
+      ['pointerup','pointerleave','pointercancel'].forEach(t=>b.addEventListener(t, clear));
+      b.addEventListener('contextmenu', ev=>ev.preventDefault());
+      b.onclick = ev=>{
+        ev.stopPropagation();
+        if(held){ held = false; return; }   // the hold opened the note; no send
+        answer(p, o, prompt.kind);
+      };
+    }else{
+      b.onclick = ev=>{ ev.stopPropagation(); answer(p, o, prompt.kind); };
+    }
+    ask.appendChild(b);
+  });
+
+  if(prompt.other && prompt.other.key != null){
+    const {row} = typedRow(p, prompt.other.key, 'Other: type your own answer\u2026', true);
+    ask.appendChild(row);
+  }
+  if(opts.some(o=>o.recommended)) ask.appendChild(T('div', 'foot', '\u2605 = agent\'s pick'));
+  return ask;
+}
+
+function buildAskLegacy(p, prompt){
   const ask = document.createElement('div');
   ask.className = 'ask';
   const q = document.createElement('div');
   q.className = 'q'; q.innerHTML = linkify(prompt.question);
   ask.appendChild(q);
   let greened = false;
-  prompt.options.forEach(o=>{
+  (prompt.options || []).forEach(o=>{
     const b = document.createElement('button');
     b.type = 'button';
     // Green marks the plain approval. Only the first yes-option gets it:
@@ -2343,7 +2523,9 @@ async function loadOverview(){
   pickerHost.value = overviewHosts.find(host=>sameHost(host, selectedHost)) || overviewHost;
   const errors = hosts.filter(h=>h.error).map(h=>h.host + ': ' + h.error).join('; ');
   if($('#ovstatus').textContent !== errors) $('#ovstatus').textContent = errors;
-  const box = $('#ovlist'); box.innerHTML = '';
+  const box = $('#ovlist');
+  if(askTyping(box)) return;   // keep an open note / Other field; next poll redraws
+  box.innerHTML = '';
   hosts.filter(h=>typeof dashboardScope==='undefined' || !dashboardScope || sameHost(h.host,dashboardScope)).forEach((h, index)=>{
     const group = document.createElement('section');
     group.className = 'host';
@@ -2460,12 +2642,14 @@ function attachSwipe(wrap, card, id){
     if(ev.pointerType === 'mouse' && ev.button !== 0) return;
     down = true; x0 = ev.clientX;
     start = wrap.classList.contains('open') ? -84 : 0;
-    card.setPointerCapture(ev.pointerId);
   });
   card.addEventListener('pointermove', ev=>{
     if(!down) return;
     const dx = ev.clientX - x0;
     if(!swipeDrag && Math.abs(dx) < 6) return;   // still could be a tap
+    // Captured only once it is a drag: capturing on press retargets the
+    // tap's pointerup and click to the card, so a prompt option never saw it.
+    if(!swipeDrag) card.setPointerCapture(ev.pointerId);
     swipeDrag = true;
     card.style.transition = 'none';
     place(Math.max(-96, Math.min(0, start + dx)));
@@ -2536,15 +2720,18 @@ async function press(pane, key){
   }catch(e){ msg('failed: '+e.message, true); return false; }
 }
 
-async function answer(pane, opt){
+async function answer(pane, opt, kind){
   lastPick = {pane: pane.id, key: opt.key, t: Date.now()};
   if(!await press(pane, opt.key)) return;
   // "tell it what to do differently" leaves the agent waiting for text, so
-  // select that pane and open the composer ready to say it.
-  if(/differently|tell .* what|type something|chat about/i.test(opt.label)){
+  // select that pane and open the composer ready to say it. A deny has its
+  // own hold-for-note, so a tap on it stays on the card.
+  if(opt.effect!=='deny' && /differently|tell .* what|type something|chat about/i.test(opt.label||'')){
     sel = pane.id; syncTarget(); setMode('term'); loadOut(); loadSession();
     $('#draft').focus();
     msg('tell it what to do — type or talk');
+  }else if(kind){
+    msg(`sent ${opt.key}`);
   }else{
     msg(`picked ${opt.key} · confirm with ⏎ enter on the card`);
   }
@@ -2644,10 +2831,10 @@ function renderTxAsk(prompt){
   }
   // Re-render only when the prompt (or the picked option) actually changed,
   // so polling doesn't yank focus off a button mid-tap.
-  const sig = sel + '|' + prompt.question + '|' +
-    prompt.options.map(o=>o.key+o.label).join(';') + '|' +
+  const sig = sel + '|' + JSON.stringify(prompt) + '|' +
     (lastPick ? lastPick.pane+lastPick.key+lastPick.t : '');
   if(sig === promptSig) return;
+  if(askTyping(box)) return;   // never wipe a note / Other field mid-typing
   promptSig = sig;
   const stick = pinned();
   box.innerHTML = '';

@@ -1,0 +1,14 @@
+{
+  "kind": "permission",
+  "tool": "Bash",
+  "summary": "Open the ticket PR on Gitea",
+  "question": "Do you want to proceed?",
+  "command": "forgectl pr create --base milestone/prs-on-gitea --head ticket/CLI-143 --title \"CLI-143: Forge binding and Gitea client\" --body \"Adds the forge binding and the Gitea client so tickets open their PRs on Gitea instead of GitHub\" --reviewer alex --label feature",
+  "options": [
+    {"key": "1", "label": "Yes", "effect": "once"},
+    {"key": "2", "label": "Yes, and don't ask again for: forgectl pr *", "effect": "always", "scope": "forgectl pr *"},
+    {"key": "3", "label": "Yes, and switch to auto mode", "description": "auto mode handles these prompts for you"},
+    {"key": "4", "label": "No, and tell Claude what to do differently", "effect": "deny"}
+  ],
+  "risk": "desk"
+}
