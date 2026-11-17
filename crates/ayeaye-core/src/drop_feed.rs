@@ -185,9 +185,13 @@ pub fn newest_first(lines: &str, filter: &Filter, limit: usize) -> String {
 /// `tuios list-agents --all-sessions --json` (`.agents[]` rows with `window_id` and
 /// `agent_session_id`). Matches a drop that carried a session but no window.
 pub fn window_for_session(list_agents: &str, session: &str) -> Option<String> {
-    crate::tuios::agents(list_agents)
-        .ok()?
-        .into_iter()
+    window_among(&crate::tuios::agents(list_agents).ok()?, session)
+}
+
+/// [`window_for_session`] over agents already parsed.
+pub fn window_among(agents: &[crate::tuios::Agent], session: &str) -> Option<String> {
+    agents
+        .iter()
         .find(|agent| agent.agent_session_id.as_deref() == Some(session))
         .and_then(|agent| identity(&agent.window))
 }

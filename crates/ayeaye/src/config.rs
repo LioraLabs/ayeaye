@@ -93,6 +93,8 @@ pub struct Settings {
     pub ramble: crate::ramble::Settings,
     /// Server-side credential for the household paste service.
     pub paste_token_file: Option<PathBuf>,
+    /// Where the drops store lives; a field so test servers never read the real one.
+    pub drops_dir: Option<PathBuf>,
     /// Each announceable pane's cached spoken summary. One cache per process,
     /// like `pane_cache`: the overview poll is the only writer, keyed the way
     /// the notification watcher's own dedup is — a pane plus its state, and
@@ -258,6 +260,7 @@ impl Settings {
                 .map(Arc::new),
             ramble: crate::ramble::Settings::resolve(&env),
             paste_token_file: crate::drops::token_file(&env),
+            drops_dir: state.clone(),
             summaries: Arc::new(Mutex::new(SummaryCache::new())),
             notify_states,
             satellite,

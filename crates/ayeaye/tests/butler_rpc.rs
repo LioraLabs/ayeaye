@@ -173,6 +173,7 @@ fn settings() -> Settings {
         push: None,
         ramble: Default::default(),
         paste_token_file: None,
+        drops_dir: None,
         summaries: Arc::new(Mutex::new(ayeaye::overview::SummaryCache::new())),
         notify_states: ayeaye_core::notify::wanted(ayeaye_core::notify::DEFAULT_STATES),
         satellite: false,

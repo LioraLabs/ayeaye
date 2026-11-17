@@ -148,7 +148,9 @@ pub(crate) fn store_drop(dir: &Path, drop: &Drop) -> std::io::Result<()> {
     {
         return Ok(());
     }
-    let line = format!("{}\n", drop.to_json());
+    // A torn tail has no newline; end it so this drop is not joined onto it.
+    let torn = !have.is_empty() && !have.ends_with('\n');
+    let line = format!("{}{}\n", if torn { "\n" } else { "" }, drop.to_json());
     // One write call per drop; a torn tail is a line `from_record` skips.
     std::fs::OpenOptions::new()
         .create(true)
@@ -194,14 +196,14 @@ pub(crate) fn feed(dir: Option<&Path>, query: Option<&str>) -> String {
 
 /// `GET /api/drops`, newest first, optionally `agent=<id>|none` and `limit=`.
 pub async fn answer(
-    _settings: &Settings,
+    settings: &Settings,
     path: &str,
     query: Option<&str>,
 ) -> Option<(StatusCode, String)> {
     (path == "/api/drops").then_some(())?;
     Some((
         StatusCode::OK,
-        feed(crate::config::state_dir().as_deref(), query),
+        feed(settings.drops_dir.as_deref(), query),
     ))
 }
 
@@ -218,9 +220,9 @@ fn read_token(file: &Path) -> Option<String> {
 }
 
 /// Follow the drops topic for as long as the process lives, filing each drop.
-/// Reconnects with backoff; with no token file it says so once and stops.
-pub fn follow() {
-    let Some(dir) = crate::config::state_dir() else {
+/// Reconnects with backoff; with no token file it says so once and keeps retrying.
+pub fn follow(settings: std::sync::Arc<Settings>) {
+    let Some(dir) = settings.drops_dir.clone() else {
         return;
     };
     let Some(token_file) =
@@ -230,16 +232,18 @@ pub fn follow() {
     };
     tokio::spawn(async move {
         let mut wait = 5;
+        let mut said = false;
         loop {
-            let Some(token) = read_token(&token_file) else {
+            if let Some(token) = read_token(&token_file) {
+                said = false;
+                if stream_once(&settings, &dir, &token).await {
+                    wait = 5;
+                }
+            } else if !std::mem::replace(&mut said, true) {
                 eprintln!(
-                    "ayeaye: no usable ntfy token at {}; drops are not followed",
+                    "ayeaye: no usable ntfy token at {}; retrying",
                     token_file.display()
                 );
-                return;
-            };
-            if stream_once(&dir, &token).await {
-                wait = 5;
             }
             tokio::time::sleep(Duration::from_secs(wait)).await;
             wait = (wait * 2).min(60);
@@ -248,7 +252,7 @@ pub fn follow() {
 }
 
 /// One connection. True when it delivered at least one line.
-async fn stream_once(dir: &Path, token: &str) -> bool {
+async fn stream_once(settings: &Settings, dir: &Path, token: &str) -> bool {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let path = std::env::temp_dir().join(format!(
         "ayeaye-follow-{}-{}",
@@ -284,7 +288,7 @@ async fn stream_once(dir: &Path, token: &str) -> bool {
     while let Ok(Some(line)) = lines.next_line().await {
         any = true;
         if let Some(mut drop) = drop_feed::from_ntfy(&line) {
-            matched(&mut drop).await;
+            matched(settings, &mut drop).await;
             if let Err(why) = store_drop(dir, &drop) {
                 eprintln!("ayeaye: cannot store a drop: {why}");
             }
@@ -295,7 +299,7 @@ async fn stream_once(dir: &Path, token: &str) -> bool {
 
 /// A drop from this machine with a Claude session but no TuiOS window gets
 /// the window whose agent runs that session, when this machine's TuiOS knows one.
-async fn matched(drop: &mut Drop) {
+async fn matched(settings: &Settings, drop: &mut Drop) {
     let Some(session) = drop.claude.clone().filter(|_| drop.tuios.is_none()) else {
         return;
     };
@@ -304,11 +308,8 @@ async fn matched(drop: &mut Drop) {
     if !here.is_ok_and(|ran| ran.ok && Some(ran.stdout.trim()) == drop.host.as_deref()) {
         return;
     }
-    let argv = ["tuios", "list-agents", "--all-sessions", "--json"];
-    if let Ok(ran) = command::run(&argv, Duration::from_secs(5)).await
-        && ran.ok
-    {
-        drop.tuios = drop_feed::window_for_session(&ran.stdout, &session);
+    if let Ok(agents) = settings.tuios.agents().await {
+        drop.tuios = drop_feed::window_among(&agents, &session);
     }
 }
 
@@ -364,6 +365,21 @@ mod tests {
                 .count(),
             drop_feed::CAP
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_torn_tail_does_not_swallow_the_next_drop() {
+        let dir = std::env::temp_dir().join(format!("ayeaye-torn-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(STORE), r#"{"id":"torn","ti"#).unwrap();
+        let next = drop_feed::from_ntfy(
+            r#"{"id":"next","time":1,"event":"message","message":"m","tags":[]}"#,
+        )
+        .unwrap();
+        store_drop(&dir, &next).unwrap();
+        assert!(feed(Some(&dir), None).contains(r#""id":"next""#));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

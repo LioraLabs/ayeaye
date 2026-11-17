@@ -362,7 +362,7 @@ fn serve(args: &[String]) -> ExitCode {
         let hub = Arc::new(ayeaye::hub::Hub::new());
         if !settings.satellite {
             ayeaye::notify::watcher(Arc::clone(&settings), Arc::clone(&hub), notify_config);
-            ayeaye::drops::follow();
+            ayeaye::drops::follow(Arc::clone(&settings));
         }
         if let Err(why) = server::serve_with_hub(listener, settings, hub).await {
             eprintln!("ayeaye: server stopped: {why}");

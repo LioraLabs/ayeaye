@@ -283,6 +283,7 @@ fn settings_with(port: u16, cliban: &str) -> Settings {
         push: None,
         ramble: Default::default(),
         paste_token_file: None,
+        drops_dir: None,
         summaries: Arc::new(Mutex::new(ayeaye::overview::SummaryCache::new())),
         // The default a fresh sweep fires on with nothing configured — the
         // same default `ayeaye::notify::Config::resolve` falls back to, so
