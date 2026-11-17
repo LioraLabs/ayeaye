@@ -19,8 +19,27 @@ fn car_source() -> String {
             "// ---- recording ------------------------------------------------------------\n",
         )
     })
-    .map(|(source, _)| source.to_string())
+    .map(|(source, _)| format!("{}\n{}", shipped_glyph_source(), source))
     .expect("the car mode block is bounded")
+}
+
+// `stateGlyph`, its `STATE_SHAPE` table and the `esc` it calls live outside
+// the car block (the card grid shares them), so they are cut out of the
+// shipped page by their own anchors, the way `msg_source` does.
+fn shipped_glyph_source() -> String {
+    let page =
+        String::from_utf8_lossy(ayeaye::assets::bytes("app.html").expect("the app is embedded"))
+            .into_owned();
+    let cut = |from: &str, to: &str| {
+        let start = page.find(from).expect("anchor present in the shipped page");
+        let end = page[start..].find(to).map(|at| start + at).expect("end anchor present");
+        page[start..end].to_string()
+    };
+    format!(
+        "{}\n{}",
+        cut("const esc = s =>", "function linkify("),
+        cut("const STATE_SHAPE = {", "\n// Registry host identity")
+    )
 }
 
 // The page's own `paneLabel` body and `STATE_LABEL` wording, held here as
@@ -1488,7 +1507,7 @@ rec = null;
 carObserve({panes: [{id: 'new', state: 'blocked', session: 's', window: '1', name: '', cmd: ''}]});
 if(sel !== 'new') throw new Error('car mode did not follow the top pane once recording finished');
 if($('#carLabel').textContent !== 's:1') throw new Error('the current pane label was not rendered');
-if($('#carState').textContent !== 'needs you') throw new Error('the blocked state was not worded "needs you"');
+if(!$('#carState').innerHTML.includes('class="glyph blocked"') || !$('#carState').innerHTML.includes('>needs you</span>')) throw new Error('the blocked state was not worded "needs you"');
 // The recorder has already cleared `rec` -- as `MediaRecorder.onstop` does
 // -- but the /api/dictate round trip it kicked off is still in flight, with
 // only `busy` marking that. A poll landing in exactly this gap must neither
@@ -1497,7 +1516,7 @@ busy = true;
 carObserve({panes: [{id: 'newer', state: 'waiting', session: 't', window: '2', name: '', cmd: ''}]});
 if(sel !== 'new') throw new Error('car mode retargeted mid-dictate-round-trip while only busy was set');
 if($('#carLabel').textContent !== 's:1') throw new Error('the frozen pane label changed while busy');
-if($('#carState').textContent !== 'needs you') throw new Error('the frozen pane state changed while busy');
+if(!$('#carState').innerHTML.includes('>needs you</span>')) throw new Error('the frozen pane state changed while busy');
 busy = false;
 carObserve({panes: [{id: 'newer', state: 'waiting', session: 't', window: '2', name: '', cmd: ''}]});
 if(sel !== 'newer') throw new Error('car mode did not follow the top pane once busy cleared');
