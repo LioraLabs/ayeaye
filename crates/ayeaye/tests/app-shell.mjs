@@ -24,6 +24,14 @@ const panes=[
   {id:'desk/two',session:'cook',window:'0',name:'tests',cmd:'claude',kind:'claude',state:'working',age:20,last:'Running checks.'},
   {id:'desk/butler',session:'ayeaye-butler',window:'0',name:'butler',cmd:'pi',kind:'pi',state:'idle',age:10}
 ];
+const U='3f2a9c1e-0000-4000-8000-00000000abcd';
+const dropsFixture=[
+  {id:'d1',time:Math.floor(Date.now()/1000)-60,title:'drop: tui-badge.png',message:'https://paste.example/tui-badge.png',click:'https://paste.example/tui-badge.png',host:'other-uname',tuios:U,claude:null,agent:'claude'},
+  {id:'d2',time:Math.floor(Date.now()/1000)-240,title:'drop: badge-scroll.mp4',message:'https://paste.example/badge-scroll.mp4',click:'https://paste.example/badge-scroll.mp4',host:'other-uname',tuios:U,claude:null,agent:'claude'},
+  {id:'d3',time:Math.floor(Date.now()/1000)-360,title:'drop: clip',message:'41/41 forge tests pass.',click:null,host:'other-uname',tuios:'',claude:'abcd1234-aaaa-bbbb',agent:'claude'},
+  {id:'d4',time:Math.floor(Date.now()/1000)-3600,title:'drop: clip',message:'git.gilbert.haus/cliban/cliban/pulls/61',click:null,host:'cachy-two',tuios:null,claude:null,agent:null},
+  {id:'d5',time:Math.floor(Date.now()/1000)-7200,title:'drop: gone.png',message:'x',click:'javascript:alert(1)//gone.png',host:'laptop',tuios:'dead-window',claude:null,agent:null},
+];
 let offline=false, partial=false, transcript=false, uploadFailure=true, rambleFailure=true, holdSend=false, heldSend;
 await page.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
@@ -44,6 +52,7 @@ await page.route('**/*',async route=>{
   else if(url.pathname==='/api/drop')body=uploadFailure?{error:'upload unavailable'}:{url:'https://paste.gilbert.haus/'+(url.searchParams.get('name')==='ayeaye-draft.txt'?'draft.txt':'photo.png')};
   else if(url.pathname==='/api/ramble')body=rambleFailure?{error:'disk full'}:{saved:'ideas/ramble.md'};
   else if(url.pathname==='/api/dictate')body={raw:'spoken addition',final:'spoken addition'};
+  else if(url.pathname==='/api/drops')body={drops:dropsFixture};
   else if(url.pathname==='/api/cliban/keys')body={keys:[]};
   else if(/^\/icon-\d+\.png$/.test(url.pathname))return route.fulfill({contentType:'image/png',body:fs.readFileSync(root+'/share'+url.pathname)});
   else if(!url.pathname.startsWith('/api/'))return route.fulfill({status:404,body:''});
@@ -212,8 +221,8 @@ try{
   const place=(n,parent,extra)=>({project:'cliban',milestone:'Ship it',ticket:null,parent:parent?kin(parent):null,root:parent?kin(1):null,depth:parent?1:0,ancestors:parent?[kin(parent)]:[],siblings:[],pr:null,task:null,...extra});
   panes.push(
     {id:'desk/w1',session:'s',window:'',name:'orchestrator',cmd:'claude-code',kind:'claude',state:'delegating',age:5,last:'wave 1',tree:place(1,0,{pr:{number:61,url:'https://git.example/o/r/pulls/61',state:'open'}})},
-    {id:'desk/w2',session:'s',window:'',name:'verifier',cmd:'claude-code',kind:'claude',state:'blocked',age:5,last:'Allow Bash',tree:place(2,1,{ticket:'CLI-1',siblings:['desk/w3'],pr:{number:62,url:'https://git.example/o/r/pulls/62',state:'open'},task:{id:'t',session:'s',stage:'verify',blocked:false}})},
-    {id:'desk/w3',session:'s',window:'',name:'implementer',cmd:'claude-code',kind:'claude',state:'working',age:5,last:'cargo test',tree:place(3,1,{siblings:['desk/w2']})});
+    {id:'desk/w2',agent_id:'abcd1234',session:'s',window:'',name:'verifier',cmd:'claude-code',kind:'claude',state:'blocked',age:5,last:'Allow Bash',tree:place(2,1,{ticket:'CLI-1',siblings:['desk/'+U],pr:{number:62,url:'https://git.example/o/r/pulls/62',state:'open'},task:{id:'t',session:'s',stage:'verify',blocked:false}})},
+    {id:'desk/'+U,session:'s',window:'',name:'implementer',cmd:'claude-code',kind:'claude',state:'working',age:5,last:'cargo test',tree:place(3,1,{siblings:['desk/w2']})});
   await page.goto('http://ayeaye.test/?pane=desk%2Fw2');
   const panel=page.locator('#agentPanel');
   await panel.getByRole('button',{name:'orchestrator',exact:true}).waitFor();
@@ -228,6 +237,52 @@ try{
   await panel.getByRole('tab',{name:'tree'}).click();
   await panel.getByRole('button',{name:'open implementer'}).click();
   await page.getByLabel('Message s:implementer').waitFor();
+  // Drops: tiles in the owner's panel, the project feed, the viewer, and a reply quote. Drops name another host, so only the window id can match.
+  const dpanel=page.locator('#agentPanel');
+  await dpanel.getByRole('tab',{name:'agent'}).click();
+  await dpanel.locator('.dtile').first().waitFor();
+  assert.equal(await dpanel.locator('.dtile').count(),2,'tuios-matched drops show in the owner panel');
+  assert.match(await dpanel.locator('.ap-drops .dh').textContent(),/2 · newest first/);
+  await page.goto('http://ayeaye.test/?pane=desk%2Fw2');
+  await page.locator('#agentPanel .dtile').first().waitFor();
+  assert.equal(await page.locator('#agentPanel .dtile').count(),1,'a claude-session drop matches the short agent id');
+  await page.locator('#agentPanel .dtile').first().click();
+  await page.locator('#dropViewer[open]').waitFor();
+  await page.locator('#dropViewer [data-act=reply]').click();
+  assert.equal(await page.locator('#draft').inputValue(),'> drop: clip 41/41 forge tests pass.\n','a text drop is quoted by its text');
+  await page.locator('#draft').fill('');
+  await page.goto('http://ayeaye.test/?pane=desk%2Fw1');
+  await page.locator('#agentPanel .ap-rail').waitFor();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#agentPanel .ap-drops').count(),0,'another agent panel shows none');
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
+  await page.locator('#dropsFeedList .df-row').first().waitFor();
+  const chip=n=>page.locator('#dropsFilters button').filter({hasText:n});
+  assert.equal(await page.locator('#dropsFilters button').allTextContents().then(a=>a.join('|')),'all 5|images 1|clips 1|text 3|no agent 1');
+  const groups=await page.locator('.df-group').allTextContents();
+  assert.deepEqual(groups,['cliban · Ship it','no agent','laptop · agent gone'],'groups by newest drop; host never matches');
+  await chip('images').click();
+  assert.equal(await page.locator('#dropsFeedList .df-row').count(),1);
+  assert.equal(await chip('images').getAttribute('aria-pressed'),'true');
+  await chip('all').click();
+  await page.locator('#dropsFeedList .df-row .hit').first().click();
+  await page.locator('#dropViewer[open]').waitFor();
+  assert.match(await page.locator('#dropViewer .dv-pos').textContent(),/1 \/ 5/);
+  await page.keyboard.press('ArrowRight');
+  assert.match(await page.locator('#dropViewer .dv-pos').textContent(),/2 \/ 5/);
+  await page.keyboard.press('ArrowLeft');
+  await page.evaluate(()=>{const b=document.querySelector('#dropViewer [data-act=reply]');b.click();b.click();});
+  assert.equal(await page.evaluate(()=>document.querySelector('#dropViewer').open),false);
+  await page.getByLabel('Message s:implementer').waitFor();
+  const quoted=await page.locator('#draft').inputValue();
+  assert.equal(quoted,'> drop: tui-badge.png https://paste.example/tui-badge.png\n','one reply, one quote, even on a double tap');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'draft','the draft is focused');
+  await page.locator('#draft').blur();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
+  await chip('no agent').click();
+  await page.locator('#dropsFeedList .df-row .hit').first().click();
+  assert.equal(await page.locator('#dropViewer [data-act=reply]').isDisabled(),true,'no owner, no reply');
+  await page.keyboard.press('Escape');
   await page.goto('http://ayeaye.test/?pane=desk%2Ftwo');
   await page.getByLabel('Message cook:tests').waitFor();
   assert.equal(await panel.isHidden(),true,'tmux panes have no agent panel');

@@ -749,6 +749,61 @@
   #quick button{flex:none;font-size:12.5px;padding:0 11px;min-height:36px;border-radius:10px;border:1px solid var(--line2);background:var(--panel2);color:var(--fg)}
   #quick button.k{color:var(--muted);font-family:var(--mono);font-size:11.5px}
   footer.keys-on #quick{display:none}
+  /* ---- drops: panel strip, feed, viewer ---------------------------------- */
+  .dthumb{position:relative;display:block;overflow:hidden;background:#0d0d0d;border:1px solid var(--line2);border-radius:var(--r-m)}
+  .dthumb img,.dthumb video{display:block;width:100%;height:100%;object-fit:cover}
+  .dthumb pre{margin:0;padding:8px 10px;font:11px/1.45 var(--mono);color:var(--muted);white-space:pre-wrap;overflow:hidden;height:100%;text-align:left}
+  .dthumb .aa{position:absolute;inset:0;display:grid;place-items:center;font:300 32px var(--sans);color:var(--faint)}
+  .dthumb .play{position:absolute;left:50%;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;fill:#fff;stroke:#fff;stroke-width:1.5}
+  .dthumb .play circle{fill:rgba(0,0,0,.45)}
+  .ap-drops{margin:10px 0 4px}
+  .ap-drops .dh{display:flex;align-items:center;justify-content:space-between;min-height:32px;font-size:12px;color:var(--muted)}
+  .ap-drops .dh b{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:650;color:var(--fg)}
+  .ap-drops .dh svg{width:16px;height:16px;fill:none;stroke:var(--blue);stroke-width:1.8}
+  .dstrip{display:flex;gap:10px;overflow-x:auto;margin:0 -14px;padding:2px 14px 4px;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding:0 14px}
+  .dtile{flex:none;width:240px;padding:0;border:0;background:none;text-align:left;scroll-snap-align:start;display:flex;flex-direction:column;gap:3px}
+  .dtile .dthumb{height:150px}
+  .dtile .dn{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dtile .da{font-size:11.5px;color:var(--muted)}
+  #dropsFeed .df-sub{margin:0 0 8px;font:12px var(--mono);color:var(--muted)}
+  #dropsFilters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -14px 6px;padding:0 14px}
+  #dropsFilters button{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);background:var(--panel2);color:var(--fg);font-size:13.5px}
+  #dropsFilters button[aria-pressed=true]{background:var(--line);border-color:var(--muted)}
+  #dropsFeedStatus{margin:4px 0;font-size:12px;color:var(--muted)}
+  .df-group{margin:12px 0 2px;font:12.5px var(--mono);color:var(--muted)}
+  .df-row{position:relative;display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+  .df-row .hit{position:absolute;inset:0;border:0;background:none;padding:0}
+  .df-row .dthumb{flex:none;width:108px;height:72px;border-radius:10px}
+  .df-row .dthumb .play{width:26px;height:26px;margin:-13px 0 0 -13px}
+  .df-row .dthumb .aa{font-size:22px}
+  .df-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .df-crumb{font:11px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .df-name{display:flex;align-items:center;gap:6px;font-weight:650;font-size:15px}
+  .df-name span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .df-name time{margin-left:auto;flex:none;font-weight:400;font-size:12px;color:var(--muted)}
+  .df-what{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .df-note{font:11px var(--mono);color:var(--muted)}
+  .df-row .pr{position:relative;z-index:1;align-self:flex-start;margin-top:3px}
+  #dropViewer{border:0;padding:0;width:100%;height:100%;max-width:none;max-height:none;background:#000;color:var(--fg)}
+  #dropViewer[open]{display:flex;flex-direction:column}
+  .dv-top{display:flex;align-items:flex-start;gap:12px;padding:max(14px,env(safe-area-inset-top)) 16px 8px}
+  .dv-top>button{flex:none;width:44px;height:44px;border:0;background:none;font-size:22px}
+  .dv-who{flex:1;min-width:0}
+  .dv-who b{font-size:19px;margin-right:8px}
+  .dv-crumb{font:11.5px var(--mono);color:var(--muted);overflow-wrap:anywhere}
+  .dv-pos{font:13px var(--mono);color:var(--muted);padding-top:10px}
+  .dv-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px 14px;touch-action:pan-y}
+  .dv-stage img,.dv-stage video{max-width:100%;max-height:100%;object-fit:contain;border-radius:var(--r-s)}
+  .dv-stage pre{margin:0;max-height:100%;overflow:auto;width:100%;box-sizing:border-box;padding:14px;border:1px solid var(--line2);border-radius:var(--r-m);background:#101010;font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+  .dv-bot{padding:8px 16px max(14px,env(safe-area-inset-bottom))}
+  .dv-cap{margin:0 0 10px;font-size:14px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;color:var(--muted)}
+  .dv-cap b{color:var(--fg);font-weight:500}.dv-cap .tk{color:var(--blue)}
+  .dv-dots{display:flex;justify-content:center;gap:9px;margin-bottom:12px}
+  .dv-dots i{width:7px;height:7px;border-radius:50%;background:var(--line2)}.dv-dots i.on{background:var(--fg)}
+  .dv-btns{display:flex;gap:10px}
+  .dv-btns>*{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:var(--r-m);border:1px solid var(--line2);background:var(--panel2);color:var(--fg);font-size:15px;text-decoration:none;padding:0 14px;white-space:nowrap}
+  .dv-btns>[data-act=reply]{flex:1.6;background:var(--green);border-color:var(--green);color:#10150f;font-weight:650}
+  .dv-btns>[disabled]{opacity:.45}
   #workBoard{margin:8px 12px;border:1px solid var(--line);border-radius:8px;padding:0 10px}
   #workBoard summary,#crewPanel summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
   #crewPanel summary{font-size:12px;color:var(--muted);list-style:none}
@@ -819,11 +874,12 @@
   <div class="section-heading"><span id="homeAvailability" role="status"></span><button id="homeRefresh" class="text-button" type="button">Refresh</button></div>
 </main>
 <main id="dropsPage" class="shell-page" hidden>
-  <div class="section-heading"><h1 tabindex="-1">Drops</h1><span id="dropsCount" class="count"></span></div>
+  <div class="section-heading"><h1 tabindex="-1">Drops</h1></div>
+  <section id="dropsFeed" aria-label="Drops from agents"><p class="df-sub">from agents · newest first</p><div id="dropsFilters" role="group" aria-label="Filter drops"></div><p id="dropsFeedStatus" role="status" hidden></p><div id="dropsFeedList"><p>No drops yet. Agents send them with <code>drop</code>.</p></div></section>
   <div class="drops-toolbar"><button id="ramble" class="primary" type="button">Ramble</button><button id="dropsAttach" type="button">Upload</button><button id="dropsShare" type="button">Share draft</button></div>
   <div class="section-heading"><span id="dropTargetHint">No target</span><a href="#work" data-section="work" data-sessions>Choose ↗</a></div>
   <p id="dropsRambleStatus" hidden></p>
-  <div class="section-heading"><h2>Recent</h2><span class="count">This page</span></div>
+  <div class="section-heading"><h2>Recent</h2><span id="dropsCount" class="count"></span></div>
   <div id="dropsList">No uploads yet.</div>
 </main>
 <section id="remoteArea" aria-label="Conversation remote" hidden>
@@ -876,6 +932,7 @@
   </div>
 </div>
 
+<dialog id="dropViewer" aria-label="Drop viewer"></dialog>
 <dialog id="rambleDialog" aria-labelledby="rambleTitle">
   <div class="ramble-head"><h2 id="rambleTitle">Capture a ramble</h2><button id="rambleClose" type="button">Close</button></div>
   <p>Record an idea or a longer train of thought. Stop &amp; save keeps your words in the vault for later.</p>
@@ -1026,6 +1083,7 @@ function showSection(next, push=true){
   appSection=next;
   if(push && location.hash!=='#'+next) history.pushState(null,'','#'+next);
   renderShell(); renderDropsPage();
+  if(next==='drops') loadDropsFeed();
   if(next==='butler' || (next==='work' && mode==='ov')) loadOverview();
   if(next==='butler') loadChat();
   if(next!=='work'){releaseFit();stopStream();}
@@ -2586,8 +2644,10 @@ function renderAgentPanel(){
   const t = me?.tree;
   if(!t){ box.hidden = true; box.replaceChildren(); agentPanelSig = ''; delete $('#remoteArea').dataset.agentTab; return; }
   const family = agentFamily(me);
+  if(dropsFetchedFor!==sel){ dropsFetchedFor = sel; loadDropsFeed(); }
+  const mine = dropFeed.filter(d=>dropOwner(d)?.id===me.id);
   // Age and last line only show on the tree tab; leaving them out elsewhere keeps the poll from rebuilding the panel.
-  const sig = JSON.stringify([sel, agentTab, family.map(f=>[f.c.id,f.c.name,f.c.state,f.c.kind,f.c.tree,agentTab==='tree'&&[ago(f.c.age),f.c.last]]), t.ancestors.map(k=>overviewCards.get(k.id)?.state)]);
+  const sig = JSON.stringify([sel, agentTab, family.map(f=>[f.c.id,f.c.name,f.c.state,f.c.kind,f.c.tree,agentTab==='tree'&&[ago(f.c.age),f.c.last]]), t.ancestors.map(k=>overviewCards.get(k.id)?.state), mine.map(d=>[d.id, dropAge(d)])]);
   box.hidden = false; $('#remoteArea').dataset.agentTab = agentTab;
   if(sig === agentPanelSig) return;
   agentPanelSig = sig;
@@ -2628,9 +2688,11 @@ function renderAgentPanel(){
       html += `<div class="ap-pr">${PR_ICON}<div class="t"><b>#${esc(String(t.pr.number))} ${esc(title)}</b><span>${esc(t.pr.state||'')}</span></div>`+
         `<a href="${esc(t.pr.url)}" target="_blank" rel="noopener">Gitea ↗</a></div>`;
     }
+    if(mine.length) html += dropStrip(mine);
   }
   box.innerHTML = html;
   box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ if(b.dataset.open!==sel) openSource(b.dataset.open); });
+  box.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>openDropViewer(mine, +b.dataset.drop));
   box.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ agentTab=b.dataset.tab; renderAgentPanel(); });
   box.querySelector('[data-cards]').onclick=()=>setMode('ov');
   if(stripCentred!==sel){ stripCentred=sel; box.querySelector('.ap-strip [aria-current]')?.scrollIntoView({inline:'center',block:'nearest'}); }
@@ -2649,6 +2711,139 @@ document.querySelectorAll('#quick [data-text]').forEach(b=>b.onclick=async()=>{
   finally{ b.disabled = false; }
 });
 $('#quickKeys').onclick = ()=> setNav(true);
+
+// ---- drops: the panel strip, the feed on the Drops page, the full-screen viewer ----
+// A drop belongs to the card whose TuiOS window (or Claude session) it names. Never the
+// host: drops name `uname -n`, overview ids use the registry name.
+let dropFeed = [], dropFilter = 'all', dropsFetchedFor = null, dropsFeedKey = '', dropView = {list:[], i:0};
+const DROP_ICON = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-12Z"/></svg>';
+const PLAY_ICON = '<svg class="play" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11"/><path d="M10 8v8l6-4z"/></svg>';
+function dropOwner(d){
+  const tuios = String(d.tuios||''), claude = String(d.claude||'');
+  // Window id first, then session; only TuiOS cards (with a tree), so a forged tag cannot claim a tmux %N pane.
+  const cards = [...overviewCards.values()].filter(c=>c.tree);
+  return (tuios && cards.find(c=>tuios===c.id.split('/').pop()))
+    || (claude && cards.find(c=>c.agent_id && claude.startsWith(c.agent_id))) || null;
+}
+const dropName = d => String(d.title||'').replace(/^drop: /,'').replace(/\s+/g,' ').trim() || 'drop';
+function dropKind(d){
+  if(!webUrl(d.click)) return 'text';
+  const ext = (String(d.click).split(/[?#]/)[0]).split('.').pop().toLowerCase();
+  return /^(png|jpe?g|gif|webp|avif|svg)$/.test(ext) ? 'image' : /^(mp4|webm|mov|m4v)$/.test(ext) ? 'clip' : 'text';
+}
+const dropAge = d => Number.isFinite(d.time) ? ago(Math.max(0, Math.floor(Date.now()/1000 - d.time))).replace(' ago','') : '';
+function dropCrumb(c){
+  const t = c?.tree; if(!t) return '';
+  if(!t.ancestors.length) return esc(t.ticket||'');
+  return [...t.ancestors].reverse().map(k=>{ const a = overviewCards.get(k.id); return esc((a?.tree?.ticket ? a.tree.ticket+' ' : '') + agentName(a, k)); }).join(' › ') + ' ›';
+}
+function dropThumb(d, strip){
+  const kind = dropKind(d), url = esc(webUrl(d.click));
+  const inner = kind==='image' ? `<img loading="lazy" alt="" src="${url}">`
+    : kind==='clip' ? `<video preload="metadata" muted playsinline src="${url}"></video>${PLAY_ICON}`
+    : strip ? `<pre>${esc(String(d.message||'').slice(0,160))}</pre>` : '<span class="aa">Aa</span>';
+  return `<span class="dthumb">${inner}</span>`;
+}
+function dropStrip(mine){
+  return `<div class="ap-drops"><div class="dh"><b>${DROP_ICON}Drops</b><span>${mine.length} · newest first</span></div><div class="dstrip">`+
+    mine.map((d,i)=>`<button type="button" class="dtile" data-drop="${i}" aria-label="open drop ${esc(dropName(d))}">${dropThumb(d, true)}<span class="dn">${esc(dropName(d))}</span><span class="da">${esc(dropAge(d))}</span></button>`).join('')+'</div></div>';
+}
+function renderDropsFeed(){
+  const list = $('#dropsFeedList');
+  const noAgent = d => !(d.tuios || d.claude);
+  const counts = {all:dropFeed.length, image:0, clip:0, text:0, noagent:dropFeed.filter(noAgent).length};
+  dropFeed.forEach(d=>counts[dropKind(d)]++);
+  const shown = dropFeed.filter(d=>dropFilter==='all' || (dropFilter==='noagent' ? noAgent(d) : dropKind(d)===dropFilter));
+  const groups = new Map();
+  shown.forEach((d,i)=>{
+    const c = dropOwner(d), t = c?.tree;
+    const label = c ? (t ? [t.project, t.milestone].filter(Boolean).join(' · ') : c.session) : noAgent(d) ? 'no agent' : (d.host||'?')+' · agent gone';
+    if(!groups.has(label)) groups.set(label, []);
+    groups.get(label).push([d, i, c]);
+  });
+  const rows = ([d, i, c])=>{
+    const kind = dropKind(d), t = c?.tree, name = esc(dropName(d));
+    const crumb = c ? dropCrumb(c) : noAgent(d) ? esc((d.host||'?')+' · shell') : '';
+    const who = c ? agentName(c) : noAgent(d) ? 'drop from a shell' : (d.host||'?');
+    const what = kind==='text' && !d.click ? `“${esc(String(d.message||'').slice(0,120))}”` : name;
+    return `<div class="df-row"><button type="button" class="hit" data-i="${i}" aria-label="open drop ${name}"></button>${dropThumb(d)}`+
+      `<div class="df-body"><span class="df-crumb">${crumb}</span><span class="df-name"><span>${esc(who)}</span>${c ? stateGlyph(c.state) : ''}<time>${esc(dropAge(d))}</time></span>`+
+      `<span class="df-what">${what}</span>${c ? '' : noAgent(d) ? '<span class="df-note">no pane attached: shows here only</span>' : ''}${t?.pr ? prChip(t.pr) : ''}</div></div>`;
+  };
+  const key = JSON.stringify([dropFilter, counts, [...groups].map(([g, r])=>[g, r.map(([d,,c])=>[d.id, dropAge(d), c?.id, c?.name, c?.state, c?.tree])])]);
+  if(key===dropsFeedKey) return;
+  dropsFeedKey = key;
+  const chips = [['all','all'],['image','images'],['clip','clips'],['text','text'],['noagent','no agent']];
+  $('#dropsFilters').innerHTML = chips.map(([k, l])=>`<button type="button" data-f="${k}" aria-pressed="${dropFilter===k}">${l} ${counts[k]}</button>`).join('');
+  list.innerHTML = !dropFeed.length ? '<p>No drops yet. Agents send them with <code>drop</code>.</p>'
+    : !shown.length ? '<p>Nothing under this filter.</p>'
+    : [...groups].map(([g, r])=>`<div class="df-group">${esc(g)}</div>${r.map(rows).join('')}`).join('');
+  $('#dropsFilters').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{ dropFilter = b.dataset.f; dropsFeedKey = ''; renderDropsFeed(); });
+  list.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openDropViewer(shown, +b.dataset.i));
+}
+async function loadDropsFeed(){
+  const status = $('#dropsFeedStatus');
+  try{
+    const r = await fetch('/api/drops?limit=200', {signal:AbortSignal.timeout(15000)});
+    if(!r.ok) throw new Error('Server returned '+r.status+'.');
+    const d = await r.json();
+    if(!d || !Array.isArray(d.drops)) throw new Error('Server returned an invalid drop list.');
+    const text = v => typeof v==='string' ? v : '';
+    dropFeed = d.drops.filter(x=>x && typeof x==='object').map(x=>({id:String(x.id), time:x.time, title:text(x.title), message:text(x.message), click:text(x.click)||null, host:text(x.host), tuios:text(x.tuios), claude:text(x.claude)}));
+    status.hidden = true;
+  }catch(e){
+    status.textContent = 'Drops unavailable: '+e.message+(dropFeed.length ? ' Showing the last list.' : ''); status.hidden = false;
+  }
+  renderDropsFeed(); renderAgentPanel();
+}
+setInterval(()=>{ if(!document.hidden && (appSection==='drops' || (!$('#agentPanel').hidden && remoteVisible()))) loadDropsFeed(); }, 15000);
+
+function openDropViewer(list, i){
+  dropView = {list, i};
+  renderDropViewer();
+  if(!$('#dropViewer').open) $('#dropViewer').showModal();
+}
+function renderDropViewer(){
+  const dlg = $('#dropViewer'), {list, i} = dropView, d = list[i];
+  if(!d){ dlg.close(); return; }
+  const c = dropOwner(d), t = c?.tree, kind = dropKind(d), url = webUrl(d.click), name = esc(dropName(d));
+  const media = kind==='image' ? `<img alt="${name}" src="${esc(url)}">` : kind==='clip' ? `<video controls playsinline src="${esc(url)}"></video>` : `<pre>${esc(String(d.message||''))}</pre>`;
+  const who = c ? agentName(c) : (d.host||'shell'), crumb = c ? [dropCrumb(c), esc(agentName(c))].filter(Boolean).join(' ') : '';
+  const dots = Math.min(list.length, 10), on = list.length>10 ? Math.round(i*(dots-1)/(list.length-1)) : i;
+  dlg.innerHTML = `<div class="dv-top"><button type="button" data-act="close" aria-label="Close">✕</button><div class="dv-who"><b>${esc(who)}</b>${c ? `<span class="badge">${esc(c.kind||c.cmd||'agent')}</span>` : ''}<div class="dv-crumb">${crumb}</div></div><span class="dv-pos">${i+1} / ${list.length}</span></div>`+
+    `<div class="dv-stage">${media}</div>`+
+    `<div class="dv-bot"><p class="dv-cap"><b>${name}</b><span>· ${esc(dropAge(d))} ago</span>${t?.ticket ? `<span>· attached to <span class="tk">${esc(t.ticket)}</span></span>` : ''}${t?.pr ? prChip(t.pr) : ''}</p>`+
+    `<div class="dv-dots" aria-hidden="true">${Array.from({length:dots}, (_, k)=>`<i${k===on?' class="on"':''}></i>`).join('')}</div>`+
+    `<div class="dv-btns"><button type="button" data-act="reply"${c ? '' : ' disabled'}>Reply about this</button>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">paste ↗</a>` : ''}<button type="button" data-act="share">share</button></div></div>`;
+}
+(()=>{
+  const dlg = $('#dropViewer'); let x0 = null;
+  const go = n=>{ const i = dropView.i+n; if(i>=0 && i<dropView.list.length){ dropView.i = i; renderDropViewer(); } };
+  dlg.addEventListener('close', ()=>dlg.replaceChildren());
+  document.addEventListener('keydown', e=>{ if(!dlg.open) return; if(e.key==='ArrowLeft') go(-1); else if(e.key==='ArrowRight') go(1); });
+  dlg.addEventListener('pointerdown', e=>{ x0 = e.target.closest('.dv-stage') && e.target.tagName!=='VIDEO' ? e.clientX : null; });
+  dlg.addEventListener('pointerup', e=>{ if(x0!==null && Math.abs(e.clientX-x0)>40) go(e.clientX<x0 ? 1 : -1); x0 = null; });
+  dlg.addEventListener('click', async e=>{
+    const b = e.target.closest('[data-act]'); if(!b || b.disabled) return;
+    const d = dropView.list[dropView.i];
+    if(b.dataset.act==='close') dlg.close();
+    else if(b.dataset.act==='reply'){
+      b.disabled = true;   // one gesture, one quote
+      const owner = dropOwner(d); if(!owner) return;
+      dlg.close(); openSource(owner.id); renderComposer();
+      // A text drop has no link, so quote its opening text to say which drop this is about.
+      const what = webUrl(d.click) || String(d.message||'').slice(0,200).replace(/\s+/g,' ').trim();
+      appendToDraft(owner.id, `> drop: ${dropName(d)} ${what}\n`);
+      $('#draft').focus();
+    }else if(b.dataset.act==='share'){
+      const data = webUrl(d.click) ? {url:d.click} : {text:String(d.message||'')};
+      try{
+        if(navigator.share) await navigator.share(data);
+        else{ await navigator.clipboard.writeText(data.url || data.text); b.textContent = 'Copied'; }
+      }catch{ /* share sheet dismissed or clipboard refused */ }
+    }
+  });
+})();
 
 async function loadOverview(){
   let d;
