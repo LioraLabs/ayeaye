@@ -99,6 +99,7 @@ environment (AYEAYE_*, or the legacy VOICE_REMOTE_*):
 /// The router eval protocol: targets from `BUTLER_EVAL_CANDIDATES`, one
 /// `{text, context}` line in, one reply line out.
 fn ask_verb(args: &[String]) -> ExitCode {
+    use ayeaye::verbs::fumbled;
     use std::io::{BufRead, Write};
     if args.is_empty() {
         return complain("usage: ayeaye ask \"what to ask\" | ayeaye ask --eval");
@@ -119,6 +120,7 @@ fn ask_verb(args: &[String]) -> ExitCode {
         Err(why) => return complain(&format!("ayeaye: could not start the async runtime: {why}")),
     };
     let router = ayeaye::router::Router::new(kev);
+    let phraser = ayeaye::phrase::Phraser::from_settings(&butler::Settings::from_env());
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -166,10 +168,48 @@ fn ask_verb(args: &[String]) -> ExitCode {
             Ok(routed) => routed,
             Err(why) => return complain(&format!("ayeaye: router: {why}")),
         };
-        let reply = serde_json::json!({
+        let mut reply = serde_json::json!({
             "intent": routed.intent, "target": routed.target, "agent": routed.agent,
             "intent_p": routed.intent_p, "target_p": routed.target_p, "shortlist": routed.shortlist,
         });
+        // A fumbled turn with history goes to the read-only loop; its first
+        // action is the answer, and the read itself is never run.
+        if fumbled::hands_off(&routed, &context) {
+            let step = match &phraser {
+                Ok(phraser) => runtime.block_on(fumbled::first_step(
+                    phraser,
+                    text,
+                    &context,
+                    row["material"].as_str(),
+                    &targets,
+                    fumbled::is_write(&routed, text),
+                    std::time::Instant::now() + std::time::Duration::from_secs(60),
+                )),
+                Err(why) => fumbled::Step::Fallback(why.clone()),
+            };
+            reply["loop"] = true.into();
+            match step {
+                fumbled::Step::Read { intent, target }
+                | fumbled::Step::Write { intent, target } => {
+                    // The router's shortlist is for its intent's kinds, not this one's.
+                    reply["shortlist"] = serde_json::Value::Null;
+                    reply["intent"] = intent.into();
+                    reply["target_p"] = if target.is_some() { 1.0 } else { 0.0 }.into();
+                    reply["target"] = target.into();
+                }
+                fumbled::Step::Ask => {
+                    reply["shortlist"] = serde_json::Value::Null;
+                    reply["intent"] = "choose".into();
+                    reply["target"] = serde_json::Value::Null;
+                }
+                fumbled::Step::Reply(_) => {
+                    reply["shortlist"] = serde_json::Value::Null;
+                    reply["intent"] = ayeaye_core::route::LAST_ANSWER.into();
+                    reply["target"] = serde_json::Value::Null;
+                }
+                fumbled::Step::Fallback(why) => reply["fallback"] = why.into(),
+            }
+        }
         if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() {
             return ExitCode::FAILURE;
         }

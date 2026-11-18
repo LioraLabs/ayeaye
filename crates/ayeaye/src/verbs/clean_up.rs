@@ -18,7 +18,7 @@ use std::ffi::OsStr;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ayeaye_core::chat::neutralise;
 use ayeaye_core::confirm::{self, AGENT_ID, Idle, Prune, Write};
@@ -717,7 +717,45 @@ fn lead(unread: &[String]) -> String {
     unread.iter().map(|s| format!("{s} ")).collect()
 }
 
+const SYSTEM: &str = r#"The user is speaking to a voice assistant that cleans up a developer's machine. Decide what they asked to clean up.
+agents: close idle coding-agent panes.
+branches: delete merged or finished git branches (their worktrees go with them).
+worktrees: remove git worktrees.
+everything: more than one of these, or only a place (a repo, project or machine), or nothing in particular named."#;
+
+const ASK_KIND: &str = "Should I clean up the agents, the branches, the worktrees, or everything?";
+
+/// What the request names to clean: "agents", "branches", "worktrees" or
+/// "everything".
+async fn kind(ctx: &Ctx) -> String {
+    let Some(phraser) = &ctx.phraser else {
+        return String::new();
+    };
+    let allowed: Vec<String> = ["agents", "branches", "worktrees", "everything"]
+        .map(String::from)
+        .into();
+    let user = format!(
+        "The user says: \"{}\"\nAllowed answers: {}",
+        ctx.text,
+        allowed.join(", ")
+    );
+    let left = ctx.deadline.saturating_duration_since(Instant::now());
+    // ponytail: a mixed ask like "agents and worktrees" reads as everything, and the readback still needs a yes.
+    phraser
+        .pick(SYSTEM, &user, &allowed, left)
+        .await
+        .unwrap_or_default()
+}
+
 async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
+    let kind = kind(ctx).await;
+    let (look_at_agents, look_at_branches) = match kind.as_str() {
+        "agents" => (true, false),
+        "branches" | "worktrees" => (false, true),
+        "everything" => (true, true),
+        // No pick (phraser down, off-grammar, deadline spent): ask, never guess everything.
+        _ => return Err(ASK_KIND.into()),
+    };
     let scope = target.filter(|t| t.kind != "none");
     let place = match scope {
         None => "everywhere".to_string(),
@@ -728,22 +766,27 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
     let mut notes: Vec<String> = Vec::new();
     // Said first, so they are lifted out in front of the readback.
     let mut unread_first: Vec<String> = Vec::new();
+    // Read even when agents weren't asked about: it says which host this is.
     let overview = match &ctx.app {
         Some(app) => match app.get(OVERVIEW_PATH).await {
             Ok(overview) => Some(overview),
             Err(_) => {
-                notes.push("I couldn't read the agents, so I didn't look at them.".to_string());
+                if look_at_agents {
+                    notes.push("I couldn't read the agents, so I didn't look at them.".to_string());
+                }
                 None
             }
         },
         None => {
-            notes.push("I couldn't reach the app, so I didn't look at agents.".to_string());
+            if look_at_agents {
+                notes.push("I couldn't reach the app, so I didn't look at agents.".to_string());
+            }
             None
         }
     };
     let here = overview.as_ref().and_then(|o| o["host"].as_str());
     let mut agents: Vec<Idle> = Vec::new();
-    if let Some(overview) = &overview {
+    if let Some(overview) = overview.as_ref().filter(|_| look_at_agents) {
         unread_first.extend(unread_hosts(overview).iter().map(|h| unread(h)));
         // Never under twice the yes window: an agent that worked inside it would look idle.
         let at_least = older_than(&ctx.text).max(2 * confirm::TTL_MS / 1000);
@@ -768,7 +811,9 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
     let mut sections: Vec<String> = Vec::new();
     let mut root = String::new();
     let elsewhere = scope.is_some_and(|t| t.kind == HOST && Some(t.tail()) != here);
-    if elsewhere {
+    if !look_at_branches {
+        // Branches weren't asked about.
+    } else if elsewhere {
         notes.push(format!("Branches on {place} can't be cleaned from here."));
     } else if let Some(checkouts) = &ctx.checkouts {
         root = checkouts.display().to_string();
@@ -795,7 +840,7 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
                 .filter(|key| belongs(&name, key, &ctx.targets))
                 .cloned()
                 .collect();
-            let found = match survey(&repo, checkouts, busy.as_deref(), &ours).await {
+            let mut found = match survey(&repo, checkouts, busy.as_deref(), &ours).await {
                 Ok(found) => found,
                 Err(why) => {
                     kept.push(format!("Couldn't check {name}: {why}."));
@@ -803,13 +848,21 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
                 }
             };
             kept.extend(found.kept);
-            if !found.forced.is_empty() {
+            if kind == "worktrees" {
+                found.removals.retain(|r| r.worktree.is_some());
+                found.finished.retain(|r| r.worktree.is_some());
+                let left = &found.finished;
+                found
+                    .unmerged
+                    .retain(|b| left.iter().any(|r| &r.branch == b));
+            }
+            if kind != "worktrees" && !found.forced.is_empty() {
                 kept.push(format!(
                     "Keeping {} in {name} that git won't delete without forcing, though the work is in main.",
                     count(found.forced.len(), "branch", "branches")
                 ));
             }
-            if !found.never_started.is_empty() {
+            if kind != "worktrees" && !found.never_started.is_empty() {
                 let n = found.never_started.len();
                 kept.push(format!(
                     "Leaving {} in {name} that {} never started: {}.",
@@ -1520,7 +1573,7 @@ mod tests {
         for (age, proposed) in [(90, false), (120, true)] {
             let overview = OVERVIEW.replace(r#""age":200000"#, &format!(r#""age":{age}"#));
             let app = crate::verbs::fake_daemon(vec![("/api/overview", overview)]).await;
-            let ctx = ctx_on(&f, "agents idle for 1 minute", Some(app), BOARD);
+            let ctx = ctx_on(&f, "agents idle for 1 minute", Some(app), BOARD).await;
             let write = plan(&ctx, None).await;
             let found = matches!(&write, Ok(Write::CleanUp { agents, .. }) if !agents.is_empty());
             assert_eq!(found, proposed, "age {age}: {write:?}");
@@ -1545,16 +1598,18 @@ mod tests {
 
     async fn ctx_over(f: &Fixture, text: &str) -> Ctx {
         let app = crate::verbs::fake_daemon(vec![("/api/overview", OVERVIEW.into())]).await;
-        ctx_on(f, text, Some(app), BOARD)
+        ctx_on(f, text, Some(app), BOARD).await
     }
 
-    fn ctx_on(f: &Fixture, text: &str, app: Option<App>, board: &str) -> Ctx {
+    async fn ctx_on(f: &Fixture, text: &str, app: Option<App>, board: &str) -> Ctx {
         let (cliban, _) = crate::verbs::fakes::cliban("clean-up", board);
         let mut ctx = crate::verbs::fakes::ctx(cliban, app, text);
         ctx.checkouts = Some(f.root.clone());
         ctx.devices.tuios = no_panes();
         // The fixture repo `r` is the checkout of project DEMO.
         ctx.targets = vec![Target::project("DEMO", "R")];
+        // Most tests clean everything; the ones that pick a kind swap this out.
+        ctx.phraser = Some(crate::verbs::spawn::tests::phraser("everything").await.0);
         ctx
     }
 
@@ -1624,6 +1679,150 @@ mod tests {
              Keeping 1 branch in r that git won't delete without forcing, though the work is in main. \
              Leaving 1 branch in r that was never started: fresh."
         );
+    }
+
+    /// Plan "clean up the agents idle a day or longer" with a model that says
+    /// `reply`; also the requests the model saw.
+    async fn asked(
+        f: &Fixture,
+        reply: &str,
+    ) -> (Write, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let (phraser, seen) = crate::verbs::spawn::tests::phraser(reply).await;
+        let mut ctx = ctx_over(f, "clean up the agents idle a day or longer").await;
+        ctx.phraser = Some(phraser);
+        (plan(&ctx, None).await.unwrap(), seen)
+    }
+
+    #[tokio::test]
+    async fn naming_agents_closes_only_agents() {
+        let f = fixture();
+        add_ticket_branch(&f);
+        let (write, seen) = asked(&f, "agents").await;
+        let Write::CleanUp {
+            agents,
+            prunes,
+            summary,
+            ..
+        } = write
+        else {
+            panic!("not a clean-up")
+        };
+        assert_eq!(agents, [codex()]);
+        assert!(prunes.is_empty(), "{prunes:?}");
+        assert!(summary.starts_with("Close 1 agent"), "{summary}");
+        for word in ["Remove", "Keeping", "Leaving"] {
+            assert!(!summary.contains(word), "{summary}");
+        }
+        let body: serde_json::Value = serde_json::from_str(&seen.lock().unwrap()[0]).unwrap();
+        assert_eq!(
+            body["grammar"],
+            r#"root ::= "agents" | "branches" | "worktrees" | "everything""#
+        );
+        let user = body["messages"][1]["content"].as_str().unwrap();
+        assert!(
+            user.contains("clean up the agents idle a day or longer"),
+            "{user}"
+        );
+    }
+
+    #[tokio::test]
+    async fn naming_branches_leaves_agents_alone() {
+        let f = fixture();
+        add_ticket_branch(&f);
+        let (write, _) = asked(&f, "branches").await;
+        let Write::CleanUp {
+            agents,
+            prunes,
+            summary,
+            ..
+        } = write
+        else {
+            panic!("not a clean-up")
+        };
+        assert!(agents.is_empty());
+        let branches: Vec<_> = prunes.iter().map(|p| p.branch.as_str()).collect();
+        assert_eq!(
+            branches,
+            ["busy", "clean-wt", "gone", "merged", "pushed", "demo-7-x"]
+        );
+        assert!(
+            !summary.contains("Close") && !summary.contains("Can't close"),
+            "{summary}"
+        );
+    }
+
+    #[tokio::test]
+    async fn naming_branches_on_this_host_still_knows_the_host() {
+        let f = fixture();
+        let (phraser, _) = crate::verbs::spawn::tests::phraser("branches").await;
+        let mut ctx = ctx_over(&f, "clean up the branches on archbtw").await;
+        ctx.phraser = Some(phraser);
+        let host = Target {
+            id: "host:archbtw".into(),
+            kind: "host".into(),
+            label: "archbtw".into(),
+        };
+        let Write::CleanUp {
+            agents,
+            prunes,
+            summary,
+            ..
+        } = plan(&ctx, Some(&host)).await.unwrap()
+        else {
+            panic!("not a clean-up")
+        };
+        assert!(agents.is_empty());
+        assert!(!prunes.is_empty(), "{summary}");
+        assert!(!summary.contains("can't be cleaned"), "{summary}");
+    }
+
+    #[tokio::test]
+    async fn naming_worktrees_keeps_only_prunes_with_a_worktree() {
+        let f = fixture();
+        add_ticket_branch(&f);
+        let (write, _) = asked(&f, "worktrees").await;
+        let Write::CleanUp {
+            agents,
+            prunes,
+            summary,
+            ..
+        } = write
+        else {
+            panic!("not a clean-up")
+        };
+        assert!(agents.is_empty());
+        assert!(!prunes.is_empty());
+        assert!(prunes.iter().all(|p| p.worktree.is_some()), "{prunes:?}");
+        // The unmerged finished branch has no worktree, so no tip is archived.
+        assert!(!summary.contains("archived"), "{summary}");
+        for word in ["without forcing", "never started"] {
+            assert!(!summary.contains(word), "{summary}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_is_not_allowed_asks_what_to_clean() {
+        let f = fixture();
+        add_ticket_branch(&f);
+        let (phraser, _) = crate::verbs::spawn::tests::phraser("nonsense").await;
+        let mut ctx = ctx_over(&f, "clean up the agents idle a day or longer").await;
+        ctx.phraser = Some(phraser);
+        assert_eq!(plan(&ctx, None).await.unwrap_err(), ASK_KIND);
+    }
+
+    #[tokio::test]
+    async fn a_phraser_that_cannot_be_reached_asks_what_to_clean() {
+        let f = fixture();
+        add_ticket_branch(&f);
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let swap = crate::swap::Swap::at(&format!("http://127.0.0.1:{port}")).unwrap();
+        let mut ctx = ctx_over(&f, "clean up everywhere").await;
+        ctx.phraser = Some(crate::phrase::Phraser::new(swap, "m".into()));
+        assert_eq!(plan(&ctx, None).await.unwrap_err(), ASK_KIND);
     }
 
     /// Finished-ticket branches in a repo of their own, as a squash-merging
@@ -1932,7 +2131,7 @@ mod tests {
         );
         // Only finished branches: no merged list.
         let only = fixture_only_finished();
-        let ctx = ctx_on(&only, "clean up everywhere", None, BOARD);
+        let ctx = ctx_on(&only, "clean up everywhere", None, BOARD).await;
         let summary = plan(&ctx, None).await.unwrap().body().to_string();
         assert!(
             summary.contains("Remove 1 finished-ticket branch in r."),
@@ -1974,7 +2173,7 @@ mod tests {
 
     async fn proposed_in(dir: &str) -> Vec<String> {
         let f = only_finished_in(dir, &KEYED);
-        let mut ctx = ctx_on(&f, "clean up everywhere", None, BOARD_MANY);
+        let mut ctx = ctx_on(&f, "clean up everywhere", None, BOARD_MANY).await;
         ctx.targets = vec![Target::project("DEMO", "Demo kit")];
         match plan(&ctx, None).await {
             Ok(Write::CleanUp { prunes, .. }) => prunes.into_iter().map(|p| p.branch).collect(),
@@ -2002,7 +2201,7 @@ mod tests {
         f.git(&["checkout", "demo-7-y"]);
         commit(&f.repo(), "after.txt");
         f.git(&["checkout", "main"]);
-        let ctx = ctx_on(&f, "clean up everywhere", None, BOARD);
+        let ctx = ctx_on(&f, "clean up everywhere", None, BOARD).await;
         let said = plan(&ctx, None).await.unwrap().body().to_string();
         assert!(
             said.starts_with("Remove 2 finished-ticket branches in r, 1 with work that isn't in main \u{2014} its tip is archived."),
@@ -2012,7 +2211,7 @@ mod tests {
         f.git(&["checkout", "demo-7-y"]);
         commit(&f.repo(), "after.txt");
         f.git(&["checkout", "main"]);
-        let ctx = ctx_on(&f, "clean up everywhere", None, BOARD);
+        let ctx = ctx_on(&f, "clean up everywhere", None, BOARD).await;
         let said = plan(&ctx, None).await.unwrap().body().to_string();
         assert!(
             said.starts_with("Remove 1 finished-ticket branch in r, with work that isn't in main \u{2014} its tip is archived."),
@@ -2060,7 +2259,7 @@ mod tests {
         let f = fixture();
         squash_repo(&f, &["demo-7-x"]);
         let app = crate::verbs::fake_daemon(vec![("/api/overview", OVERVIEW.into())]).await;
-        let ctx = ctx_on(&f, "clean up everywhere", Some(app), "exit 1");
+        let ctx = ctx_on(&f, "clean up everywhere", Some(app), "exit 1").await;
         let Write::CleanUp {
             prunes, summary, ..
         } = plan(&ctx, None).await.unwrap()
@@ -2107,7 +2306,7 @@ mod tests {
         let f = fixture();
         // The app is down: git still gets cleaned, and the gap is said.
         let down = crate::verbs::fake_daemon(vec![]).await;
-        let ctx = ctx_on(&f, "clean up everywhere", Some(down), BOARD);
+        let ctx = ctx_on(&f, "clean up everywhere", Some(down), BOARD).await;
         let Write::CleanUp {
             agents, summary, ..
         } = plan(&ctx, None).await.unwrap()
@@ -2120,11 +2319,11 @@ mod tests {
 
         let unread = r#"{"host":"archbtw","panes":[],"hosts":[{"host":"workmac","error":"down"}]}"#;
         let app = crate::verbs::fake_daemon(vec![("/api/overview", unread.into())]).await;
-        let ctx = ctx_on(&f, "clean up everywhere", Some(app), BOARD);
+        let ctx = ctx_on(&f, "clean up everywhere", Some(app), BOARD).await;
         let write = plan(&ctx, None).await.unwrap();
         assert!(write.body().contains("Couldn't read panes on workmac."));
 
-        let mut ctx = ctx_on(&f, "clean up everywhere", None, BOARD);
+        let mut ctx = ctx_on(&f, "clean up everywhere", None, BOARD).await;
         ctx.checkouts = None;
         assert_eq!(
             plan(&ctx, None).await.unwrap_err(),
@@ -2142,7 +2341,7 @@ mod tests {
         let pipeline = Pipeline::from_settings(&settings, cliban.display().to_string()).unwrap();
         for lone in [false, true] {
             let app = crate::verbs::fake_daemon(vec![("/api/overview", unread.into())]).await;
-            let mut ctx = ctx_on(&f, "clean up everywhere", Some(app), BOARD);
+            let mut ctx = ctx_on(&f, "clean up everywhere", Some(app), BOARD).await;
             // Without checkouts there is nothing to clean: the Err sentence.
             ctx.checkouts = (!lone).then(|| f.root.clone());
             let mut out = Answer {
@@ -2174,7 +2373,7 @@ mod tests {
         let sub = f.root.join("sub");
         std::fs::create_dir(&sub).unwrap();
         std::os::unix::fs::symlink(f.repo(), sub.join("r")).unwrap();
-        let mut ctx = ctx_on(&f, "clean up everywhere", None, BOARD);
+        let mut ctx = ctx_on(&f, "clean up everywhere", None, BOARD).await;
         ctx.checkouts = Some(sub.clone());
         let why = plan(&ctx, None).await.unwrap_err();
         assert!(

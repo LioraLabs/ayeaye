@@ -190,6 +190,14 @@ class H(BaseHTTPRequestHandler):
     p=c.get(name) or ({'intent':{'status':0.95,'needs_me':0.05},'agent':{'none':1.0},'target':{'project:SDFKIT':0.9,'project:LOOM':0.1}}[name])
     out[name]={'choice':max(p,key=p.get),'probabilities':p}
    reply={'answers':out}
+  elif 'tools' in body:
+   log=root/'loop.jsonl'
+   n=len(log.read_text().splitlines()) if log.exists() else 0
+   with open(log,'a') as f:f.write(json.dumps(body)+'\n')
+   script=c.get('loop',[])
+   if n>=len(script):
+    self.send_response(500);self.send_header('Content-Length','0');self.end_headers();return
+   reply={'choices':[{'message':dict(role='assistant',**script[n])}],'usage':{'prompt_tokens':1234}}
   else:
    with open(root/'phrase.jsonl','a') as f:f.write(json.dumps(body)+'\n')
    said=c.get('grammar_reply') if 'grammar' in body and 'grammar_reply' in c else c.get('reply','SDF Kit has 2 issues in progress.')
@@ -220,7 +228,9 @@ elif a[:2]==['issue','ls']:
   print('{"key":"PROJ-7","status":"in-progress","title":"Pan the canvas"}')
   if (root/'review-issue').exists():print('{"key":"PROJ-9","status":"in-review","title":"Launch post"}')
   print('{"key":"PROJ-8","status":"in-progress","archived":true,"title":"Shelved idea"}');print('{"key":"PROJ-40","status":"done","title":"Old crash"}');print('{"key":"PROJ-42","status":"done","title":"Old crash"}')
-elif a[:1]==['activity']:print(json.dumps({'kind':'completed','key':'PROJ-1','project':'PROJ','title':'Activity '+' '.join(a[1:])}))
+elif a[:1]==['activity']:
+ with open(root/'activity.log','a') as f:f.write(json.dumps(a)+'\n')
+ print(json.dumps({'kind':'completed','key':'PROJ-1','project':'PROJ','title':'Activity '+' '.join(a[1:])}))
 elif a[:3]==['issue','show','PROJ-9']:print('{"key":"PROJ-9","title":"Launch post","status":"in-review"}')
 elif a[:3]==['issue','mv','PROJ-9']:
  with open(root/'mv.log','a') as f:f.write(json.dumps(a)+'\n')
@@ -354,6 +364,23 @@ impl Fakes {
             .unwrap_or_default()
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+    /// The tool-bearing requests the fake phraser saw, in order.
+    fn looped(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.root.join("loop.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+    /// The logged turns, in order.
+    fn logged_turns(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.root.join("state/butler/turns.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|t| t["event"] == "turn")
             .collect()
     }
     fn phrased(&self) -> Vec<Value> {
@@ -1389,6 +1416,370 @@ async fn a_near_duplicate_checkout_is_asked_about_and_the_answer_finishes_the_sp
         fakes.kev().len(),
         asked,
         "the answer never reaches the router"
+    );
+    f.close().await;
+}
+
+fn call(name: &str, arguments: &str) -> Value {
+    json!({"tool_calls": [{"id": "c1", "type": "function", "function": {"name": name, "arguments": arguments}}]})
+}
+
+#[tokio::test]
+async fn a_fumbled_follow_up_is_answered_by_reading_through_the_tool_loop() {
+    let (f, fakes) = routed(None).await;
+    say(&f, "how is sdf kit going").await;
+    let brief = fakes.phrased()[0]["messages"][1]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let brief = brief
+        .split("Brief:\n")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .to_string();
+    fakes.script(json!({
+        "intent": {"choose": 0.9, "status": 0.1},
+        "loop": [
+            call("what_changed", r#"{"target": "SDFKIT"}"#),
+            {"content": "<think>hm</think>Something finished on SDF Kit."},
+            {"content": "That was the activity row."},
+        ],
+    }));
+    let v = say_again(&f, "and what changed on stfkit").await;
+    assert_eq!(last(&v)["text"], "Something finished on SDF Kit.");
+    let activity = std::fs::read_to_string(fakes.root.join("activity.log")).unwrap();
+    assert!(activity.contains("SDFKIT"), "{activity}");
+    let turn = &fakes.logged_turns()[1];
+    assert_eq!(turn["trace"]["loop"], true, "{turn}");
+    assert_eq!(
+        turn["trace"]["calls"],
+        json!([{"tool": "what_changed", "target": "project:SDFKIT"}])
+    );
+    assert!(turn["trace"]["loop_ms"].is_u64(), "{turn}");
+    assert!(turn["trace"].get("fallback").is_none(), "{turn}");
+    assert_eq!(turn["trace"]["loop_prompt_tokens"], 1234, "{turn}");
+
+    // The previous answer's material is in the loop's context, and this
+    // turn's tool output becomes the next one's.
+    let seen = fakes.looped();
+    let first = seen[0]["messages"][1]["content"].as_str().unwrap();
+    assert!(
+        first.contains("Material from your last answer:") && first.contains(&brief),
+        "{first}"
+    );
+    assert!(
+        seen[0]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["function"]["name"] == "what_changed")
+    );
+    let tool = seen[1]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert!(
+        tool["content"].as_str().unwrap().contains("Activity"),
+        "{tool}"
+    );
+    assert_eq!(seen[1]["tool_choice"], Value::Null);
+    say_again(&f, "and what changed on stfkit").await;
+    let again = fakes.looped()[2]["messages"][1]["content"].to_string();
+    assert!(again.contains("Activity"), "{again}");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn without_history_nothing_is_handed_to_the_loop() {
+    let (f, fakes) = routed(None).await;
+    fakes
+        .script(json!({"intent": {"choose": 0.9, "status": 0.1}, "loop": [{"content": "Hello."}]}));
+    let v = say(&f, "and what changed on stfkit").await;
+    assert_ne!(last(&v)["text"], "Hello.");
+    assert!(fakes.looped().is_empty());
+    assert!(fakes.logged_turns()[0]["trace"].get("loop").is_none());
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_loop_write_with_no_clear_target_asks_and_a_leaked_call_hands_the_turn_back() {
+    let (f, fakes) = routed(None).await;
+    say(&f, "how is sdf kit going").await;
+    let leak = json!({"content": "<tool_call>{\"name\": \"status\"}</tool_call>"});
+    let script = json!([
+        call("move_issue", r#"{"target": "issue:PROJ-9"}"#),
+        leak, {"content": "Nothing is waiting on you."},
+        leak, leak,
+    ]);
+    fakes.script(json!({
+        "intent": {"move_issue": 0.6, "out_of_scope": 0.4},
+        "target": {"issue:PROJ-9": 0.9},
+        "loop": script,
+    }));
+    let v = say_again(&f, "approve the launch post").await;
+    let asked = last(&v)["text"].as_str().unwrap().to_string();
+    assert!(asked.ends_with('?'), "{asked}");
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    assert!(
+        !fakes.root.join("mv.log").exists(),
+        "a write ran inside the loop"
+    );
+    let turns = fakes.logged_turns();
+    assert_eq!(turns[1]["trace"]["loop"], true);
+    assert!(turns[1]["trace"].get("fallback").is_none(), "{}", turns[1]);
+
+    // Once leaked, the second ask is made with a nudge and its answer spoken.
+    fakes.script(json!({"intent": {"choose": 0.9, "status": 0.1}, "loop": script}));
+    let v = say_again(&f, "anything waiting on me").await;
+    assert_eq!(last(&v)["text"], "Nothing is waiting on you.");
+    let seen = fakes.looped();
+    let nudge = seen[2]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert!(
+        nudge["content"]
+            .as_str()
+            .unwrap()
+            .contains("without calling a tool"),
+        "{nudge}"
+    );
+
+    fakes.script(json!({
+        "intent": {"choose": 0.9, "status": 0.1},
+        "loop": vec![leak.clone(); fakes.looped().len() + 2],
+    }));
+    // Leaked twice, the router answers.
+    let v = say_again(&f, "anything waiting on me").await;
+    assert!(!last(&v)["text"].as_str().unwrap().is_empty());
+    assert!(
+        fakes.logged_turns()[3]["trace"]["fallback"]
+            .as_str()
+            .unwrap()
+            .contains("leaked")
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_loop_write_for_a_target_the_user_named_waits_for_a_yes() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("review-issue"), "").unwrap();
+    say(&f, "how is sdf kit going").await;
+    fakes.script(json!({
+        "intent": {"choose": 0.9, "move_issue": 0.1},
+        "loop": [call("move_issue", r#"{"target": "issue:PROJ-9"}"#)],
+    }));
+    let mvs = || std::fs::read_to_string(fakes.root.join("mv.log")).unwrap_or_default();
+    let v = say_again(&f, "approve the launch post").await;
+    assert_eq!(
+        last(&v)["text"],
+        "Move PROJ-9, \"Launch post\", from in-review to done? Say yes to move it, or no to cancel."
+    );
+    assert_eq!(v["confirmations"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(mvs(), "", "moved before the yes");
+    let turn = &fakes.logged_turns()[1];
+    assert_eq!(
+        turn["trace"]["calls"],
+        json!([{"tool": "move_issue", "target": "issue:PROJ-9"}])
+    );
+    assert!(turn["trace"].get("fallback").is_none(), "{turn}");
+
+    let v = say_again(&f, "yes").await;
+    assert_eq!(last(&v)["text"], "Moved PROJ-9 to done.");
+    assert_eq!(mvs().lines().count(), 1);
+    f.close().await;
+}
+
+const DEVNOTES: &str = "Spawn a Codex agent, tell it to write a note in DevNotes, and to look up the Open Montage GitHub repository. Give me a brief on whether or not it suits my video production needs, specifically for the videos like the Cook trailer and the upcoming PPU video.";
+
+/// A conversation that asked for DevNotes and was asked which checkout, with
+/// `cook`, `cook-video` and `notes` checked out.
+async fn after_devnotes() -> (Fixture, Fakes) {
+    let root = std::env::temp_dir().join(format!("ayeaye-devnotes-{}-{}", std::process::id(), {
+        static N: AtomicU64 = AtomicU64::new(0);
+        N.fetch_add(1, Ordering::Relaxed)
+    }));
+    let checkouts = root.join("dev");
+    for name in ["cook", "cook-video", "notes"] {
+        std::fs::create_dir_all(checkouts.join(name)).unwrap();
+    }
+    let fakes = Fakes::new(&root);
+    fakes.script(json!({"intent": {"spawn_agent": 0.9, "choose": 0.1}, "target": {"checkout:cook": 0.45, "checkout:notes": 0.44}, "reply": "Write a note in DevNotes about the Open Montage GitHub repository."}));
+    let pipeline = fakes
+        .pipeline(fakes.port)
+        .with_checkouts(Some(checkouts))
+        .with_app(None);
+    let limits = Limits {
+        confirmation: Duration::from_secs(30),
+        route: Duration::from_secs(20),
+        notice: Duration::from_secs(60),
+        ..Limits::default()
+    };
+    let manager = Manager::logged(pipeline, limits, root.join("state/butler/turns.jsonl"));
+    let f = Fixture::serve(root, manager).await;
+    say(&f, DEVNOTES).await;
+    (f, fakes)
+}
+
+#[tokio::test]
+async fn a_loop_spawn_in_a_checkout_the_user_did_not_choose_is_a_question() {
+    let (f, fakes) = after_devnotes().await;
+    fakes.script(json!({
+        "intent": {"choose": 0.9, "spawn_agent": 0.1},
+        "loop": [call("spawn_agent", r#"{"target": "checkout:cook"}"#)],
+    }));
+    let v = say_again(&f, "I meant notes.").await;
+    assert!(last(&v)["text"].as_str().unwrap().ends_with('?'), "{v}");
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    let calls = fakes.logged_turns()[1]["trace"]["calls"].clone();
+    assert_eq!(calls[0]["tool"], "spawn_agent");
+    assert_eq!(calls[0]["target"], "checkout:cook");
+    assert!(calls[0]["refused"].is_string(), "{calls}");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_loop_write_for_a_pane_that_does_not_exist_is_a_question() {
+    let (f, fakes) = after_devnotes().await;
+    fakes.script(json!({
+        "intent": {"choose": 0.9, "tell_agent": 0.1},
+        "loop": [call("tell_agent", r#"{"target": "%1", "message": "go"}"#)],
+    }));
+    let v = say_again(&f, "tell it to carry on").await;
+    assert!(last(&v)["text"].as_str().unwrap().ends_with('?'), "{v}");
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    let calls = fakes.logged_turns()[1]["trace"]["calls"].clone();
+    assert_eq!(calls[0]["tool"], "tell_agent");
+    assert_eq!(calls[0]["target"], "%1");
+    assert!(calls[0]["refused"].is_string(), "{calls}");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_loop_spawn_takes_its_task_from_the_request_and_never_from_the_model() {
+    let (f, fakes) = after_devnotes().await;
+    fakes.script(json!({
+        "intent": {"choose": 0.9, "spawn_agent": 0.1},
+        "reply": "Write a note in DevNotes about the Open Montage GitHub repository.",
+        "loop": [call("spawn_agent", r#"{"target": "checkout:notes", "task": "STALE OLD TASK", "prompt": "STALE OLD TASK"}"#)],
+    }));
+    let v = say_again(&f, "I meant notes.").await;
+    assert_eq!(v["confirmations"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(
+        v["confirmations"][0]["title"], "Start a codex in notes",
+        "{v}"
+    );
+    let trace = &fakes.logged_turns()[1]["trace"];
+    assert_eq!(trace["intent"], "spawn_agent");
+    assert_eq!(trace["target"], "checkout:notes");
+    assert!(!v.to_string().contains("STALE OLD TASK"), "{v}");
+    let composed = fakes.phrased().last().unwrap().to_string();
+    assert!(!composed.contains("STALE OLD TASK"), "{composed}");
+    assert!(
+        fakes.looped().len() == 1,
+        "the loop went on after proposing"
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_loop_that_wants_a_writer_it_may_not_propose_hands_the_turn_back() {
+    let (f, fakes) = after_devnotes().await;
+    fakes.script(json!({
+        "intent": {"choose": 0.9, "stop_agent": 0.1},
+        "loop": [call("stop_agent", r#"{"target": "%1"}"#)],
+    }));
+    say_again(&f, "stop it").await;
+    let trace = fakes.logged_turns()[1]["trace"].clone();
+    assert_eq!(trace["fallback"], "it wanted stop_agent", "{trace}");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_loop_yes_or_no_question_is_spoken_and_leaves_nothing_to_confirm() {
+    let (f, fakes) = routed(None).await;
+    std::fs::write(fakes.root.join("review-issue"), "").unwrap();
+    say(&f, "how is sdf kit going").await;
+    fakes.script(json!({
+        "intent": {"choose": 0.9, "move_issue": 0.1},
+        "loop": [{"content": "Should I move it to done?"}],
+    }));
+    let v = say_again(&f, "approve the launch post").await;
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    let v = say_again(&f, "yes").await;
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    assert!(
+        !fakes.root.join("mv.log").exists(),
+        "a bare yes wrote something"
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn the_loop_makes_four_calls_at_most_and_runs_no_verb_for_a_target_that_is_not_live() {
+    let (f, fakes) = routed(None).await;
+    say(&f, "how is sdf kit going").await;
+    let mut script = vec![call("agent_recap", r#"{"target": "%1"}"#)];
+    script.extend((0..3).map(|_| call("what_changed", r#"{"target": "SDFKIT"}"#)));
+    script.push(json!({"content": "That is all there is."}));
+    fakes.script(json!({"intent": {"choose": 0.9, "status": 0.1}, "loop": script}));
+    let v = say_again(&f, "and what changed on stfkit").await;
+    assert_eq!(last(&v)["text"], "That is all there is.");
+    let seen = fakes.looped();
+    assert_eq!(seen.len(), 5, "{seen:?}");
+    let invented = seen[1]["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert!(
+        invented["content"]
+            .as_str()
+            .unwrap()
+            .contains("No live target %1"),
+        "{invented}"
+    );
+    // The invented one ran nothing: it is traced as refused, then the three real calls.
+    let calls = fakes.logged_turns()[1]["trace"]["calls"].clone();
+    assert_eq!(calls.as_array().unwrap().len(), 4, "{calls}");
+    assert_eq!(calls[0]["tool"], "agent_recap");
+    assert_eq!(calls[0]["target"], "%1");
+    assert_eq!(calls[0]["refused"], "No live target %1.");
+    assert!(calls[1].get("refused").is_none());
+    assert!(seen[..4].iter().all(|b| b.get("tool_choice").is_none()));
+    assert_eq!(seen[4]["tool_choice"], "none");
+    f.close().await;
+}
+
+#[tokio::test]
+async fn a_change_answered_in_prose_falls_back_to_the_router() {
+    let (f, fakes) = routed(None).await;
+    say(&f, "how is sdf kit going").await;
+    fakes.script(json!({
+        "intent": {"move_issue": 0.6, "out_of_scope": 0.4},
+        "target": {"issue:PROJ-9": 0.9},
+        "loop": [{"content": "I moved it to done."}],
+    }));
+    let v = say_again(&f, "move that one to done").await;
+    assert_ne!(last(&v)["text"], "I moved it to done.");
+    assert!(!fakes.root.join("mv.log").exists());
+    let turn = &fakes.logged_turns()[1];
+    assert_eq!(turn["trace"]["loop"], true, "{turn}");
+    assert!(
+        turn["trace"]["fallback"]
+            .as_str()
+            .unwrap()
+            .contains("without making it"),
+        "{turn}"
     );
     f.close().await;
 }

@@ -219,9 +219,10 @@ The phone chat answers through the route path: the router
 (`AYEAYE_BUTLER_ROUTER`, default `<backend>/upstream/kev-4b`) picks an intent
 and a target from the live board, a verb does the work (cliban's `--brief` for a
 status), and a phraser model (`AYEAYE_BUTLER_PHRASER`, default
-`qwen3.6-35b-a3b-iq4xs`, no tools) says it in one to three sentences the app
-speaks. Only the last few exchanges ride along. The backend is
-`AYEAYE_BUTLER_BACKEND`, then `AYEAYE_LLAMA_SWAP`, then `http://127.0.0.1:8080`.
+`qwen3.6-35b-a3b-iq4xs`; its only tools are the read/propose loop for fumbled
+follow-ups) says it in one to three sentences the app speaks. Only the last few
+exchanges ride along. The backend is `AYEAYE_BUTLER_BACKEND`, then
+`AYEAYE_LLAMA_SWAP`, then `http://127.0.0.1:8080`.
 
 Dictation cleanup uses the same entry, so one model serves both
 (`ayeaye model use cleanup qwen3.6-35b-a3b-iq4xs`); the big `qwen3.6-35b-a3b`
@@ -238,7 +239,55 @@ python3 scripts/butler-eval.py --router exec --cmd "ayeaye ask --eval" \
   --min-intent 0.84 --min-target 0.84 --max-p50-ms 800
 ```
 
-Measured on 133 rows: intent 84.2%, target 84.2%, p50 about 150 ms.
+Measured on 133 rows with the fine-tuned Kev-4B: intent 95.5%, target 92.5%,
+right action 122/133, p50 about 125 ms.
+
+A fallback must not drop single-turn accuracy. This is the floor it has to
+keep passing, the router's 122/133:
+
+```sh
+python3 scripts/butler-eval.py --set utterances --router exec \
+  --cmd "ayeaye ask --eval" --min-action 0.917
+```
+
+The follow-up set grades what Butler does with a short answer or a correction
+after it has asked or answered: 13 turns from 7 real conversations. Each row
+carries the user's words, the fixture Butler lines before them and, where
+Butler had just read something, the fixture tool output as `material`. It
+never reads live board data. A turn counts only when intent and target are both
+right. Right action scores intent and target only. The agent and the written
+arguments (task text, pane, checkout) aren't scored, so a writer reusing a
+stale proposal isn't caught here. A fallback has to beat the router, so the bar
+is just above its 8/13. Rows marked `keep` are ones the router already gets
+right, and a fallback must not lose them: the harness fails any run that misses
+one, with or without the bar.
+
+```sh
+python3 scripts/butler-eval.py --set conversations --router exec \
+  --cmd "ayeaye ask --eval" --min-action 0.616
+```
+
+Router baseline on the 13 turns: right action 8/13, intent 69.2%, target
+92.3%. It misses fu-02, fu-08, fu-09, fu-11 and fu-12. The kept rows are fu-01,
+fu-03, fu-04, fu-05, fu-06, fu-07, fu-10 and fu-13. fu-06 and fu-07 (the
+Cook-file follow-up) were real failures until the router learned `last_answer`;
+they stay as guards.
+
+`ask --eval` hands a fumbled turn that has history to the tool loop, as the live
+Butler does, and scores the loop's first action (the read is never run;
+answering from material with no tool call counts as `last_answer`; a grounded
+write counts as its action). A write call is only proposed, through its writer
+and the confirm slot, for a target the user clearly named; one that is not
+clearly named, or not live, is asked about. The
+eval therefore needs the phraser (`AYEAYE_BUTLER_BACKEND` and
+`AYEAYE_BUTLER_PHRASER`) reachable as well as Kev.
+
+A turn is fumbled when it has history and the router says `choose` or
+`out_of_scope`, or is under 0.7 sure of the intent. A `last_answer`, `cancel`
+or `homelab_action` route always stays with the router. Measured with the loop
+on qwen3.6: conversations 10/13 (it now gets fu-02 and fu-09; p50 810 ms,
+p95 about 3.1 s), utterances 122/133, the same as the router alone (p50 126 ms,
+p95 234 ms).
 
 ### Chat API
 

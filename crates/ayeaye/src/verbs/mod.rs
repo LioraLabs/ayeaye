@@ -55,6 +55,7 @@ pub mod drops;
 pub mod edit_issue;
 pub mod find_issues;
 pub mod fleet;
+pub mod fumbled;
 pub mod handoff;
 pub mod last_answer;
 pub mod move_issue;
@@ -976,6 +977,19 @@ pub struct Trace {
     /// The number (or "brief") that failed the rejected draft.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rejected: Option<String>,
+    /// The tool loop took the turn, even if it then handed it back.
+    #[serde(rename = "loop", skip_serializing_if = "std::ops::Not::not")]
+    pub looped: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<fumbled::Call>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loop_ms: Option<u64>,
+    /// The most prompt tokens one of the loop's requests reported.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loop_prompt_tokens: Option<u64>,
+    /// Why the loop handed the turn back to the router's answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
 }
 
 /// The most characters of a brief the trace keeps.
@@ -1046,10 +1060,7 @@ impl Pipeline {
         let swap = |base: &str, what: &str| Swap::at(base).map_err(|why| format!("{what}: {why}"));
         Ok(Pipeline {
             router: Router::new(swap(&settings.router, "BUTLER_ROUTER")?),
-            phraser: Phraser::new(
-                swap(&settings.backend, "BUTLER_BACKEND")?,
-                settings.phraser.clone(),
-            ),
+            phraser: Phraser::from_settings(settings)?,
             cliban: Cliban::new(cliban),
             checkouts: std::env::var_os("HOME")
                 .filter(|h| !h.is_empty())
@@ -1211,6 +1222,48 @@ impl Pipeline {
         out.trace.intents = routed.intents.clone();
         out.trace.targets = routed.targets.clone();
         out.trace.shortlist = routed.shortlist.clone();
+
+        if fumbled::hands_off(&routed, turns) {
+            let ctx = self.ctx(text, turns, targets.clone(), material, deadline);
+            let looping = Instant::now();
+            let write = fumbled::is_write(&routed, text);
+            let said = fumbled::run(
+                &ctx,
+                write,
+                &mut out.trace.calls,
+                &mut out.trace.loop_prompt_tokens,
+            )
+            .await;
+            out.trace.looped = true;
+            out.trace.loop_ms = Some(ms(looping));
+            match said {
+                Ok(fumbled::Done::Said(said)) => {
+                    out.material = said.material.or(out.material.take());
+                    return said.reply;
+                }
+                Ok(fumbled::Done::Propose { intent, target }) => {
+                    out.trace.intent = Some(intent.clone());
+                    out.trace.target = target.as_ref().map(|t| t.id.clone());
+                    let ctx = Ctx {
+                        text: fumbled::request(text, turns),
+                        ..ctx
+                    };
+                    return self
+                        .act(&intent, target, &ctx, &failed, deadline, out)
+                        .await;
+                }
+                Ok(fumbled::Done::Ask { intent, options }) => {
+                    out.trace.intent = Some(intent.clone());
+                    out.trace.target = None;
+                    return if options.len() == 2 {
+                        self.ask_which(&intent, &fumbled::request(text, turns), options, out)
+                    } else {
+                        STALE_WHICH.into()
+                    };
+                }
+                Err(why) => out.trace.fallback = Some(why),
+            }
+        }
 
         let kinds = intent(&routed.intent).map_or(&[][..], |i| i.target_kinds);
         let reads = writer_for(&routed.intent, text).is_none()
@@ -1619,7 +1672,7 @@ fn ask(
 
 /// A project and the checkout it is known by: one place, said one way, so
 /// never two options of one question.
-fn one_place(a: &Target, b: &Target) -> bool {
+pub(super) fn one_place(a: &Target, b: &Target) -> bool {
     let kinds = ["project", CHECKOUT];
     kinds.contains(&a.kind.as_str())
         && kinds.contains(&b.kind.as_str())

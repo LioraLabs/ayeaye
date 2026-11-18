@@ -3,7 +3,9 @@
 
   butler-eval.py --router kev|kev-shortlist|embed|exec|shortlist [--calls 1|2] [--k 5]
                  [--url U] [--model M] [--cmd C] [--warmup 3] [--exec-timeout 30]
-                 [--json OUT] [--min-intent 0.84] [--min-target 0.84] [--max-p50-ms 300]
+                 [--json OUT] [--min-intent F] [--min-target F] [--min-action F]
+                 [--set utterances|conversations] [--max-p50-ms 300]
+  (--min-intent and --min-target default to 0.84 on utterances only; conversations has no default bar)
   butler-eval.py --check          (offline: fixture validation + scorer self-test + golden freshness)
   butler-eval.py --golden OUT     (write the shortlist golden the Rust port is tested against)
 
@@ -13,13 +15,20 @@ exec protocol (the hook a Rust client plugs into): --cmd is started once with
 shell=True and env BUTLER_EVAL_CANDIDATES=<abs path to candidates.json>. Per
 utterance the harness writes one JSON line {"text": str, "context": [str, ...]}
 to its stdin (plus "asked": [id, id] on a row answering Butler's "A, or B?", which Butler resolves
-itself with route::choose) and reads one JSON line from its stdout:
+itself with route::choose; and "material": str, the last tool output Butler read, on a row that has one) and reads one JSON line from its stdout:
   {"intent": str, "target": id|null, "agent": str|null, "intent_p": float, "target_p": float,
    "shortlist": [id, ...]}                      (shortlist optional)
 A reply not arriving within --exec-timeout seconds (whole line, not first byte) is a router error
 (exit 2). When replies carry "shortlist" it is scored as the router's own recall and compared with
 this script's shortlist for the predicted intent's kinds ("shortlist parity"); a router that skips
 its second call reports [].
+
+Conversations rows (--set conversations) add fields to an utterance row: "conv" (the conversation
+it came from), "material" (the tool output Butler had just read), "accept_intents" (other intents
+that also count as right) and "keep" (true on a row the router already gets right: missing it is a
+FAIL on any bar, with no flag). accept_intents and keep are refused on utterances. A loop adapter
+replies with its first action as {intent, target} using candidate ids (answering from material with
+no tool call is last_answer); reads made during the turn are the adapter's to stub, never the live board.
 
 Scoring: intents with "target_kinds": [] in candidates.json have their predicted
 target forced to None (Butler's act layer ignores it). Target accuracy is over ALL
@@ -45,8 +54,10 @@ import math
 import os
 import re
 import select
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -66,11 +77,11 @@ def die(msg):
     sys.exit(2)
 
 
-def load(fixtures):
+def load(fixtures, name="utterances"):
     try:
         with open(os.path.join(fixtures, "candidates.json")) as f:
             cands = json.load(f)
-        with open(os.path.join(fixtures, "utterances.jsonl")) as f:
+        with open(os.path.join(fixtures, name + ".jsonl")) as f:
             rows = [json.loads(l) for l in f if l.strip()]
     except (OSError, ValueError) as e:
         die(f"fixture error: {e}")
@@ -288,7 +299,7 @@ def kev_router(cands, url, model):
     endpoint = url.rstrip("/") + "/v1/systemone"
     questions = kev_questions(cands, EXAMPLES)
 
-    def route(text, context, asked=None):
+    def route(text, context, asked=None, material=None):
         state = kev_state(text, context)
         got, ms = kev_ask(endpoint, model, state, questions)
         (intent, ip), (target, tp), (agent, _) = got["intent"], got["target"], got["agent"]
@@ -312,7 +323,7 @@ def kev_shortlist_router(cands, url, model, calls=2, k=5):
     qs = kev_questions(cands, EXAMPLES)
     ask = lambda state, questions: kev_ask(endpoint, model, state, questions)
 
-    def route(text, context, asked=None):
+    def route(text, context, asked=None, material=None):
         state = kev_state(text, context)
         if calls == 1:
             sl = [t for t, _ in shortlist(text, context, cands, None, k)]
@@ -338,7 +349,7 @@ def oracle_shortlist_router(cands, rows, k=5):
     """Diagnostic only: true intent, top-1 of the shortlist as target, its score as confidence."""
     by = {r["text"]: r for r in rows}
 
-    def route(text, context, asked=None):
+    def route(text, context, asked=None, material=None):
         r = by[text]
         kinds = cands["intents"][r["intent"]]["target_kinds"]
         sl = shortlist(text, context, cands, kinds, k) if kinds else []
@@ -380,7 +391,7 @@ def embed_router(cands, url, model):
 
     intents = list(cands["intents"])
 
-    def route(text, context, asked=None):
+    def route(text, context, asked=None, material=None):
         qs, ms = embed([f"Instruct: {EMBED_TASK}\nQuery: " + "\n".join([*context, text])])
         q = qs[0]
         iscore = {n: max(dot(q, v) for (m, _), v in zip(idocs, ivec) if m == n) for n in intents}
@@ -401,12 +412,13 @@ def exec_router(cands_path, cmd, timeout=30):
     fd = p.stdout.fileno()
     buf = b""
 
-    def route(text, context, asked=None):
+    def route(text, context, asked=None, material=None):
         nonlocal buf
         t = time.perf_counter()
         deadline = t + timeout
         try:
-            p.stdin.write(json.dumps({"text": text, "context": context, **({"asked": asked} if asked else {})}) + "\n")
+            p.stdin.write(json.dumps({"text": text, "context": context, **({"asked": asked} if asked else {}),
+                                     **({"material": material} if material is not None else {})}) + "\n")
             p.stdin.flush()
             # raw fd reads: a half line must run into the deadline, not block a buffered readline
             while b"\n" not in buf:
@@ -484,12 +496,12 @@ def score_run(cands, rows, preds, ms, true_sl=None):
     per = []
     for r, p, t in zip(rows, preds, ms):
         tgt, tp = effective(cands, p)
-        per.append({"id": r["id"], "uc": r["uc"], "ambiguous": r["ambiguous"], "ms": t,
+        per.append({"id": r["id"], "text": r.get("text", ""), "uc": r["uc"], "ambiguous": r["ambiguous"], "ms": t,
                     "expected": {"intent": r["intent"], "target": r["target"], "accept": r.get("accept", []),
                                  "agent": r.get("agent")},
                     "predicted": {"intent": p["intent"], "target": tgt, "agent": p["agent"]},
                     "probs": {"intent_p": p["intent_p"] or 0, "target_p": tp or 0},
-                    "intent_ok": p["intent"] == r["intent"], "target_ok": target_ok(r, tgt),
+                    "intent_ok": p["intent"] in [r["intent"], *r.get("accept_intents", [])], "target_ok": target_ok(r, tgt),
                     "shortlist": p.get("shortlist")})
     nonnull = [x for x in per if x["expected"]["target"] is not None]
     nul = [x for x in per if x["expected"]["target"] is None]
@@ -504,11 +516,14 @@ def score_run(cands, rows, preds, ms, true_sl=None):
     tp = [x["probs"]["target_p"] for x in per]
     tok = [x["target_ok"] for x in per]
     iok = [x["intent_ok"] for x in per]
+    aok = [x["intent_ok"] and x["target_ok"] for x in per]
     lat = sorted(ms)
     return {
         "n": len(per),
         "intent_acc": mean(iok),
         "target_acc": mean(tok),
+        "action_acc": mean(aok),
+        "action_n": sum(aok),
         "nonnull_target_acc": mean([x["target_ok"] for x in nonnull]),
         "null_target_acc": mean([x["target_ok"] for x in nul]),
         "agent_acc": mean([p["agent"] == r["agent"] for r, p in agt]),
@@ -560,12 +575,14 @@ def pct(sorted_xs, q):
     return sorted_xs[min(len(sorted_xs) - 1, math.ceil(q / 100 * len(sorted_xs)) - 1)]
 
 
-def failures(m, min_intent=None, min_target=None, max_p50=None):
+def failures(m, min_intent=None, min_target=None, max_p50=None, min_action=None):
     out = []
     if min_intent is not None and not (m["intent_acc"] >= min_intent):
         out.append(f"intent accuracy {m['intent_acc']:.3f} < {min_intent}")
     if min_target is not None and not ((m["target_acc"] or 0) >= min_target):
         out.append(f"target accuracy {m['target_acc']} < {min_target}")
+    if min_action is not None and not ((m["action_acc"] or 0) >= min_action):
+        out.append(f"action accuracy {m['action_acc']} < {min_action}")
     if max_p50 is not None and not (m["latency_ms"]["p50"] < max_p50):
         out.append(f"p50 {m['latency_ms']['p50']:.0f} ms >= {max_p50} ms")
     return out
@@ -589,7 +606,7 @@ def run(rows, route, warmup):
         route(rows[0]["text"], rows[0].get("context", []))
     preds, ms = [], []
     for r in rows:
-        p = route(r["text"], r.get("context", []), r.get("asked"))
+        p = route(r["text"], r.get("context", []), r.get("asked"), r.get("material"))
         ms.append(p.pop("ms", 0.0))  # routers time their own round trip
         preds.append(p)
     return preds, ms
@@ -599,9 +616,10 @@ def fmt(x, pc=True):
     return "  - " if x is None else (f"{x * 100:5.1f}" if pc else f"{x:.3f}")
 
 
-def report(m):
+def report(m, misses=False):
     print(f"rows {m['n']}  intent {fmt(m['intent_acc'])}%  target {fmt(m['target_acc'])}%  "
           f"(non-null {fmt(m['nonnull_target_acc'])}%, null {fmt(m['null_target_acc'])}%)  agent {fmt(m['agent_acc'])}%")
+    print(f"right action {m['action_n']}/{m['n']}  {fmt(m['action_acc'])}%")
     print(f"latency p50 {m['latency_ms']['p50']:.0f} ms  p95 {m['latency_ms']['p95']:.0f} ms")
     c = m["confidence"]
     for k in ("intent", "target"):
@@ -617,11 +635,15 @@ def report(m):
     print("UC     n  intent target")
     for uc, g in m["per_uc"].items():
         print(f"{uc:<5}{g['n']:>3}  {fmt(g['intent_acc'])}  {fmt(g['target_acc'])}")
+    for x in m["rows"] if misses else []:
+        if not (x["intent_ok"] and x["target_ok"]):
+            e, p = x["expected"], x["predicted"]
+            print(f"MISS {x['id']}: {x['text']!r}  got {p['intent']}/{p['target']}  want {e['intent']}/{e['target']}")
 
 
 # ---------------------------------------------------------------- check
 
-def validate(cands, rows):
+def validate(cands, rows, conv=False):
     errs, seen = [], set()
     for n, v in cands["intents"].items():
         tk = v.get("target_kinds")
@@ -644,6 +666,9 @@ def validate(cands, rows):
         if intent is None:
             errs.append(f"{i}: unknown intent {r.get('intent')}")
         kinds = (intent or {}).get("target_kinds") or []
+        ai = r.get("accept_intents", [])
+        ai = ai if isinstance(ai, list) else []
+        allowed = kinds + [k for a in ai if isinstance(a, str) for k in cands["intents"].get(a, {}).get("target_kinds", [])]
         if r.get("target") is None and kinds and "none" not in kinds:
             errs.append(f"{i}: null target but {r['intent']} needs one (add none to its target_kinds)")
         for t in [r.get("target"), *r.get("accept", [])]:
@@ -651,15 +676,27 @@ def validate(cands, rows):
                 continue
             if t not in cands["targets"]:
                 errs.append(f"{i}: unknown target {t}")
-            elif intent is not None and isinstance(intent.get("target_kinds"), list) \
-                    and cands["targets"][t]["kind"] not in intent["target_kinds"]:
+            elif intent is not None and cands["targets"][t]["kind"] not in allowed:
                 errs.append(f"{i}: target {t} kind outside {r['intent']} target_kinds")
         if "agent" in r and (r["agent"] not in cands["agents"] or r.get("intent") != "spawn_agent"):
             errs.append(f"{i}: bad agent {r['agent']} (only spawn_agent rows, known agents)")
         asked = r.get("asked")
         if asked is not None and not (isinstance(asked, list) and len(asked) == 2
-                                      and all(a in cands["targets"] for a in asked) and r.get("intent") == "choose"):
-            errs.append(f"{i}: asked must be two known target ids on a choose row")
+                                      and all(a in cands["targets"] for a in asked) and (conv or r.get("intent") == "choose")):
+            errs.append(f"{i}: asked must be two known target ids" + ("" if conv else " on a choose row"))
+        if conv:
+            if not isinstance(r.get("conv"), str):
+                errs.append(f"{i}: conv must be a str")
+            if not isinstance(r.get("material", ""), str):
+                errs.append(f"{i}: material must be a str")
+            if not all(a in cands["intents"] for a in ai) or not isinstance(r.get("accept_intents", []), list):
+                errs.append(f"{i}: accept_intents must be known intent names")
+            if not isinstance(r.get("keep", False), bool):
+                errs.append(f"{i}: keep must be a bool")
+        else:
+            for f in ("accept_intents", "keep"):
+                if f in r:
+                    errs.append(f"{i}: {f} only on the conversations set")
         if r.get("ambiguous") and not r.get("accept"):
             errs.append(f"{i}: ambiguous row without accept")
         text = r.get("text", "").strip().lower()
@@ -667,16 +704,17 @@ def validate(cands, rows):
             if difflib.SequenceMatcher(None, e, text).ratio() > 0.75:
                 errs.append(f"{i}: text too close to {n} {e!r}")
         ucs[r.get("uc")] = ucs.get(r.get("uc"), 0) + 1
-    for n in range(1, 22):  # UC22 (the scheduled heartbeat) was retired
-        if ucs.get(f"UC{n}", 0) < 5:
-            errs.append(f"UC{n} has {ucs.get(f'UC{n}', 0)} rows (<5)")
+    if not conv:
+        for n in range(1, 22):  # UC22 (the scheduled heartbeat) was retired
+            if ucs.get(f"UC{n}", 0) < 5:
+                errs.append(f"UC{n} has {ucs.get(f'UC{n}', 0)} rows (<5)")
     return errs
 
 
 def oracle(rows):
     by = {r["text"]: r for r in rows}
 
-    def route(text, context, asked=None):
+    def route(text, context, asked=None, material=None):
         r = by[text]
         return {"intent": r["intent"], "target": r["target"], "agent": r.get("agent"),
                 "intent_p": 1.0, "target_p": 1.0}
@@ -694,6 +732,7 @@ def main_quiet(argv):
 
 def self_test(cands, rows, cands_path):
     bars = dict(min_intent=0.95, min_target=0.90, max_p50=300)
+    plain = next(r for r in rows if r["intent"] != "choose" and r["target"] is not None)
     p, ms = run(rows, oracle(rows), 1)
     m = score_run(cands, rows, p, ms)
     assert m["intent_acc"] == 1 and m["target_acc"] == 1 and m["null_target_acc"] == 1, "oracle not perfect"
@@ -719,7 +758,7 @@ def self_test(cands, rows, cands_path):
     assert mm["target_acc"] == 0, "targeted intent keeps its target"
 
     const = {"intent": "status", "target": None, "agent": None, "intent_p": .5, "target_p": .5}
-    p, ms = run(rows, lambda text, context, asked=None: dict(const), 0)
+    p, ms = run(rows, lambda text, context, asked=None, material=None: dict(const), 0)
     assert failures(score_run(cands, rows, p, ms), **bars), "constant router passed the bars"
 
     assert abs(auroc([.9, .5, .6, .1], [1, 1, 0, 0]) - 0.75) < 1e-9, "auroc"
@@ -743,6 +782,23 @@ def self_test(cands, rows, cands_path):
     finally:
         del os.environ["STUB"]
 
+    # --set conversations against a tiny fixtures dir: no default bars, --min-action gates, material reaches the stub
+    with tempfile.TemporaryDirectory() as d:
+        shutil.copy(cands_path, d)
+        cr = {**plain, "id": "c1", "conv": "k", "material": "m", "asked": list(cands["targets"])[:2]}
+        with open(os.path.join(d, "conversations.jsonl"), "w") as f:
+            f.write(json.dumps(cr) + "\n")
+        right = stub_cmd(f"import sys,json;[print(json.dumps({{'intent':{cr['intent']!r},'target':{cr['target']!r},"
+                         f"'intent_p':1,'target_p':1}}) if json.loads(l).get('material')=='m' else '{{}}',flush=True) for l in sys.stdin]")
+        cargs = ["--fixtures", d, "--set", "conversations", "--router", "exec", "--warmup", "0"]
+        assert main_quiet([*cargs, "--cmd", right, "--min-action", "1"]) == 0, "conversations: right stub passes"
+        assert main_quiet([*cargs, "--cmd", bad]) == 0, "conversations: no default bar"
+        assert main_quiet([*cargs, "--cmd", bad, "--min-action", "1"]) == 1, "conversations: --min-action gates"
+        with open(os.path.join(d, "conversations.jsonl"), "w") as f:
+            f.write(json.dumps({**cr, "keep": True}) + "\n")
+        assert main_quiet([*cargs, "--cmd", bad]) == 1, "a missed kept row fails without --min-action"
+        assert main_quiet([*cargs, "--cmd", right]) == 0, "a kept row that is right passes"
+
     # exec rows carry "asked" through to the command, and only when present
     echo = exec_router(cands_path, stub_cmd("import sys,json;[print(json.dumps({'intent':'x','target':json.dumps(json.loads(l).get('asked'))}),flush=True) for l in sys.stdin]"), timeout=5)
     try:
@@ -750,6 +806,43 @@ def self_test(cands, rows, cands_path):
         assert echo("t", [])["target"] == "null", "exec omits asked"
     finally:
         echo.close()
+
+    # exec rows carry "material" through to the command, and only when present
+    echo = exec_router(cands_path, stub_cmd("import sys,json;[print(json.dumps({'intent':'x','target':json.dumps(json.loads(l).get('material','absent'))}),flush=True) for l in sys.stdin]"), timeout=5)
+    try:
+        assert echo("t", [], None, "tool output")["target"] == '"tool output"', "exec material passthrough"
+        assert echo("t", [])["target"] == '"absent"', "exec omits material"
+    finally:
+        echo.close()
+
+    # accept_intents counts as intent right; action_acc is intent AND target
+    r0 = plain
+    alt = next(n for n, v in cands["intents"].items() if n != r0["intent"] and v["target_kinds"])
+    pr = {"intent": alt, "target": r0["target"], "agent": None, "intent_p": .9, "target_p": .9}
+    assert score_run(cands, [r0], [pr], [1.0])["rows"][0]["intent_ok"] is False, "alt intent wrong by default"
+    mm = score_run(cands, [{**r0, "accept_intents": [alt]}], [pr], [1.0])
+    assert mm["rows"][0]["intent_ok"] and mm["intent_acc"] == 1, "accept_intents counts as intent right"
+    mm = score_run(cands, [r0, r0, r0], [{**pr, "intent": r0["intent"]}, {**pr, "intent": r0["intent"], "target": "none"}, pr], [1.0] * 3)
+    assert mm["intent_acc"] == 2 / 3 and mm["target_acc"] == 2 / 3 and abs(mm["action_acc"] - 1 / 3) < 1e-9, "action_acc is the AND"
+    assert failures(mm, min_action=.5) and not failures(mm, min_action=.3), "min_action bar"
+    # conversation rows: asked on any intent, accept_intents known, UC-count rule skipped for the set only
+    cr = {**r0, "conv": "c1", "asked": list(cands["targets"])[:2], "accept_intents": [alt], "material": "out"}
+    assert validate(cands, [cr], True) == [], f"conversation row: {validate(cands, [cr], True)}"
+    assert any("asked" in e for e in validate(cands, [cr])), "asked on non-choose stays refused in utterances"
+    assert any("accept_intents" in e for e in validate(cands, [{**cr, "accept_intents": ["nope"]}], True)), "unknown accept_intents"
+    assert any("material" in e for e in validate(cands, [{**cr, "material": 3}], True)), "material must be str"
+    assert any("conv" in e for e in validate(cands, [{k: v for k, v in cr.items() if k != "conv"}], True)), "conv required"
+    ak = next(n for n, v in cands["intents"].items() if v["target_kinds"] and n != r0["intent"]
+              and cands["targets"][r0["target"]]["kind"] in v["target_kinds"])
+    kr = {**cr, "intent": "needs_me", "accept": [], "ambiguous": False}  # needs_me takes no target; the accepted intent's kinds make r0's target fit
+    assert any("kind outside" in e for e in validate(cands, [{**kr, "accept_intents": []}], True)), "kind check still bites"
+    assert validate(cands, [{**kr, "accept_intents": [ak]}], True) == [], "target kind fits an accepted intent"
+
+    # keep and accept_intents belong to the conversations set; a kept row missed fails with no flag
+    assert any("keep" in e for e in validate(cands, [{**r0, "keep": True}])), "keep refused on utterances"
+    assert any("keep" in e for e in validate(cands, [{**cr, "keep": "yes"}], True)), "keep must be a bool"
+    assert validate(cands, [{**cr, "keep": True}], True) == [], "keep allowed on conversations"
+    assert any("accept_intents" in e for e in validate(cands, [{**r0, "accept_intents": [alt]}])), "accept_intents refused on utterances"
 
     # leakage guard: a near-copy of an intent example is refused
     ex = next(iter(cands["intents"].values()))["examples"][0]
@@ -844,6 +937,8 @@ def golden(cands, rows, k=5):
 def check(fixtures):
     cands, rows = load(fixtures)
     errs = validate(cands, rows)
+    if os.path.exists(os.path.join(fixtures, "conversations.jsonl")):
+        errs += ["conversations: " + e for e in validate(cands, load(fixtures, "conversations")[1], True)]
     if errs:
         die("check failed: " + "; ".join(errs[:10]))
     try:
@@ -874,8 +969,10 @@ def main(argv=None):
     ap.add_argument("--warmup", type=int, default=3)
     ap.add_argument("--exec-timeout", type=float, default=30)
     ap.add_argument("--json", metavar="OUT")
-    ap.add_argument("--min-intent", type=float, default=0.84)
-    ap.add_argument("--min-target", type=float, default=0.84)
+    ap.add_argument("--set", choices=["utterances", "conversations"], default="utterances")
+    ap.add_argument("--min-intent", type=float)  # default 0.84 on utterances, no bar on conversations
+    ap.add_argument("--min-target", type=float)
+    ap.add_argument("--min-action", type=float)
     ap.add_argument("--max-p50-ms", type=float)
     ap.add_argument("--fixtures", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "butler-eval"))
     ap.add_argument("--check", action="store_true")
@@ -897,8 +994,9 @@ def main(argv=None):
     if a.router == "exec" and not a.cmd:
         ap.error("--router exec needs --cmd")
     cpath = os.path.join(a.fixtures, "candidates.json")
-    cands, rows = load(a.fixtures)
-    errs = validate(cands, rows)
+    conv = a.set == "conversations"
+    cands, rows = load(a.fixtures, a.set)
+    errs = validate(cands, rows, conv)
     if errs:
         die("fixture error: " + "; ".join(errs[:10]))
     route = None
@@ -927,15 +1025,19 @@ def main(argv=None):
                 route.close()
             except Exception:
                 pass
-    report(m)
+    report(m, misses=conv)
     if a.json:
         with open(a.json, "w") as f:
             json.dump({"router": a.router, **m}, f, indent=1)
-    bad = failures(m, a.min_intent, a.min_target, a.max_p50_ms)
+    dflt = None if conv else 0.84
+    bad = failures(m, dflt if a.min_intent is None else a.min_intent,
+                   dflt if a.min_target is None else a.min_target, a.max_p50_ms, a.min_action)
     if parity[1]:
         print(f"shortlist parity: {parity[0]} of {parity[1]} rows differ")
         if parity[0]:
             bad.append(f"shortlist parity: {parity[0]} of {parity[1]} rows differ")
+    bad += [f"kept row {x['id']} missed" for r, x in zip(rows, m["rows"])
+            if r.get("keep") and not (x["intent_ok"] and x["target_ok"])]
     for b in bad:
         print("FAIL:", b)
     return 1 if bad else 0

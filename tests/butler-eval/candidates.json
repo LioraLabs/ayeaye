@@ -733,6 +733,14 @@
    "kind": "issue",
    "label": "DEAD-3 (done): Game state + turn transitions incl. buried discard pickup"
   },
+  "issue:SDFKIT-82": {
+   "kind": "issue",
+   "label": "SDFKIT-82 (in-progress): Public extension example and docs"
+  },
+  "issue:SDFKIT-92": {
+   "kind": "issue",
+   "label": "SDFKIT-92 (in-progress): Raymarcher as a renderer plugin with its own hook contract"
+  },
   "pane:_float_cook:1.1": {
    "kind": "pane",
    "label": "fish shell in the cook floating session, ~/dev/cook"
@@ -1029,6 +1037,10 @@
    "kind": "checkout",
    "label": "checkout ~/dev/nas-management"
   },
+  "checkout:notes": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/notes"
+  },
   "checkout:orchardcore-cook": {
    "kind": "checkout",
    "label": "checkout ~/dev/orchardcore-cook"
@@ -1160,6 +1172,10 @@
   "service:nas": {
    "kind": "service",
    "label": "nas service"
+  },
+  "service:notes": {
+   "kind": "service",
+   "label": "notes service"
   },
   "service:ntfy": {
    "kind": "service",

@@ -95,7 +95,7 @@ pub async fn keep(settings: Arc<AppSettings>, dir: &Path, raw: &str) -> Result<S
 }
 
 /// A reasoning model's `<think>` block, when the server leaves it in the content.
-fn without_thinking(text: &str) -> &str {
+pub(crate) fn without_thinking(text: &str) -> &str {
     text.rsplit_once("</think>")
         .map_or(text, |(_, after)| after)
         .trim()

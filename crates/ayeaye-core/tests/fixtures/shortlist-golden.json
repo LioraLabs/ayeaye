@@ -736,6 +736,14 @@
    "kind": "issue",
    "label": "DEAD-3 (done): Game state + turn transitions incl. buried discard pickup"
   },
+  "issue:SDFKIT-82": {
+   "kind": "issue",
+   "label": "SDFKIT-82 (in-progress): Public extension example and docs"
+  },
+  "issue:SDFKIT-92": {
+   "kind": "issue",
+   "label": "SDFKIT-92 (in-progress): Raymarcher as a renderer plugin with its own hook contract"
+  },
   "pane:_float_cook:1.1": {
    "kind": "pane",
    "label": "fish shell in the cook floating session, ~/dev/cook"
@@ -1032,6 +1040,10 @@
    "kind": "checkout",
    "label": "checkout ~/dev/nas-management"
   },
+  "checkout:notes": {
+   "kind": "checkout",
+   "label": "checkout ~/dev/notes"
+  },
   "checkout:orchardcore-cook": {
    "kind": "checkout",
    "label": "checkout ~/dev/orchardcore-cook"
@@ -1164,6 +1176,10 @@
    "kind": "service",
    "label": "nas service"
   },
+  "service:notes": {
+   "kind": "service",
+   "label": "notes service"
+  },
   "service:ntfy": {
    "kind": "service",
    "label": "ntfy service"
@@ -1250,12 +1266,12 @@
      0.828571
     ],
     [
-     "checkout:sdfkit-v0-1-core",
-     0.631579
+     "issue:SDFKIT-82",
+     0.828571
     ],
     [
-     "milestone:PPU/Notation",
-     0.604167
+     "issue:SDFKIT-92",
+     0.828571
     ]
    ]
   },
@@ -1278,12 +1294,12 @@
      0.828571
     ],
     [
-     "pane:sdfkit:1.1",
-     0.76
+     "issue:SDFKIT-82",
+     0.828571
     ],
     [
-     "pane:sdfkit:2.1",
-     0.76
+     "issue:SDFKIT-92",
+     0.828571
     ]
    ]
   },
@@ -1494,12 +1510,12 @@
      0.828571
     ],
     [
-     "project:CLI",
-     0.69375
+     "issue:SDFKIT-82",
+     0.828571
     ],
     [
-     "checkout:sdfkit-v0-1-core",
-     0.631579
+     "issue:SDFKIT-92",
+     0.828571
     ]
    ]
   },
@@ -1522,12 +1538,12 @@
      0.828571
     ],
     [
-     "pane:sdfkit:1.1",
-     0.76
+     "issue:SDFKIT-82",
+     0.828571
     ],
     [
-     "pane:sdfkit:2.1",
-     0.76
+     "issue:SDFKIT-92",
+     0.828571
     ]
    ]
   },
@@ -1627,6 +1643,14 @@
    "k": 5,
    "expect": [
     [
+     "checkout:notes",
+     0.8475
+    ],
+    [
+     "service:notes",
+     0.8475
+    ],
+    [
      "service:authentik",
      0.65
     ],
@@ -1637,14 +1661,6 @@
     [
      "milestone:PPU/Notation",
      0.568627
-    ],
-    [
-     "milestone:HOME/Phase 0 \u2014 Foundation",
-     0.56
-    ],
-    [
-     "milestone:CLI/Lean execution",
-     0.545455
     ]
    ]
   },
@@ -2946,16 +2962,16 @@
      0.828571
     ],
     [
+     "issue:SDFKIT-82",
+     0.828571
+    ],
+    [
+     "issue:SDFKIT-92",
+     0.828571
+    ],
+    [
      "milestone:GITCAN/Ship demo",
      0.515556
-    ],
-    [
-     "project:AYEAYE",
-     0.506667
-    ],
-    [
-     "issue:AYEAYE-67",
-     0.454902
     ]
    ]
   },
@@ -2978,12 +2994,12 @@
      0.828571
     ],
     [
-     "pane:sdfkit:1.1",
-     0.76
+     "issue:SDFKIT-82",
+     0.828571
     ],
     [
-     "pane:sdfkit:2.1",
-     0.76
+     "issue:SDFKIT-92",
+     0.828571
     ]
    ]
   },
@@ -3799,12 +3815,12 @@
      0.828571
     ],
     [
-     "pane:sdfkit:1.1",
-     0.76
+     "issue:SDFKIT-82",
+     0.828571
     ],
     [
-     "pane:sdfkit:2.1",
-     0.76
+     "issue:SDFKIT-92",
+     0.828571
     ]
    ]
   },
@@ -3951,12 +3967,12 @@
      0.828571
     ],
     [
-     "project:GENCON",
-     0.730769
+     "issue:SDFKIT-82",
+     0.828571
     ],
     [
-     "service:caddy",
-     0.70625
+     "issue:SDFKIT-92",
+     0.828571
     ]
    ]
   },
@@ -4239,6 +4255,14 @@
    "k": 5,
    "expect": [
     [
+     "checkout:notes",
+     0.8475
+    ],
+    [
+     "service:notes",
+     0.8475
+    ],
+    [
      "checkout:nas-management",
      0.72
     ],
@@ -4249,14 +4273,6 @@
     [
      "project:DEAD",
      0.7
-    ],
-    [
-     "project:LOOM",
-     0.7
-    ],
-    [
-     "milestone:LAUNCH/loom-tease",
-     0.65
     ]
    ]
   },
@@ -4266,6 +4282,14 @@
    "kinds": null,
    "k": 5,
    "expect": [
+    [
+     "checkout:notes",
+     0.627778
+    ],
+    [
+     "service:notes",
+     0.627778
+    ],
     [
      "milestone:LAUNCH/loom-tease",
      0.609375
@@ -4277,14 +4301,6 @@
     [
      "milestone:HOME/Phase 6 \u2014 Long tail",
      0.592593
-    ],
-    [
-     "checkout:ayeaye-logo",
-     0.59
-    ],
-    [
-     "checkout:atlas",
-     0.579487
     ]
    ]
   },
@@ -4415,16 +4431,16 @@
      0.855
     ],
     [
+     "checkout:notes",
+     0.837037
+    ],
+    [
+     "service:notes",
+     0.837037
+    ],
+    [
      "issue:AYEAYE-122",
      0.650667
-    ],
-    [
-     "issue:HOME-12",
-     0.646667
-    ],
-    [
-     "checkout:remote",
-     0.633333
     ]
    ]
   },
@@ -4451,8 +4467,8 @@
      0.633333
     ],
     [
-     "service:authentik",
-     0.573529
+     "checkout:notes",
+     0.627778
     ]
    ]
   },
@@ -4495,19 +4511,19 @@
      0.950667
     ],
     [
+     "checkout:notes",
+     0.837037
+    ],
+    [
+     "service:notes",
+     0.837037
+    ],
+    [
      "checkout:remote",
      0.633333
     ],
     [
      "checkout:cook",
-     0.622222
-    ],
-    [
-     "checkout:loom",
-     0.622222
-    ],
-    [
-     "project:COOK",
      0.622222
     ]
    ]
@@ -4726,6 +4742,10 @@
    "k": 5,
    "expect": [
     [
+     "service:notes",
+     0.627778
+    ],
+    [
      "milestone:LAUNCH/loom-tease",
      0.573529
     ],
@@ -4739,10 +4759,6 @@
     ],
     [
      "issue:GITCAN-82",
-     0.552381
-    ],
-    [
-     "milestone:PPU/Notation",
      0.552381
     ]
    ]
@@ -4758,20 +4774,20 @@
      0.855
     ],
     [
+     "checkout:notes",
+     0.627778
+    ],
+    [
+     "service:notes",
+     0.627778
+    ],
+    [
      "milestone:LAUNCH/loom-tease",
      0.573529
     ],
     [
      "host:mini",
      0.56
-    ],
-    [
-     "project:READ",
-     0.56
-    ],
-    [
-     "issue:GITCAN-82",
-     0.552381
     ]
    ]
   },
@@ -4998,8 +5014,8 @@
      0.828571
     ],
     [
-     "pane:sdfkit:1.1",
-     0.76
+     "issue:SDFKIT-82",
+     0.828571
     ]
    ]
   },
@@ -5884,8 +5900,8 @@
      0.732615
     ],
     [
-     "project:WAYTCHME",
-     0.610526
+     "issue:SDFKIT-82",
+     0.662857
     ]
    ]
   },
@@ -6265,12 +6281,12 @@
      0.828571
     ],
     [
-     "checkout:sdfkit-v0-1-core",
-     0.695652
+     "issue:SDFKIT-82",
+     0.828571
     ],
     [
-     "issue:GITCAN-86",
-     0.521739
+     "issue:SDFKIT-92",
+     0.828571
     ]
    ]
   },
@@ -6297,8 +6313,8 @@
      0.828571
     ],
     [
-     "pane:sdfkit:1.1",
-     0.76
+     "issue:SDFKIT-82",
+     0.828571
     ]
    ]
   },
@@ -6686,12 +6702,12 @@
      0.690476
     ],
     [
-     "milestone:COOK/Make daily Cook boring",
-     0.62069
+     "issue:SDFKIT-82",
+     0.690476
     ],
     [
-     "checkout:sdfkit-v0-1-core",
-     0.526316
+     "issue:SDFKIT-92",
+     0.690476
     ]
    ]
   },
@@ -6714,12 +6730,12 @@
      0.690476
     ],
     [
-     "pane:sdfkit:1.1",
-     0.684
+     "issue:SDFKIT-82",
+     0.690476
     ],
     [
-     "pane:sdfkit:2.1",
-     0.684
+     "issue:SDFKIT-92",
+     0.690476
     ]
    ]
   },
@@ -7098,16 +7114,16 @@
      0.633333
     ],
     [
+     "checkout:notes",
+     0.627778
+    ],
+    [
+     "service:notes",
+     0.627778
+    ],
+    [
      "project:PPU",
      0.616667
-    ],
-    [
-     "checkout:liora-branding",
-     0.615385
-    ],
-    [
-     "milestone:AYEAYE/Car mode",
-     0.589744
     ]
    ]
   },

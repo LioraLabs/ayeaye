@@ -124,3 +124,7 @@ justification = "one common word, three meanings: a board section, a session gro
 [[waiver]]
 key = "duplicate-code/cff279e78ab56119/ayeaye+ayeaye-core"
 justification = "the core gate and shell method dispatch are distinct exhaustive decisions; compiler exhaustiveness is required so a gated route cannot silently fall through to 404"
+
+[[waiver]]
+key = 'duplicate-literal/"description"/ayeaye+ayeaye-core'
+justification = "three formats that share a word: the tool-schema key the fumbled loop sends the model, a cliban board field, and Claude's AskUserQuestion option field"

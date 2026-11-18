@@ -66,7 +66,7 @@ const DENY: &[&str] = &[
 ];
 const SUMMARY_WORDS: usize = 25;
 
-fn clip(text: &str, max: usize) -> &str {
+pub(crate) fn clip(text: &str, max: usize) -> &str {
     match text.char_indices().nth(max) {
         Some((end, _)) => &text[..end],
         None => text,
@@ -216,6 +216,12 @@ impl Phraser {
         Phraser { swap, model }
     }
 
+    /// The phraser the settings name: BUTLER_BACKEND serving BUTLER_PHRASER.
+    pub fn from_settings(settings: &crate::butler::Settings) -> Result<Phraser, String> {
+        let swap = Swap::at(&settings.backend).map_err(|why| format!("BUTLER_BACKEND: {why}"))?;
+        Ok(Phraser::new(swap, settings.phraser.clone()))
+    }
+
     pub fn model(&self) -> &str {
         &self.model
     }
@@ -233,6 +239,37 @@ impl Phraser {
         self.swap
             .complete(&self.model, &system, &user, MAX_TOKENS, within(LIMIT, left))
             .await
+    }
+
+    /// One turn of a tool-calling chat: the message the model answered with and
+    /// the prompt tokens it reports having read, within `left` at most. Thinking is off; `no_tools` forbids another call.
+    pub async fn chat(
+        &self,
+        messages: &[serde_json::Value],
+        tools: &[serde_json::Value],
+        no_tools: bool,
+        left: Duration,
+    ) -> Result<(serde_json::Value, Option<u64>), Unreachable> {
+        let mut body = serde_json::json!({
+            "model": self.model,
+            "messages": messages,
+            "tools": tools,
+            "temperature": 0.0,
+            "max_tokens": 300,
+            "stream": false,
+            "chat_template_kwargs": {"enable_thinking": false},
+        });
+        if no_tools {
+            body["tool_choice"] = "none".into();
+        }
+        let said = self
+            .swap
+            .post("/v1/chat/completions", &body, within(LIMIT, left))
+            .await?;
+        Ok((
+            said["choices"][0]["message"].clone(),
+            said["usage"]["prompt_tokens"].as_u64(),
+        ))
     }
 
     /// One of `allowed`, or "" when the model said anything else: a greedy

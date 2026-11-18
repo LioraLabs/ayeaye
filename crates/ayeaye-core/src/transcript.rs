@@ -39,6 +39,9 @@ pub const BACKLOG: usize = 200;
 /// Protocol role shared by agent transcripts and Butler RPC messages.
 pub const ASSISTANT_ROLE: &str = "assistant";
 
+/// The key a tool call carries its arguments under, in a transcript and in a chat.
+pub const ARGUMENTS: &str = "arguments";
+
 /// The comment frame that keeps an idle stream warm.
 ///
 /// A comment rather than an event: the browser's `EventSource` ignores it, the
@@ -233,7 +236,7 @@ fn rows_codex(line: &Value) -> Vec<Row> {
                 cls: "tool",
                 ts,
                 label: label.to_string(),
-                text: coerced(payload.get("arguments")),
+                text: coerced(payload.get(ARGUMENTS)),
             }]
         }
         Some("function_call_output" | "custom_tool_call_output") => {

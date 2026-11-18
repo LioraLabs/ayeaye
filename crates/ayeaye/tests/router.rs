@@ -17,6 +17,17 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         with open(log, 'a') as f: f.write(json.dumps({'path': self.path, 'body': body}) + '\n')
+        if self.path.endswith('/chat/completions'):
+            msg = {'role': 'assistant', 'content': 'Nothing to add.'}
+            if os.environ.get('FAKE_CHAT') == 'yesno':
+                msg['content'] = 'Shall I restart it, yes or no?'
+            if os.environ.get('FAKE_CHAT') == 'tool':
+                msg = {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 'c1', 'type': 'function',
+                       'function': {'name': 'what_changed', 'arguments': json.dumps({'target': 'SDFKIT'})}}]}
+            out = json.dumps({'choices': [{'message': msg}]}).encode()
+            self.send_response(200); self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(out))); self.end_headers(); self.wfile.write(out)
+            return
         answers = {}
         for name, q in body['questions'].items():
             keys = list(q['criteria'])
@@ -38,6 +49,11 @@ struct Kev {
 
 impl Kev {
     fn start(name: &str, intent: &str) -> Kev {
+        Kev::start_chat(name, intent, "")
+    }
+
+    /// `chat` is what the phraser endpoint answers: "tool" calls what_changed, else plain text.
+    fn start_chat(name: &str, intent: &str, chat: &str) -> Kev {
         let log =
             std::env::temp_dir().join(format!("ayeaye-router-{name}-{}.jsonl", std::process::id()));
         let _ = std::fs::remove_file(&log);
@@ -45,6 +61,7 @@ impl Kev {
             .args(["-c", FAKE])
             .env("FAKE_LOG", &log)
             .env("FAKE_INTENT", intent)
+            .env("FAKE_CHAT", chat)
             .env("FAKE_BAD", if intent == "garbled" { "1" } else { "" })
             .stdout(Stdio::piped())
             .spawn()
@@ -294,4 +311,75 @@ fn ask_eval_speaks_the_exec_protocol() {
     drop(stdin);
     assert!(child.wait().unwrap().success());
     let _ = std::fs::remove_file(&dir);
+}
+
+#[test]
+fn ask_eval_hands_fumbled_turns_with_history_to_the_loop() {
+    let run = |name: &str, chat: &str, context: Value| {
+        let kev = Kev::start_chat(&format!("loop-{name}"), "choose", chat);
+        let cands = std::env::temp_dir().join(format!(
+            "ayeaye-loop-cands-{name}-{}.json",
+            std::process::id()
+        ));
+        let all: serde_json::Map<String, Value> = targets()
+            .iter()
+            .map(|t| (t.id.clone(), json!({"kind": t.kind, "label": t.label})))
+            .collect();
+        std::fs::write(&cands, json!({"targets": all}).to_string()).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ayeaye"))
+            .args(["ask", "--eval"])
+            .env("BUTLER_EVAL_CANDIDATES", &cands)
+            .env("AYEAYE_BUTLER_ROUTER", &kev.url)
+            .env("AYEAYE_BUTLER_BACKEND", &kev.url)
+            .env("AYEAYE_BUTLER_PHRASER", "any")
+            .env(
+                "XDG_CONFIG_HOME",
+                std::env::temp_dir().join("ayeaye-router-no-config"),
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        writeln!(
+            stdin,
+            "{}",
+            json!({"text": "and what changed there", "context": context, "material": "SDFKIT shipped build 41"})
+        )
+        .unwrap();
+        drop(stdin);
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+        let _ = std::fs::remove_file(&cands);
+        let chats: Vec<Value> = kev
+            .requests()
+            .into_iter()
+            .filter(|r| r["path"].as_str().unwrap().ends_with("/chat/completions"))
+            .collect();
+        (serde_json::from_str::<Value>(&line).unwrap(), chats)
+    };
+    let (reply, chats) = run("tool", "tool", json!(["how's sdf kit going", "Fine."]));
+    assert_eq!(reply["intent"], "what_changed");
+    assert_eq!(reply["target"], "project:SDFKIT");
+    assert_eq!(reply["loop"], true);
+    assert!(
+        chats[0]["body"]
+            .to_string()
+            .contains("SDFKIT shipped build 41")
+    );
+    let (reply, chats) = run("cold", "tool", json!([]));
+    assert_eq!(reply["intent"], "choose");
+    assert!(reply.get("loop").is_none());
+    assert!(chats.is_empty());
+    let (reply, _) = run("yesno", "yesno", json!(["how's sdf kit going", "Fine."]));
+    assert_eq!(reply["intent"], "choose");
+    assert_eq!(reply["fallback"], "it asked yes or no");
+    let (reply, _) = run("text", "text", json!(["how's sdf kit going", "Fine."]));
+    assert_eq!(
+        (reply["intent"].clone(), reply["target"].clone()),
+        (json!("last_answer"), Value::Null)
+    );
 }
