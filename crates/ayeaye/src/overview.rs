@@ -511,15 +511,65 @@ static TEA: LazyLock<String> = LazyLock::new(|| {
         .unwrap_or_else(|| format!("{}/.local/bin/tea", var("HOME").unwrap_or_default()))
 });
 
-/// The Gitea PR for the branch checked out in `dir`: its url and state.
-async fn gitea_pr(dir: &str) -> Option<(String, String)> {
-    async fn said(argv: Vec<&str>) -> Option<String> {
-        crate::command::run(&argv, Duration::from_secs(10))
+/// What a command printed, trimmed, when it ran and succeeded.
+async fn said(argv: Vec<&str>) -> Option<String> {
+    crate::command::run(&argv, Duration::from_secs(10))
+        .await
+        .ok()
+        .filter(|ran| ran.ok)
+        .map(|ran| ran.stdout.trim().to_string())
+}
+
+/// `GET /api/prs` for one agent: every PR its conversation has had (see
+/// [`hierarchy::conversation_prs`]). No PRs when its folder is not a Gitea
+/// checkout or tea cannot list them.
+pub async fn conversation_prs(settings: &Settings, agent: &ayeaye_core::tuios::Agent) -> String {
+    let none = || hierarchy::NO_PRS.to_string();
+    let dir = agent.cwd.as_str();
+    let Some(repo) = said(vec!["git", "-C", dir, "remote", "-v"])
+        .await
+        .and_then(|remotes| hierarchy::gitea_repo(&remotes))
+    else {
+        return none();
+    };
+    let branch = said(vec!["git", "-C", dir, "branch", "--show-current"]).await;
+    let Some(listed) = said(vec![
+        &TEA,
+        "pr",
+        "ls",
+        "--login",
+        "agents",
+        "--repo",
+        &repo,
+        "--state",
+        "all",
+        "--limit",
+        "100",
+        "--fields",
+        "index,state,url,head,title",
+        "-o",
+        "json",
+    ])
+    .await
+    else {
+        return none();
+    };
+    let (agents, id) = (settings.agents.clone(), agent.agent_session_id.clone());
+    let transcript =
+        tokio::task::spawn_blocking(move || std::fs::read_to_string(agents.transcript(&id?)?).ok())
             .await
             .ok()
-            .filter(|ran| ran.ok)
-            .map(|ran| ran.stdout.trim().to_string())
-    }
+            .flatten()
+            .unwrap_or_default();
+    hierarchy::conversation_prs(
+        &listed,
+        &transcript,
+        branch.as_deref().filter(|b| !b.is_empty()),
+    )
+}
+
+/// The Gitea PR for the branch checked out in `dir`: its url and state.
+async fn gitea_pr(dir: &str) -> Option<(String, String)> {
     let branch = said(vec!["git", "-C", dir, "branch", "--show-current"]).await?;
     let repo = hierarchy::gitea_repo(&said(vec!["git", "-C", dir, "remote", "-v"]).await?)?;
     let listed = said(vec![

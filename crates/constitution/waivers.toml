@@ -112,11 +112,15 @@ justification = "the other spelling of loopback: the core allows it as a Host, t
 # --- a homonym, not a copy -------------------------------------------------
 
 [[waiver]]
+key = 'duplicate-literal/"questions"/ayeaye+ayeaye-core'
+justification = "two schemas that share a key name: Claude's AskUserQuestion tool input (read in tuios.rs) and the Butler router's own JSON reply (router.rs); neither crate can own the other's field"
+
+[[waiver]]
 key = 'duplicate-literal/"projects"/ayeaye+ayeaye-core'
 justification = "one common word, three meanings: a board section, a session grouping, a ranked directory; a coincidence of spelling the floor cannot tell apart, and a human can"
 
 # --- the one copied run ----------------------------------------------------
 
 [[waiver]]
-key = "duplicate-code/d5081408c0846aa8/ayeaye+ayeaye-core"
+key = "duplicate-code/e9c89c818a22916d/ayeaye+ayeaye-core"
 justification = "the core gate and shell method dispatch are distinct exhaustive decisions; compiler exhaustiveness is required so a gated route cannot silently fall through to 404"

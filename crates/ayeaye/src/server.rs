@@ -345,6 +345,13 @@ async fn handle(
             "/api/work/context" => json_owned(StatusCode::OK, work_context(&app).await.to_string()),
             "/api/crew" => crew(&settings, query.pane.as_deref().unwrap_or("")).await,
             "/api/thumb" => thumb(&settings, uri.query()).await,
+            "/api/prs" => match tuios_agent(&settings, query.pane.as_deref().unwrap_or("")).await {
+                Some(Ok(Some(agent))) => json_owned(
+                    StatusCode::OK,
+                    crate::overview::conversation_prs(&settings, &agent).await,
+                ),
+                _ => json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#),
+            },
             "/api/butler/chat" => json_owned(
                 StatusCode::OK,
                 serde_json::to_string(&app.butler.snapshot()).unwrap(),
@@ -693,15 +700,20 @@ async fn thumb(settings: &Settings, query: Option<&str>) -> Response {
         None => None,
     };
     match made {
-        Some(bytes) => build(StatusCode::OK, "image/webp", Body::from(bytes), |mut r| {
-            if let Some(headers) = r.headers_mut() {
-                headers.insert(
-                    header::CACHE_CONTROL,
-                    header::HeaderValue::from_static("private, max-age=31536000, immutable"),
-                );
-            }
-            r
-        }),
+        Some(bytes) => build(
+            StatusCode::OK,
+            ayeaye_core::files::mime("t.webp").expect("webp is an image type"),
+            Body::from(bytes),
+            |mut r| {
+                if let Some(headers) = r.headers_mut() {
+                    headers.insert(
+                        header::CACHE_CONTROL,
+                        header::HeaderValue::from_static("private, max-age=31536000, immutable"),
+                    );
+                }
+                r
+            },
+        ),
         None => refused(StatusCode::NOT_FOUND, "no thumbnail"),
     }
 }

@@ -58,6 +58,7 @@ await page.route('**/*',async route=>{
   else if(url.pathname==='/api/cliban/keys')body={keys:[]};
   else if(url.pathname==='/api/send')body={ok:true};
   else if(/^\/icon-\d+\.png$/.test(url.pathname))return route.fulfill({contentType:'image/png',body:fs.readFileSync(root+'/share'+url.pathname)});
+  else if(url.pathname==='/api/prs')body={prs:[{number:62,url:'https://git.example/o/r/pulls/62',state:'open',title:'Verify the badge'},{number:58,url:'https://git.example/o/r/pulls/58',state:'merged',title:'First pass'}]};
   else if(!url.pathname.startsWith('/api/'))return route.fulfill({status:404,body:''});
   return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
 });
@@ -277,6 +278,7 @@ try{
   await ib.locator('.ib-crumb').click();
   await page.locator('#ancestorSheet[open]').waitFor();
   assert.match(await page.locator('#ancestorSheet').textContent(),/orchestrator[\s\S]*wave 1[\s\S]*verifier[\s\S]*sibling: implementer/);
+  assert.equal(await page.locator('#ancestorSheet').getByRole('button',{name:'transcript',exact:true}).count(),1,'from the Inbox the sheet is the way in');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#ancestorSheet').isVisible(),false,'Escape closes the sheet');
   ready=[];
@@ -300,7 +302,18 @@ try{
   assert.match(await sheet.textContent(),/orchestrator[\s\S]*verifier[\s\S]*sibling: implementer/);
   assert.match(await sheet.locator('.ap-tree [aria-current]').textContent(),/verifier/,'the tree marks this agent');
   assert.ok(await sheet.getByRole('link',{name:'pull request 61, open'}).count()>=1,'ancestor PR chip');
-  assert.equal(await sheet.getByRole('link',{name:'Gitea #62 ↗'}).getAttribute('href'),'https://git.example/o/r/pulls/62');
+  // Every PR of the conversation, newest first; the bar already has the views.
+  await sheet.locator('.ib-pr').nth(1).waitFor();
+  assert.deepEqual(await sheet.locator('.ib-pr .n').allTextContents(),['#62','#58']);
+  assert.equal(await sheet.locator('.ib-pr').first().getAttribute('href'),'https://git.example/o/r/pulls/62');
+  assert.ok(requests.some(r=>r.path==='/api/prs' && new URLSearchParams(r.query).get('pane')==='desk/w2'));
+  assert.equal(await sheet.getByRole('button',{name:'terminal',exact:true}).count(),0,'opened from the bar, no view buttons');
+  // A drawer: it opens part-way, a tap on the handle opens it full.
+  const peek=(await sheet.boundingBox()).height;
+  await sheet.getByRole('button',{name:'drag to show more'}).click();
+  await page.waitForFunction(()=>document.querySelector('#ancestorSheet').classList.contains('full'));
+  await page.waitForTimeout(350);
+  assert.ok((await sheet.boundingBox()).height>peek,'the full drawer is taller');
   await page.keyboard.press('Escape');
   await page.locator('#mOv').click();
   assert.equal(await page.locator('#ovlist').getByRole('link',{name:'pull request 62, open'}).getAttribute('href'),'https://git.example/o/r/pulls/62','sessions list cards carry the PR badge');
