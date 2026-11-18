@@ -226,6 +226,62 @@ pub async fn kill(settings: &Settings, body: &[u8]) -> Answered {
     }
 }
 
+/// Run a command the pane's agent suggested, in a new pane in its session and
+/// folder, and say which pane that is.
+///
+/// `{"pane": …, "ref": "line:item", "id": …}`: the id names one command of that
+/// transcript row, so no command text ever comes from the page.
+pub async fn run(settings: &Settings, body: &[u8]) -> Answered {
+    let Some(request) = Request::read(body) else {
+        return Answered::refused(bad_request::BAD_JSON);
+    };
+    let Some(named) = request.field("pane").filter(|pane| !pane.is_empty()) else {
+        return Answered::refused(bad_request::NO_PANE);
+    };
+    let found = match tuios::resolve(settings, named).await {
+        Named::Window(Ok(Some(found))) => found,
+        Named::Window(Err(trouble)) => return Answered::refused(trouble.to_string()),
+        Named::Elsewhere(host) => return Answered::refused(refused::not_reachable_yet(&host)),
+        Named::Window(Ok(None)) | Named::Unroutable => {
+            return Answered::refused(refused::NO_SUCH_PANE);
+        }
+    };
+    let session = match ayeaye_core::tuios::claude_session_id(&found) {
+        Some(id) => settings.agents.claude_session(id).await,
+        None => None,
+    };
+    let reference = request.field("ref").unwrap_or_default().to_string();
+    let wanted = request.field("id").unwrap_or_default();
+    let row = match session {
+        Some(session) => tokio::task::spawn_blocking(move || {
+            crate::transcript::row(&session.path, session.kind, &reference)
+        })
+        .await
+        .ok()
+        .flatten(),
+        None => None,
+    };
+    let command = row
+        .filter(|row| row.cls == ayeaye_core::transcript::ASSISTANT_ROLE)
+        .and_then(|row| {
+            ayeaye_core::suggest::commands(&row.text)
+                .into_iter()
+                .find(|command| ayeaye_core::suggest::id(command) == wanted)
+        });
+    let Some(command) = command else {
+        return Answered::refused(refused::NO_SUCH_COMMAND);
+    };
+    let window = match settings.tuios.run_command(&found, &command).await {
+        Ok(window) => window,
+        Err(trouble) => return Answered::refused(trouble.to_string()),
+    };
+    let here = settings.peers.here().name().clone();
+    match ayeaye_core::peer::PaneId::new(here, &window) {
+        Ok(pane) => Answered::done(format!("{{\"pane\":{}}}", json::string(&pane.qualified()))),
+        Err(_) => Answered::refused(format!("tuios made an unusable window id {window:?}")),
+    }
+}
+
 /// The machine a request names, which must be this one for now.
 ///
 /// The field is optional and defaults to this machine, so the body the panel

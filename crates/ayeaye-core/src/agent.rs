@@ -176,6 +176,8 @@ pub mod refused {
     /// the panel offers only panes it was given, so anything else is a caller
     /// asking about a pane that is not theirs to ask about.
     pub const NO_SUCH_PANE: &str = "no such pane";
+    /// A run naming a command the agent's message does not suggest (any more).
+    pub const NO_SUCH_COMMAND: &str = "that message suggests no such command";
 
     /// A request naming a machine this deployment has never heard of.
     ///

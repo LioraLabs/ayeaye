@@ -84,14 +84,18 @@ async fn message(settings: &Settings, query: Option<&str>) -> (StatusCode, Strin
 /// nothing out, with no TuiOS and no session resolution anywhere near it.
 /// Public for exactly that reason.
 pub fn one_row(path: &str, kind: Kind, reference: &str) -> Option<String> {
+    transcript::message_body(&row(path, kind, reference)?)
+}
+
+/// The row a reference names, unclipped.
+pub fn row(path: &str, kind: Kind, reference: &str) -> Option<transcript::Row> {
     let (line, item) = transcript::reference(reference)?;
     let bytes = std::fs::read(path).ok()?;
     // Lossily, exactly as the stream reads: one odd byte in one line must not
     // cost the row it is in, let alone the file.
     let text = String::from_utf8_lossy(&bytes);
     let raw = text.split('\n').nth(line)?;
-    let rows = transcript::rows(raw, kind);
-    transcript::message_body(rows.get(item)?)
+    transcript::rows(raw, kind).into_iter().nth(item)
 }
 
 /// The daemon's answer when any link in the chain is missing.

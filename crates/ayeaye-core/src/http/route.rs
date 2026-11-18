@@ -39,6 +39,8 @@ pub enum Route {
     Ready,
     /// Kill one pane.
     Kill,
+    /// Run a command a pane's agent suggested, in a new pane beside it.
+    Run,
     /// A clip of audio, transcribed and cleaned up.
     Dictate,
     /// What this machine can do about a dictation.
@@ -116,6 +118,9 @@ pub const READY: &str = "/api/ready";
 /// Killing a pane. The same, and the one endpoint here that destroys
 /// something; also where a confirmed Butler close goes.
 pub const KILL: &str = "/api/kill";
+
+/// Running a command an agent suggested, named by its id. A write.
+pub const RUN: &str = "/api/run";
 
 /// A clip of audio. A POST, and the only endpoint whose body is not text.
 const DICTATE: &str = "/api/dictate";
@@ -224,6 +229,7 @@ pub fn resolve(path: &str, has_token_query: bool) -> Route {
             START => Route::Start,
             READY => Route::Ready,
             KILL => Route::Kill,
+            RUN => Route::Run,
             DICTATE => Route::Dictate,
             VOICE => Route::Voice,
             OVERVIEW => Route::Overview,
@@ -273,6 +279,7 @@ pub fn gate(method: &str, route: Route) -> Gate {
         | Route::Start
         | Route::Ready
         | Route::Kill
+        | Route::Run
         | Route::Dictate
         | Route::Voice
         | Route::Overview
@@ -520,6 +527,8 @@ mod tests {
             );
         }
         assert_eq!(resolve("/api/kill/all", false), Route::Api);
+        assert_eq!(resolve("/api/run", false), Route::Run);
+        assert_eq!(gate("POST", Route::Run), Gate::Token);
         assert_eq!(resolve("/api/killall", false), Route::Api);
     }
 

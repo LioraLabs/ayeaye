@@ -170,6 +170,10 @@
   .m details[open] summary{color:var(--fg)}
   .m .full-message{display:inline-block;margin-top:8px;color:var(--blue);
                    font-size:12px;text-decoration:none}
+  /* A command the agent asks you to run: run it on its host, or copy it. */
+  .m .cmd{margin-top:8px}
+  .m .cmd code{display:block;white-space:pre-wrap;word-break:break-all;font:12px/1.5 var(--mono)}
+  .m .cmd button{margin:6px 8px 0 0;min-height:36px;padding:4px 12px;font-size:13px}
   /* A run of tool calls: one line that opens to one line per call, each call
      opening to its full input and output. */
   .fold{margin:10px 0}
@@ -2529,6 +2533,7 @@ function card(row){
     const body = document.createElement('div');
     body.className = 'md'; body.innerHTML = markdownHTML(row.text);
     el.appendChild(body);
+    for(const c of row.commands || []) el.appendChild(commandBox(row, c));
     if(row.clipped && row.ref){
       const full = document.createElement('a');
       full.className = 'full-message'; full.textContent = 'view full message';
@@ -2537,6 +2542,37 @@ function card(row){
     }
   }
   return el;
+}
+
+// A command the agent suggested. Run sends only its id; ayeaye finds the
+// command in the message again and opens it in a new pane on the agent's host.
+function commandBox(row, c){
+  const box = document.createElement('div'); box.className = 'cmd';
+  const code = document.createElement('code'); code.textContent = c.command;
+  const run = document.createElement('button'); run.type = 'button'; run.textContent = 'Run on host';
+  run.setAttribute('aria-label', 'Run on host: '+c.command);
+  run.onclick = ()=> runSuggested(row.ref, c.id, run);
+  const copy = document.createElement('button'); copy.type = 'button'; copy.textContent = 'Copy + Termux';
+  copy.setAttribute('aria-label', 'Copy and open Termux: '+c.command);
+  copy.onclick = async()=>{
+    try{ await navigator.clipboard.writeText(c.command); }
+    catch{ return msg('could not copy; long-press the command', true); }
+    location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.termux;end';
+  };
+  box.append(code, run, copy);
+  return box;
+}
+async function runSuggested(ref, id, button){
+  const from = sel; button.disabled = true;
+  try{
+    const r = await fetch('/api/run', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({pane: from, ref, id})});
+    const d = await r.json();
+    if(d.error) return msg(d.error, true);
+    await loadPanes();
+    sel = d.pane; syncTarget(); loadOut(); await loadSession(); setMode('term');
+  }catch(e){ msg('run failed: '+e.message, true); }
+  finally{ button.disabled = false; }
 }
 
 // Tool traffic arrives folded: consecutive tool rows share one fold line (the
@@ -2643,6 +2679,8 @@ function startStream(){
     // history is not yanked away every time the agent does something.
     const stick = pinned();
     const row = JSON.parse(e.data);
+    // Only the agent's last message offers its commands.
+    if(row.cls==='assistant') $('#txrows').querySelectorAll('.cmd').forEach(c=>c.remove());
     if(row.fold !== undefined) foldRow(row); else $('#txrows').appendChild(card(row));
     txDrops(row);
     if(stick) $('#tx').scrollTop = $('#tx').scrollHeight;
