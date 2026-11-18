@@ -166,10 +166,19 @@ pub fn pr(url: &str, state: Option<&str>) -> Option<Pr> {
 /// The Gitea `owner/repo` out of `git remote -v`: the first fetch remote that
 /// is a URL and not GitHub (TuiOS draws GitHub PRs itself).
 pub fn gitea_repo(remotes: &str) -> Option<String> {
+    forge_repo(remotes, false)
+}
+
+/// The GitHub `owner/repo` out of `git remote -v`: the first github.com fetch remote.
+pub fn github_repo(remotes: &str) -> Option<String> {
+    forge_repo(remotes, true)
+}
+
+fn forge_repo(remotes: &str, github: bool) -> Option<String> {
     remotes.lines().find_map(|line| {
         let mut words = line.split_whitespace();
         let url = words.nth(1)?;
-        if words.next() != Some("(fetch)") || url.contains("github.com") {
+        if words.next() != Some("(fetch)") || url.contains("github.com") != github {
             return None;
         }
         // ssh://host/o/r.git, https://host/o/r, or scp-style git@host:o/r.git.
@@ -694,6 +703,19 @@ mod tests {
         );
         assert_eq!(gitea_repo("local\t/srv/repo (fetch)\n"), None);
         assert_eq!(gitea_repo(""), None);
+    }
+
+    #[test]
+    fn the_github_repo_is_the_first_github_fetch_remote() {
+        let remotes = "gitea\tssh://gitea/lioralabs/ayeaye.git (fetch)\n\
+                       origin\thttps://github.com/LioraLabs/ayeaye.git (fetch)\n\
+                       work\tgit@github.com:acme/api.git (fetch)\n";
+        assert_eq!(github_repo(remotes).as_deref(), Some("LioraLabs/ayeaye"));
+        assert_eq!(
+            github_repo("o\tgit@github.com:acme/api.git (fetch)\n").as_deref(),
+            Some("acme/api")
+        );
+        assert_eq!(github_repo("o\tssh://gitea/o/r.git (fetch)\n"), None);
     }
 
     #[test]

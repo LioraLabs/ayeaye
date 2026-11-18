@@ -2895,8 +2895,9 @@ function statePill(state, task){
 }
 // PR links and drop clicks are agent-written: only https becomes a link.
 const webUrl = url => /^https:\/\//i.test(url||'') ? url : '';
-// On Android a PR opens in GitNex (its gitnex://host/path scheme), and in the browser when GitNex is not installed.
-const prHref = url => /Android/.test(navigator.userAgent)
+// On Android a Gitea PR opens in GitNex (its gitnex://host/path scheme), and in the browser when GitNex is not installed;
+// a GitHub PR stays https, which the GitHub app or the browser takes.
+const prHref = url => /Android/.test(navigator.userAgent) && !/^https:\/\/github\.com\//i.test(url)
   ? 'intent://'+url.replace(/^https:\/\//i,'')+'#Intent;scheme=gitnex;S.browser_fallback_url='+encodeURIComponent(url)+';end'
   : url;
 function prChip(pr){

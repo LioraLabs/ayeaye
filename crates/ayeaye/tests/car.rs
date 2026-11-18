@@ -2131,7 +2131,7 @@ fn car_mode_css_hides_reading_views_and_shows_the_required_copy() {
     // instead of passing on a stray match elsewhere.
     assert!(
         car_css.contains(
-            "body.car header,body.car #notificationSetup,body.car #modes,\n  \
+            "body.car header,body.car #notificationSetup,body.car #workHeading,\n  \
              body.car #ov,body.car #out,body.car #tx,body.car #txask,\n  \
              body.car footer{display:none}"
         ),

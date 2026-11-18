@@ -1728,12 +1728,13 @@ if (JSON.stringify(groups) !== JSON.stringify([['Å/00000001-0000-0000-0000-0000
             let end = source[start..].find(end).expect("shipped function ends");
             &source[start..start + end]
         };
-        let same_host = function("function sameHost", "\n\nasync function loadOverview");
+        // Only the helper: code between it and loadOverview is page wiring the stubs lack.
+        let same_host = function("function sameHost", "\n}\n");
         let overview = function("async function loadOverview", "\n\n// ---- swipe-to-kill");
         let projects = function("async function loadProjects", "\n\nasync function spawn");
         let spawn = function("async function spawn", "\n\nfunction togglePicker");
         let harness = format!(
-            r#"let overviewHost='', overviewHosts=[], overviewRequest=0, overviewApplied=0, pqSeq=0, agent='codex', sel=null;
+            r#"let overviewHost='', overviewHosts=[], overviewRequest=0, overviewApplied=0, pqSeq=0, agent='codex', sel=null, appSection='work', overviewCards=new Map(), paneStates=new Map();
 let panes=[], buttons=[];
 const elements={{
   phost: {{value:'', replaceChildren(...children){{this.children=children; this.value=children[0]?.value||'';}}}},
@@ -1749,8 +1750,9 @@ const replies=[];
 const fetch = async (url, options) => {{ calls.push([url, options]); return {{status:200, ok:true, json:async()=>replies.shift()}}; }};
 const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push(['target']),
   loadOut=()=>calls.push(['out']), loadSession=async()=>calls.push(['session']),
-  setMode=mode=>calls.push(['mode',mode]), renderHome=()=>{{}};
+  setMode=mode=>calls.push(['mode',mode]), renderHome=()=>{{}}, askTyping=()=>false, BUTLER_SESSION='butler', enterFrom=()=>{{}};
 {same_host}
+}}
 {overview}
 {projects}
 {spawn}

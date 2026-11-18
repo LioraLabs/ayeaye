@@ -496,20 +496,31 @@ fn feed_prs(tuios: &crate::tuios::Tuios, agents: &[ayeaye_core::tuios::Agent]) {
     }
 }
 
-/// The tea to run: `AYEAYE_TEA`, else the first on PATH, else
-/// `~/.local/bin/tea` (the service's PATH lacks ~/.local/bin, where it lives).
-static TEA: LazyLock<String> = LazyLock::new(|| {
-    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-    var("AYEAYE_TEA")
-        .or_else(|| {
-            var("PATH")?
-                .split(':')
-                .map(|dir| std::path::Path::new(dir).join("tea"))
-                .find(|path| path.is_file())
-                .map(|path| path.to_string_lossy().into_owned())
-        })
-        .unwrap_or_else(|| format!("{}/.local/bin/tea", var("HOME").unwrap_or_default()))
-});
+/// A forge CLI to run: `$var`, else the first `name` on PATH or in the
+/// install folders a service's short PATH lacks (~/.local/bin, Homebrew).
+fn tool(var: &str, name: &str) -> String {
+    let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    let home = env("HOME").unwrap_or_default();
+    env(var).unwrap_or_else(|| {
+        let path = env("PATH").unwrap_or_default();
+        path.split(':')
+            .map(str::to_string)
+            .chain([
+                format!("{home}/.local/bin"),
+                "/opt/homebrew/bin".into(),
+                "/usr/local/bin".into(),
+            ])
+            .map(|dir| std::path::Path::new(&dir).join(name))
+            .find(|path| path.is_file())
+            .map_or_else(
+                || name.to_string(),
+                |path| path.to_string_lossy().into_owned(),
+            )
+    })
+}
+
+static TEA: LazyLock<String> = LazyLock::new(|| tool("AYEAYE_TEA", "tea"));
+static GH: LazyLock<String> = LazyLock::new(|| tool("AYEAYE_GH", "gh"));
 
 /// What a command printed, trimmed, when it ran and succeeded.
 async fn said(argv: Vec<&str>) -> Option<String> {
@@ -521,37 +532,46 @@ async fn said(argv: Vec<&str>) -> Option<String> {
 }
 
 /// `GET /api/prs` for one agent: every PR its conversation has had (see
-/// [`hierarchy::conversation_prs`]). No PRs when its folder is not a Gitea
-/// checkout or tea cannot list them.
+/// [`hierarchy::conversation_prs`]). A Gitea checkout asks tea, a GitHub-only
+/// one asks gh; no PRs when it is neither or the CLI cannot list them.
 pub async fn conversation_prs(settings: &Settings, agent: &ayeaye_core::tuios::Agent) -> String {
     let none = || hierarchy::NO_PRS.to_string();
     let dir = agent.cwd.as_str();
-    let Some(repo) = said(vec!["git", "-C", dir, "remote", "-v"])
-        .await
-        .and_then(|remotes| hierarchy::gitea_repo(&remotes))
-    else {
+    let Some(remotes) = said(vec!["git", "-C", dir, "remote", "-v"]).await else {
         return none();
     };
     let branch = said(vec!["git", "-C", dir, "branch", "--show-current"]).await;
-    let Some(listed) = said(vec![
-        &TEA,
-        "pr",
-        "ls",
-        "--login",
-        "agents",
-        "--repo",
-        &repo,
-        "--state",
-        "all",
-        "--limit",
-        "100",
-        "--fields",
-        "index,state,url,head,title",
-        "-o",
-        "json",
-    ])
-    .await
-    else {
+    let listed = if let Some(repo) = hierarchy::gitea_repo(&remotes) {
+        said(vec![
+            &TEA,
+            "pr",
+            "ls",
+            "--login",
+            "agents",
+            "--repo",
+            &repo,
+            "--state",
+            "all",
+            "--limit",
+            "100",
+            "--fields",
+            "index,state,url,head,title",
+            "-o",
+            "json",
+        ])
+        .await
+    } else if let Some(repo) = hierarchy::github_repo(&remotes) {
+        // gh's rows reshaped into tea's, so one reader serves both forges.
+        said(vec![
+            &GH, "pr", "list", "--repo", &repo, "--state", "all", "--limit", "100", "--json",
+            "number,state,url,headRefName,title", "--jq",
+            "map({index:(.number|tostring),state:(.state|ascii_downcase),url,head:.headRefName,title})",
+        ])
+        .await
+    } else {
+        None
+    };
+    let Some(listed) = listed else {
         return none();
     };
     let (agents, id) = (settings.agents.clone(), agent.agent_session_id.clone());

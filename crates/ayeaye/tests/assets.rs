@@ -308,7 +308,7 @@ fn run_ui_behavior(source: &str, checks: &str) {
 const assert = require('node:assert/strict');
 const elements = new Map();
 function $(id){
- if(!elements.has(id)) elements.set(id, {value:'',textContent:'',style:{},scrollHeight:60,
+ if(!elements.has(id)) elements.set(id, {value:'',textContent:'',style:{},dataset:{},scrollHeight:60,
   handlers:{},hidden:false,disabled:false,classList:{toggle(){},add(){},remove(){}},
   addEventListener(name,handler){this.handlers[name]=handler},replaceChildren(){},append(){},setAttribute(){},focus(){},showModal(){},close(){}});
  return elements.get(id);
@@ -558,11 +558,11 @@ let lastPick, session=null, focused=false;
 function syncTarget(){} function loadSession(){return new Promise(()=>{})}
 function renderComposer(){$('footer').hidden=mode==='ov'}
 function startStream(){} function stopStream(){} function pollPrompt(){}
-function renderTxAsk(){} function loadOverview(){} function loadCrew(){}
+function renderTxAsk(){} function loadOverview(){} function loadCrew(){} function enterFrom(){} function autoFit(){} function releaseFit(){}
 $('#draft').focus=()=>{assert.equal($('footer').hidden,false);focused=true};
 globalThis.press=async()=>true;
 // Use globals because the shipped functions live outside this async check.
-Object.assign(globalThis,{session,syncTarget,loadSession,renderComposer,startStream,stopStream,pollPrompt,renderTxAsk,loadOverview,loadCrew});
+Object.assign(globalThis,{session,syncTarget,loadSession,renderComposer,startStream,stopStream,pollPrompt,renderTxAsk,loadOverview,loadCrew,enterFrom,autoFit,releaseFit});
 mode='ov'; sel='one'; $('footer').hidden=true;
 await answer({id:'two'},{key:'3',label:'Tell it what to do differently'});
 assert.equal(sel,'two');assert.equal(mode,'term');assert.equal(focused,true,'focus must not wait on session fetch');
@@ -694,4 +694,26 @@ assert.match(stateGlyph('mystery'), /aria-label="mystery"/, 'an unknown state st
             || line.contains("aria-hidden");
         assert!(ok, "state shown without its shape: {}", line.trim());
     }
+}
+
+#[test]
+fn on_android_a_gitea_pr_opens_in_gitnex_and_a_github_pr_stays_https() {
+    let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
+    let start = page.find("const prHref = ").unwrap();
+    let pr_href = &page[start..start + page[start..].find(";\n").unwrap() + 1];
+    let script = format!(
+        r#"const assert = require('node:assert/strict');
+const navigator = {{userAgent: 'Mozilla/5.0 (Linux; Android 15)'}};
+{pr_href}
+assert.equal(prHref('https://github.com/acme/api/pull/7'), 'https://github.com/acme/api/pull/7');
+assert.equal(prHref('https://git.gilbert.haus/o/r/pulls/3'),
+  'intent://git.gilbert.haus/o/r/pulls/3#Intent;scheme=gitnex;S.browser_fallback_url=https%3A%2F%2Fgit.gilbert.haus%2Fo%2Fr%2Fpulls%2F3;end');
+"#
+    );
+    let result = Command::new("node").args(["-e", &script]).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 }
