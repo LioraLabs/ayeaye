@@ -249,7 +249,9 @@ pub fn prompt(
         return Ok(None);
     }
     let lines = strs(&peek, "lines");
-    if attention.is_none_or(|a| a.kind != "approval")
+    // A real permission prompt names its tool ("approve Bash: …"); tuios calls a
+    // squeezed question an approval too, so the kind alone cannot rule it out.
+    if attention.is_none_or(|a| !a.summary.starts_with("approve "))
         && let Some(q) = asked.and_then(|qs| question_on_screen(qs, attention, &lines))
     {
         return Ok(Some(from_question(&peek, q)));
@@ -1095,14 +1097,15 @@ mod tests {
         let ask = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Where should the tree live?","header":"Tree","multiSelect":false,"options":[{"label":"Sheet on tap (Recommended)","description":"One sheet","preview":"┌─┐\n└─┘"},{"label":"Third tab","description":"A tab"}]}]}}]}}"#;
         let transcript = format!("{{\"type\":\"user\"}}\n{ask}\n");
         let asked = pending_questions(&transcript).expect("pending");
+        // What tuios lists for it at 44 columns.
         let att = Attention {
             id: "1".into(),
-            kind: "question".into(),
+            kind: "approval".into(),
             window: "w".into(),
             session: "s".into(),
             name: "n".into(),
             harness: "claude-code".into(),
-            summary: "Where should the tree live?".into(),
+            summary: "approval: notes · Esc to cancel".into(),
             parent: None,
             root: None,
         };
@@ -1127,7 +1130,7 @@ mod tests {
         );
         assert_eq!(pending_questions(&answered), None);
         let approval = Attention {
-            kind: "approval".into(),
+            summary: "approve Bash: ls".into(),
             ..att
         };
         let p = prompt(narrow, Some(&approval), Some(&asked)).unwrap().unwrap();
