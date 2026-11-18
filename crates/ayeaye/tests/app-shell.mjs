@@ -40,7 +40,7 @@ await page.route('**/*',async route=>{
   requests.push({path:url.pathname,query:url.search,body:req.postData(),method:req.method()});
   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:source});
   if(url.pathname==='/board')return route.fulfill({contentType:'text/html',body:fs.readFileSync(root+'/share/board.html','utf8')});
-  if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: ready\ndata: {}\n\n'});
+  if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: row\ndata: '+JSON.stringify({cls:'result',label:'result',ts:'12:00:01',fold:'1 call',text:'{"drops":["https://paste.gilbert.haus/not-a-drop.png"]}\nhttps://paste.gilbert.haus/shot.png'})+'\n\nevent: ready\ndata: {}\n\n'});
   if(url.pathname==='/api/send' && holdSend){heldSend=route;return;}
   let body={};
   if(url.pathname==='/api/overview'){
@@ -58,6 +58,7 @@ await page.route('**/*',async route=>{
   else if(url.pathname==='/api/cliban/keys')body={keys:[]};
   else if(url.pathname==='/api/send')body={ok:true};
   else if(/^\/icon-\d+\.png$/.test(url.pathname))return route.fulfill({contentType:'image/png',body:fs.readFileSync(root+'/share'+url.pathname)});
+  else if(url.pathname==='/api/prs')body={prs:[{number:62,url:'https://git.example/o/r/pulls/62',state:'open',title:'Verify the badge'},{number:58,url:'https://git.example/o/r/pulls/58',state:'merged',title:'First pass'}]};
   else if(!url.pathname.startsWith('/api/'))return route.fulfill({status:404,body:''});
   return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
 });
@@ -209,6 +210,16 @@ try{
   await page.goto('http://ayeaye.test/?pane=desk%2Ftwo');
   await page.locator('#tx').getByText('Transcript from this exact conversation.').waitFor();
   assert.ok(requests.some(r=>r.path==='/api/stream' && new URLSearchParams(r.query).get('pane')==='desk/two'));
+  // A drop shows under the command that printed its URL, as a picture; a URL inside other output does not.
+  const txTile=page.locator('#txrows .txdrops .dtile');
+  await txTile.waitFor();
+  assert.equal(await txTile.count(),1,'only a line that is a paste URL is a drop');
+  // The tile asks for the small thumbnail; this fake answers no image, so it falls back to the full one.
+  assert.ok(requests.some(r=>r.path==='/api/thumb' && new URLSearchParams(r.query).get('url')==='https://paste.gilbert.haus/shot.png'),'the tile asks for a thumbnail');
+  await page.waitForFunction(()=>document.querySelector('#txrows .txdrops img')?.getAttribute('src')==='https://paste.gilbert.haus/shot.png');
+  await txTile.click();
+  await page.locator('#dropViewer[open]').waitFor();
+  await page.locator('#dropViewer [data-act=close]').click();
   await page.locator('#mTerm').click();
   await page.locator('#out').getByText('Actual terminal output').waitFor();
   await page.evaluate(()=>{const o=document.querySelector('#out');o.textContent='line\n'.repeat(300);o.scrollTop=o.scrollHeight;});
@@ -267,6 +278,7 @@ try{
   await ib.locator('.ib-crumb').click();
   await page.locator('#ancestorSheet[open]').waitFor();
   assert.match(await page.locator('#ancestorSheet').textContent(),/orchestrator[\s\S]*wave 1[\s\S]*verifier[\s\S]*sibling: implementer/);
+  assert.equal(await page.locator('#ancestorSheet').getByRole('button',{name:'transcript',exact:true}).count(),1,'from the Inbox the sheet is the way in');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#ancestorSheet').isVisible(),false,'Escape closes the sheet');
   ready=[];
@@ -280,7 +292,7 @@ try{
   await page.locator('#mTerm').click();
   assert.equal((await bar.boundingBox()).height,txBar.height,'the bar keeps its size across views');
   assert.equal(await bar.getByRole('link',{name:'pull request 62, open'}).isVisible(),true,'the PR stays in the bar');
-  assert.equal(await page.locator('#remoteArea .ap-tree, #remoteArea .dtile').count(),0,'nothing sits inline above the views');
+  assert.equal(await page.locator('#remoteArea .ap-tree, #remoteArea .ap-drops').count(),0,'no tree or drop strip sits inline above the views');
   assert.equal(await page.locator('#mTx').isVisible(),true,'terminal / transcript stay one tap away');
   assert.deepEqual(await page.evaluate(()=>['http://a.test/','HTTPS://a.test/','javascript:x'].map(webUrl)),['','HTTPS://a.test/',''],'only https becomes a link');
   assert.equal(await page.evaluate(()=>prHref('https://g.test/o/r/pulls/1')),'https://g.test/o/r/pulls/1','off Android a PR link stays https');
@@ -290,7 +302,18 @@ try{
   assert.match(await sheet.textContent(),/orchestrator[\s\S]*verifier[\s\S]*sibling: implementer/);
   assert.match(await sheet.locator('.ap-tree [aria-current]').textContent(),/verifier/,'the tree marks this agent');
   assert.ok(await sheet.getByRole('link',{name:'pull request 61, open'}).count()>=1,'ancestor PR chip');
-  assert.equal(await sheet.getByRole('link',{name:'Gitea #62 ↗'}).getAttribute('href'),'https://git.example/o/r/pulls/62');
+  // Every PR of the conversation, newest first; the bar already has the views.
+  await sheet.locator('.ib-pr').nth(1).waitFor();
+  assert.deepEqual(await sheet.locator('.ib-pr .n').allTextContents(),['#62','#58']);
+  assert.equal(await sheet.locator('.ib-pr').first().getAttribute('href'),'https://git.example/o/r/pulls/62');
+  assert.ok(requests.some(r=>r.path==='/api/prs' && new URLSearchParams(r.query).get('pane')==='desk/w2'));
+  assert.equal(await sheet.getByRole('button',{name:'terminal',exact:true}).count(),0,'opened from the bar, no view buttons');
+  // A drawer: it opens part-way, a tap on the handle opens it full.
+  const peek=(await sheet.boundingBox()).height;
+  await sheet.getByRole('button',{name:'drag to show more'}).click();
+  await page.waitForFunction(()=>document.querySelector('#ancestorSheet').classList.contains('full'));
+  await page.waitForTimeout(350);
+  assert.ok((await sheet.boundingBox()).height>peek,'the full drawer is taller');
   await page.keyboard.press('Escape');
   await page.locator('#mOv').click();
   assert.equal(await page.locator('#ovlist').getByRole('link',{name:'pull request 62, open'}).getAttribute('href'),'https://git.example/o/r/pulls/62','sessions list cards carry the PR badge');

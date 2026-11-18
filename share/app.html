@@ -621,10 +621,22 @@
   #inboxBar button{min-height:48px;min-width:52px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--panel2);color:var(--muted);font-size:18px}
   #inboxBar #inboxTalk{flex:1;border:0;background:var(--green);color:var(--bg0);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px}
   #inboxBar svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.2}
-  #ancestorSheet{margin:auto auto 0;width:100%;max-width:520px;max-height:88vh;padding:0;border:0;border-top:1px solid var(--line2);border-radius:20px 20px 0 0;background:var(--panel2);color:var(--fg);box-shadow:0 -12px 40px rgba(0,0,0,.5)}
+  #ancestorSheet{margin:auto auto 0;width:100%;max-width:520px;max-height:55vh;overflow-y:auto;overscroll-behavior:contain;transition:max-height .25s var(--ease);padding:0;border:0;border-top:1px solid var(--line2);border-radius:20px 20px 0 0;background:var(--panel2);color:var(--fg);box-shadow:0 -12px 40px rgba(0,0,0,.5)}
   #ancestorSheet::backdrop{background:rgba(10,9,8,.55)}
   .ib-sheet{padding:8px 14px max(18px,env(safe-area-inset-bottom))}
-  .ib-sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line2);margin:0 auto 10px}
+  #ancestorSheet.full{max-height:92vh;height:92vh}
+  #ancestorSheet.dragging{transition:none}
+  .ib-sheet .grab-zone{position:sticky;top:0;z-index:2;margin:-8px -14px 4px;padding:12px 0 10px;background:var(--panel2);touch-action:none;cursor:grab}
+  .ib-sheet .grab{width:40px;height:4px;border-radius:2px;background:var(--line2);margin:0 auto}
+  .ib-prs{margin-top:12px}
+  .ib-prs h3{margin:0 2px 6px;font-size:14px;font-weight:650}
+  .ib-pr{display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 10px;margin:0 0 6px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--panel);color:var(--fg);text-decoration:none;font-size:13px}
+  .ib-pr svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2}
+  .ib-pr .n{font:600 12px var(--mono);flex:none}
+  .ib-pr .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ib-pr .s{flex:none;font:11px var(--mono);color:var(--muted)}
+  .ib-pr.open{border-color:rgba(135,169,135,.45)} .ib-pr.open svg,.ib-pr.open .s{color:var(--green)}
+  .ib-pr.merged svg,.ib-pr.merged .s{color:var(--mauve)}
   .ib-sheet .ib-label{margin:0 0 10px}
   .ib-chain{position:relative;margin:0 0 4px;padding-left:22px}
   .ib-chain::before{content:"";position:absolute;left:6px;top:10px;bottom:22px;border-left:2px solid var(--line2)}
@@ -795,6 +807,13 @@
   .dtile .dthumb .play{width:22px;height:22px;margin:-11px 0 0 -11px}
   .dtile .dn{grid-area:n;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .dtile .da{grid-area:a;font-size:11px;color:var(--muted)}
+  /* In the transcript a drop is a picture, not a chip. */
+  .txdrops{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+  .txdrops .dtile{width:min(100%,300px);height:auto;padding:0 0 6px;grid-template:"t t" 180px "n a" auto/1fr auto;gap:6px 8px}
+  .txdrops .dtile .dthumb{width:100%;height:180px;border-radius:var(--r-m) var(--r-m) 0 0}
+  .txdrops .dthumb img{object-position:top}
+  .txdrops .dtile .dn{padding-left:10px}
+  .txdrops .dtile .da{padding-right:10px}
   #dropsFeed .df-sub{margin:0 0 8px;font:12px var(--mono);color:var(--muted)}
   #dropsFilters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -14px 6px;padding:0 14px}
   #dropsFilters button{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);background:var(--panel2);color:var(--fg);font-size:13.5px}
@@ -1307,13 +1326,34 @@ async function startTicket(t){
     readyStarting.delete(t.key); msg('started '+t.key); readyAt = 0; loadOverview();
   }catch(e){ readyStarting.delete(t.key); msg('could not start '+t.key+': '+e.message, true); renderReady(); }
 }
-function openSheet(id){ sheetId = id; renderSheet(id); const d = $('#ancestorSheet'); if(!d.open) d.showModal(); }
+// The sheet is a drawer: it opens part-way and drags up for the rest. From the
+// conversation bar it has no terminal / transcript buttons, since the bar does.
+let sheetFromBar = false, sheetPrs = {id:null, prs:null};
+function openSheet(id, fromBar=false){
+  sheetId = id; sheetFromBar = fromBar;
+  const d = $('#ancestorSheet');
+  if(!d.open) d.classList.remove('full');
+  if(sheetPrs.id!==id){ sheetPrs = {id, prs:null}; loadSheetPrs(id); }
+  renderSheet(id); if(!d.open) d.showModal();
+}
+// Every PR the conversation has had; until it answers, the branch PR stands in.
+async function loadSheetPrs(id){
+  try{
+    const r = await fetch('/api/prs?pane='+encodeURIComponent(id), {signal:AbortSignal.timeout(20000)});
+    const d = await r.json();
+    if(sheetPrs.id!==id || !Array.isArray(d.prs)) return;
+    sheetPrs.prs = d.prs.filter(x=>x && webUrl(x.url));
+    if(sheetId===id && $('#ancestorSheet').open) renderSheet(id);
+  }catch(e){}
+}
 function renderSheet(id){
   const d = $('#ancestorSheet'), p = overviewCards.get(id), t = p?.tree;
   if(!t){ if(d.open) d.close(); return; }
   if(d.querySelector('.armed')) return;
   const box = ibEl('div', 'ib-sheet');
-  box.append(ibEl('div', 'grab'), ibEl('div', 'ib-label', ibWhere(t)));
+  const zone = ibEl('div', 'grab-zone'); zone.append(ibEl('div', 'grab'));
+  zone.setAttribute('role', 'button'); zone.setAttribute('aria-label', 'drag to show more');
+  box.append(zone, ibEl('div', 'ib-label', ibWhere(t)));
   const chain = ibEl('div', 'ib-chain');
   ibLine(t).forEach(k=>{
     const c = overviewCards.get(k.id), at = c?.tree, n = ibEl('div', 'node');
@@ -1333,22 +1373,32 @@ function renderSheet(id){
   const sibs = (t.siblings||[]).map(i=>overviewCards.get(i)).filter(Boolean).map(c=>esc(agentName(c))+' · '+stateGlyph(c.state)+' '+esc(STATE_LABEL[c.state]||c.state||''));
   if(sibs.length) { const sb = ibEl('div', 'sib'); sb.innerHTML = 'sibling: '+sibs.join('; '); me.append(sb); }
   chain.append(me); box.append(chain);
+  if(p.prompt) box.append(buildAskKind(p, p.prompt));
+  if(!sheetFromBar){
+    const go = ibEl('div', 'go');
+    [['terminal','term'],['transcript','tx']].forEach(([label, m])=>{
+      const b = ibEl('button', '', label); b.type = 'button';
+      b.onclick = ()=>{ d.close(); openSource(id); setMode(m); };
+      go.append(b);
+    });
+    box.append(go);
+  }
+  const prs = (sheetPrs.id===id && sheetPrs.prs) || (t.pr && webUrl(t.pr.url) ? [{...t.pr, title:t.task?.title||t.ticket||''}] : []);
+  if(prs.length){
+    const list = ibEl('div', 'ib-prs');
+    list.append(ibEl('h3', '', prs.length>1 ? `Pull requests · ${prs.length}` : 'Pull request'));
+    prs.forEach(x=>{
+      const a = ibEl('a', 'ib-pr '+(x.state||'')); a.href = prHref(x.url); a.target = '_blank'; a.rel = 'noopener';
+      a.innerHTML = `${PR_ICON}<span class="n">#${esc(String(x.number))}</span><span class="t">${esc(x.title||'')}</span><span class="s">${esc(x.state||'')} ↗</span>`;
+      list.append(a);
+    });
+    box.append(list);
+  }
   if(agentFamily(p).length > 1){
     const tree = ibEl('div'); tree.innerHTML = treeHtml(p);
     tree.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ d.close(); openSource(b.dataset.open); });
     box.append(tree);
   }
-  if(p.prompt) box.append(buildAskKind(p, p.prompt));
-  const go = ibEl('div', 'go');
-  [['terminal','term'],['transcript','tx']].forEach(([label, m])=>{
-    const b = ibEl('button', '', label); b.type = 'button';
-    b.onclick = ()=>{ d.close(); openSource(id); setMode(m); };
-    go.append(b);
-  });
-  if(t.pr && webUrl(t.pr.url)){
-    const a = ibEl('a', 'g', `Gitea #${t.pr.number} ↗`); a.href = prHref(t.pr.url); a.target = '_blank'; a.rel = 'noopener'; go.append(a);
-  }
-  box.append(go);
   if(dropsFetchedFor!==id){ dropsFetchedFor = id; loadDropsFeed(); }
   const mine = dropFeed.filter(x=>dropOwner(x)?.id===p.id);
   if(mine.length){
@@ -1359,6 +1409,29 @@ function renderSheet(id){
   d.replaceChildren(box);
 }
 $('#ancestorSheet').addEventListener('click', e=>{ if(e.target === $('#ancestorSheet')) $('#ancestorSheet').close(); });
+// Drag the handle: up opens the drawer full, down folds it back, then closes it. A tap toggles.
+(()=>{
+  const d = $('#ancestorSheet'); let y0 = null, h0 = 0;
+  d.addEventListener('pointerdown', e=>{
+    const zone = e.target.closest('.grab-zone'); if(!zone) return;
+    // Captured on the handle, not the dialog: a capture on the dialog makes the click look like a backdrop tap.
+    y0 = e.clientY; h0 = d.getBoundingClientRect().height; zone.setPointerCapture(e.pointerId); d.classList.add('dragging');
+  });
+  d.addEventListener('pointermove', e=>{
+    if(y0===null) return;
+    const dy = e.clientY - y0;
+    d.style.maxHeight = d.style.height = Math.max(80, Math.min(innerHeight*.92, h0 - dy))+'px';
+  });
+  const end = e=>{
+    if(y0===null) return;
+    const dy = e.clientY - y0; y0 = null;
+    d.classList.remove('dragging'); d.style.maxHeight = d.style.height = '';
+    if(Math.abs(dy) < 8) d.classList.toggle('full');
+    else if(dy < -40) d.classList.add('full');
+    else if(dy > 60){ if(d.classList.contains('full')) d.classList.remove('full'); else d.close(); }
+  };
+  d.addEventListener('pointerup', end); d.addEventListener('pointercancel', end);
+})();
 $('#ancestorSheet').addEventListener('close', ()=>{ sheetId = null; });
 $('#inboxTalk').onclick = ()=>{ showSection('butler'); $('#voiceStart').click(); };
 $('#inboxPlus').onclick = ()=>{ showSection('work'); setMode('ov'); if(!$('#picker').classList.contains('show')) $('#newbtn').click(); };
@@ -2496,6 +2569,26 @@ function foldRow(row){
   c.appendChild(pre);
 }
 
+// A drop shows under the command that made it: `drop` prints its paste URL on a
+// line of its own, so the tile needs no fetch. The feed, when it has it, names it.
+function txDrops(row){
+  if(row.cls!=='result' || !row.text) return;
+  const urls = [...new Set(String(row.text).split('\n').map(l=>l.trim()).filter(l=>/^https:\/\/paste\.gilbert\.haus\/[\w.~\/-]+$/.test(l)))];
+  if(!urls.length) return;
+  const list = urls.map(u=>dropFeed.find(d=>d.click===u) || {click:u, title:'drop: '+u.split('/').pop(), message:u, tuios:String(sel||'').split('/').pop()});
+  const strip = document.createElement('div'); strip.className = 'txdrops';
+  strip.innerHTML = list.map((d,i)=>`<button type="button" class="dtile" data-drop="${i}" aria-label="open drop ${esc(dropName(d))}">${dropThumb(d, true)}<span class="dn">${esc(dropName(d))}</span><span class="da">${esc(dropAge(d)||row.ts||'')}</span></button>`).join('');
+  strip.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>openDropViewer(list, +b.dataset.drop));
+  $('#txrows').appendChild(strip);
+  // Not in the feed yet: fetch it once, then put its real name and age on the tile.
+  if(list.some(d=>!d.id)) loadDropsFeed().then(()=>list.forEach((d, i)=>{
+    const known = !d.id && dropFeed.find(x=>x.click===d.click); if(!known) return;
+    list[i] = known; const b = strip.querySelector(`[data-drop="${i}"]`);
+    b.querySelector('.dn').textContent = dropName(known); b.querySelector('.da').textContent = dropAge(known);
+    b.setAttribute('aria-label', 'open drop '+dropName(known));
+  }));
+}
+
 async function loadFullMessage(){
   document.body.classList.add('message-open');
   const query = new URLSearchParams(location.search);
@@ -2551,6 +2644,7 @@ function startStream(){
     const stick = pinned();
     const row = JSON.parse(e.data);
     if(row.fold !== undefined) foldRow(row); else $('#txrows').appendChild(card(row));
+    txDrops(row);
     if(stick) $('#tx').scrollTop = $('#tx').scrollHeight;
   });
   es.addEventListener('ready', ()=>{
@@ -2851,7 +2945,7 @@ function renderConversationBar(){
   if(t){ target.setAttribute('aria-haspopup', 'dialog'); target.title = 'where '+agentName(c)+' sits'; }
   else { target.removeAttribute('aria-haspopup'); target.title = ''; }
 }
-$('#target').onclick = ()=>{ if(overviewCards.get(sel)?.tree) openSheet(sel); };
+$('#target').onclick = ()=>{ if(overviewCards.get(sel)?.tree) openSheet(sel, true); };
 $('#targetPr').addEventListener('click', ev=>ev.stopPropagation());
 
 // ---- drops: the panel strip, the feed on the Drops page, the full-screen viewer ----
@@ -2881,8 +2975,10 @@ function dropCrumb(c){
 }
 function dropThumb(d, strip){
   const kind = dropKind(d), url = esc(webUrl(d.click));
-  const inner = kind==='image' ? `<img loading="lazy" alt="" src="${url}">`
-    : kind==='clip' ? `<video preload="metadata" muted playsinline src="${url}"></video>${PLAY_ICON}`
+  // A small server-made WebP; if it cannot be made, an image falls back to itself and a clip to a dark tile.
+  const thumb = `/api/thumb?url=${encodeURIComponent(webUrl(d.click))}`;
+  const inner = kind==='image' ? `<img loading="lazy" alt="" src="${esc(thumb)}" data-full="${url}" onerror="this.onerror=null;this.src=this.dataset.full">`
+    : kind==='clip' ? `<img loading="lazy" alt="" src="${esc(thumb)}" onerror="this.remove()">${PLAY_ICON}`
     : strip ? `<pre>${esc(String(d.message||'').slice(0,160))}</pre>` : '<span class="aa">Aa</span>';
   return `<span class="dthumb">${inner}</span>`;
 }

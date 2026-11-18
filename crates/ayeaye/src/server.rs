@@ -344,6 +344,14 @@ async fn handle(
         Route::Api if method == Method::GET => match uri.path() {
             "/api/work/context" => json_owned(StatusCode::OK, work_context(&app).await.to_string()),
             "/api/crew" => crew(&settings, query.pane.as_deref().unwrap_or("")).await,
+            "/api/thumb" => thumb(&settings, uri.query()).await,
+            "/api/prs" => match tuios_agent(&settings, query.pane.as_deref().unwrap_or("")).await {
+                Some(Ok(Some(agent))) => json_owned(
+                    StatusCode::OK,
+                    crate::overview::conversation_prs(&settings, &agent).await,
+                ),
+                _ => json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#),
+            },
             "/api/butler/chat" => json_owned(
                 StatusCode::OK,
                 serde_json::to_string(&app.butler.snapshot()).unwrap(),
@@ -678,6 +686,36 @@ async fn api(settings: &Settings, uri: &Uri) -> Option<(StatusCode, String)> {
         return Some(answered);
     }
     crate::transcript::answer(settings, uri.path(), uri.query()).await
+}
+
+/// `GET /api/thumb?url=<paste link>`: a small WebP of a drop, cached for good
+/// (a paste link never changes what it holds). 404 sends the client to the full image.
+async fn thumb(settings: &Settings, query: Option<&str>) -> Response {
+    let link = form_urlencoded::parse(query.unwrap_or("").as_bytes())
+        .find(|(key, _)| key == "url")
+        .map(|(_, value)| value.into_owned())
+        .unwrap_or_default();
+    let made = match settings.drops_dir.as_deref() {
+        Some(dir) => crate::drops::thumb(dir, &link).await,
+        None => None,
+    };
+    match made {
+        Some(bytes) => build(
+            StatusCode::OK,
+            ayeaye_core::files::mime("t.webp").expect("webp is an image type"),
+            Body::from(bytes),
+            |mut r| {
+                if let Some(headers) = r.headers_mut() {
+                    headers.insert(
+                        header::CACHE_CONTROL,
+                        header::HeaderValue::from_static("private, max-age=31536000, immutable"),
+                    );
+                }
+                r
+            },
+        ),
+        None => refused(StatusCode::NOT_FOUND, "no thumbnail"),
+    }
 }
 
 /// An answer one of the write endpoints decided on.

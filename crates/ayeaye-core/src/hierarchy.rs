@@ -207,6 +207,53 @@ pub fn branch_pr(text: &str, branch: &str) -> Option<(String, String)> {
         .map(|(_, url, state)| (url, state))
 }
 
+/// The `/api/prs` body of a conversation with no PR.
+pub const NO_PRS: &str = r#"{"prs":[]}"#;
+
+/// Every PR a conversation has had, as the `/api/prs` body (newest first):
+/// the PRs `tea pr ls --fields index,state,url,head,title -o json` lists whose
+/// URL the transcript names, and the one for the branch checked out now.
+pub fn conversation_prs(listed: &str, transcript: &str, branch: Option<&str>) -> String {
+    let Ok(Value::List(prs)) = json::parse(listed) else {
+        return NO_PRS.to_string();
+    };
+    let field = |v: &Value, name: &str| v.get(name).and_then(Value::text).unwrap_or("").to_string();
+    // `…/pulls/2` must not count as named by `…/pulls/20`.
+    let named = |url: &str| {
+        !url.is_empty()
+            && transcript.match_indices(url).any(|(at, _)| {
+                !transcript[at + url.len()..].starts_with(|c: char| c.is_ascii_digit())
+            })
+    };
+    let mut kept: Vec<(u64, String)> = prs
+        .iter()
+        .filter(|v| {
+            named(&field(v, "url"))
+                || (branch.is_some() && field(v, "head") == branch.unwrap_or(""))
+        })
+        .filter_map(|v| {
+            let number: u64 = field(v, "index").parse().ok()?;
+            Some((
+                number,
+                format!(
+                    r#"{{"number":{number},"url":{},"state":{},"title":{}}}"#,
+                    json::string(&field(v, "url")),
+                    json::string(&field(v, "state")),
+                    json::string(&field(v, "title")),
+                ),
+            ))
+        })
+        .collect();
+    kept.sort_by(|a, b| b.0.cmp(&a.0));
+    format!(
+        r#"{{"prs":[{}]}}"#,
+        kept.into_iter()
+            .map(|(_, o)| o)
+            .collect::<Vec<_>>()
+            .join(",")
+    )
+}
+
 /// The agent meta keys that hold a PR's url and state.
 pub const PR: &str = "pr";
 pub const PR_STATE: &str = "pr_state";
@@ -348,6 +395,34 @@ pub fn object(place: &Place) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_conversation_has_every_pr_its_transcript_names_and_its_branch_pr() {
+        let listed = r#"[
+          {"index":"20","state":"open","url":"https://g/o/r/pulls/20","head":"other","title":"Twenty"},
+          {"index":"3","state":"open","url":"https://g/o/r/pulls/3","head":"mine","title":"Three"},
+          {"index":"2","state":"merged","url":"https://g/o/r/pulls/2","head":"old","title":"Two"},
+          {"index":"1","state":"merged","url":"https://g/o/r/pulls/1","head":"older","title":"One"}
+        ]"#;
+        let transcript = "opened https://g/o/r/pulls/2\nsee https://g/o/r/pulls/20x? no: https://g/o/r/pulls/200";
+        let body = conversation_prs(listed, transcript, Some("mine"));
+        let v = json::parse(&body).unwrap();
+        let Some(Value::List(prs)) = v.get("prs") else {
+            panic!("{body}")
+        };
+        let numbers: Vec<_> = prs.iter().map(|p| p.get("number").cloned()).collect();
+        assert_eq!(
+            numbers,
+            [
+                Some(Value::Number(20.0)),
+                Some(Value::Number(3.0)),
+                Some(Value::Number(2.0))
+            ],
+            "{body}"
+        );
+        assert_eq!(prs[2].get("title").and_then(Value::text), Some("Two"));
+        assert_eq!(conversation_prs("not json", "", None), NO_PRS);
+    }
     use super::*;
 
     fn tcard(title: &str, stage: &str, blocked: bool, holder: Option<&str>) -> TaskCard {
