@@ -795,6 +795,13 @@
   .dtile .dthumb .play{width:22px;height:22px;margin:-11px 0 0 -11px}
   .dtile .dn{grid-area:n;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .dtile .da{grid-area:a;font-size:11px;color:var(--muted)}
+  /* In the transcript a drop is a picture, not a chip. */
+  .txdrops{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+  .txdrops .dtile{width:min(100%,300px);height:auto;padding:0 0 6px;grid-template:"t t" 180px "n a" auto/1fr auto;gap:6px 8px}
+  .txdrops .dtile .dthumb{width:100%;height:180px;border-radius:var(--r-m) var(--r-m) 0 0}
+  .txdrops .dthumb img{object-position:top}
+  .txdrops .dtile .dn{padding-left:10px}
+  .txdrops .dtile .da{padding-right:10px}
   #dropsFeed .df-sub{margin:0 0 8px;font:12px var(--mono);color:var(--muted)}
   #dropsFilters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -14px 6px;padding:0 14px}
   #dropsFilters button{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);background:var(--panel2);color:var(--fg);font-size:13.5px}
@@ -2496,6 +2503,26 @@ function foldRow(row){
   c.appendChild(pre);
 }
 
+// A drop shows under the command that made it: `drop` prints its paste URL on a
+// line of its own, so the tile needs no fetch. The feed, when it has it, names it.
+function txDrops(row){
+  if(row.cls!=='result' || !row.text) return;
+  const urls = [...new Set(String(row.text).split('\n').map(l=>l.trim()).filter(l=>/^https:\/\/paste\.gilbert\.haus\/[\w.~\/-]+$/.test(l)))];
+  if(!urls.length) return;
+  const list = urls.map(u=>dropFeed.find(d=>d.click===u) || {click:u, title:'drop: '+u.split('/').pop(), message:u, tuios:String(sel||'').split('/').pop()});
+  const strip = document.createElement('div'); strip.className = 'txdrops';
+  strip.innerHTML = list.map((d,i)=>`<button type="button" class="dtile" data-drop="${i}" aria-label="open drop ${esc(dropName(d))}">${dropThumb(d, true)}<span class="dn">${esc(dropName(d))}</span><span class="da">${esc(dropAge(d)||row.ts||'')}</span></button>`).join('');
+  strip.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>openDropViewer(list, +b.dataset.drop));
+  $('#txrows').appendChild(strip);
+  // Not in the feed yet: fetch it once, then put its real name and age on the tile.
+  if(list.some(d=>!d.id)) loadDropsFeed().then(()=>list.forEach((d, i)=>{
+    const known = !d.id && dropFeed.find(x=>x.click===d.click); if(!known) return;
+    list[i] = known; const b = strip.querySelector(`[data-drop="${i}"]`);
+    b.querySelector('.dn').textContent = dropName(known); b.querySelector('.da').textContent = dropAge(known);
+    b.setAttribute('aria-label', 'open drop '+dropName(known));
+  }));
+}
+
 async function loadFullMessage(){
   document.body.classList.add('message-open');
   const query = new URLSearchParams(location.search);
@@ -2551,6 +2578,7 @@ function startStream(){
     const stick = pinned();
     const row = JSON.parse(e.data);
     if(row.fold !== undefined) foldRow(row); else $('#txrows').appendChild(card(row));
+    txDrops(row);
     if(stick) $('#tx').scrollTop = $('#tx').scrollHeight;
   });
   es.addEventListener('ready', ()=>{

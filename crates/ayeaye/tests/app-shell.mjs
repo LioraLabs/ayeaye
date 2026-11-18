@@ -40,7 +40,7 @@ await page.route('**/*',async route=>{
   requests.push({path:url.pathname,query:url.search,body:req.postData(),method:req.method()});
   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:source});
   if(url.pathname==='/board')return route.fulfill({contentType:'text/html',body:fs.readFileSync(root+'/share/board.html','utf8')});
-  if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: ready\ndata: {}\n\n'});
+  if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: row\ndata: '+JSON.stringify({cls:'result',label:'result',ts:'12:00:01',fold:'1 call',text:'{"drops":["https://paste.gilbert.haus/not-a-drop.png"]}\nhttps://paste.gilbert.haus/shot.png'})+'\n\nevent: ready\ndata: {}\n\n'});
   if(url.pathname==='/api/send' && holdSend){heldSend=route;return;}
   let body={};
   if(url.pathname==='/api/overview'){
@@ -209,6 +209,14 @@ try{
   await page.goto('http://ayeaye.test/?pane=desk%2Ftwo');
   await page.locator('#tx').getByText('Transcript from this exact conversation.').waitFor();
   assert.ok(requests.some(r=>r.path==='/api/stream' && new URLSearchParams(r.query).get('pane')==='desk/two'));
+  // A drop shows under the command that printed its URL, as a picture; a URL inside other output does not.
+  const txTile=page.locator('#txrows .txdrops .dtile');
+  await txTile.waitFor();
+  assert.equal(await txTile.count(),1,'only a line that is a paste URL is a drop');
+  assert.equal(await txTile.locator('img').getAttribute('src'),'https://paste.gilbert.haus/shot.png');
+  await txTile.click();
+  await page.locator('#dropViewer[open]').waitFor();
+  await page.locator('#dropViewer [data-act=close]').click();
   await page.locator('#mTerm').click();
   await page.locator('#out').getByText('Actual terminal output').waitFor();
   await page.evaluate(()=>{const o=document.querySelector('#out');o.textContent='line\n'.repeat(300);o.scrollTop=o.scrollHeight;});
@@ -280,7 +288,7 @@ try{
   await page.locator('#mTerm').click();
   assert.equal((await bar.boundingBox()).height,txBar.height,'the bar keeps its size across views');
   assert.equal(await bar.getByRole('link',{name:'pull request 62, open'}).isVisible(),true,'the PR stays in the bar');
-  assert.equal(await page.locator('#remoteArea .ap-tree, #remoteArea .dtile').count(),0,'nothing sits inline above the views');
+  assert.equal(await page.locator('#remoteArea .ap-tree, #remoteArea .ap-drops').count(),0,'no tree or drop strip sits inline above the views');
   assert.equal(await page.locator('#mTx').isVisible(),true,'terminal / transcript stay one tap away');
   assert.deepEqual(await page.evaluate(()=>['http://a.test/','HTTPS://a.test/','javascript:x'].map(webUrl)),['','HTTPS://a.test/',''],'only https becomes a link');
   assert.equal(await page.evaluate(()=>prHref('https://g.test/o/r/pulls/1')),'https://g.test/o/r/pulls/1','off Android a PR link stays https');
