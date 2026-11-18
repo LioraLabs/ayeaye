@@ -2909,8 +2909,10 @@ function dropCrumb(c){
 }
 function dropThumb(d, strip){
   const kind = dropKind(d), url = esc(webUrl(d.click));
-  const inner = kind==='image' ? `<img loading="lazy" alt="" src="${url}">`
-    : kind==='clip' ? `<video preload="metadata" muted playsinline src="${url}"></video>${PLAY_ICON}`
+  // A small server-made WebP; if it cannot be made, an image falls back to itself and a clip to a dark tile.
+  const thumb = `/api/thumb?url=${encodeURIComponent(webUrl(d.click))}`;
+  const inner = kind==='image' ? `<img loading="lazy" alt="" src="${esc(thumb)}" data-full="${url}" onerror="this.onerror=null;this.src=this.dataset.full">`
+    : kind==='clip' ? `<img loading="lazy" alt="" src="${esc(thumb)}" onerror="this.remove()">${PLAY_ICON}`
     : strip ? `<pre>${esc(String(d.message||'').slice(0,160))}</pre>` : '<span class="aa">Aa</span>';
   return `<span class="dthumb">${inner}</span>`;
 }

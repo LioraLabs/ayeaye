@@ -213,7 +213,9 @@ try{
   const txTile=page.locator('#txrows .txdrops .dtile');
   await txTile.waitFor();
   assert.equal(await txTile.count(),1,'only a line that is a paste URL is a drop');
-  assert.equal(await txTile.locator('img').getAttribute('src'),'https://paste.gilbert.haus/shot.png');
+  // The tile asks for the small thumbnail; this fake answers no image, so it falls back to the full one.
+  assert.ok(requests.some(r=>r.path==='/api/thumb' && new URLSearchParams(r.query).get('url')==='https://paste.gilbert.haus/shot.png'),'the tile asks for a thumbnail');
+  await page.waitForFunction(()=>document.querySelector('#txrows .txdrops img')?.getAttribute('src')==='https://paste.gilbert.haus/shot.png');
   await txTile.click();
   await page.locator('#dropViewer[open]').waitFor();
   await page.locator('#dropViewer [data-act=close]').click();

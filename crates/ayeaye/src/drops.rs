@@ -204,6 +204,88 @@ pub async fn answer(
     Some((StatusCode::OK, feed(settings.drops_dir.as_deref(), query)))
 }
 
+/// How many thumbnails are kept; the oldest go first.
+const THUMBS_KEPT: usize = 300;
+/// How many ffmpeg runs may make thumbnails at once, so a Drops page of a
+/// hundred tiles does not start a hundred.
+static THUMBING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+/// A small WebP of the image (or a clip's first frame) at a paste link, made
+/// once with ffmpeg and kept in `<dir>/thumbs`. `None` for a link that is not
+/// on the paste server, or that ffmpeg cannot read.
+pub async fn thumb(dir: &Path, link: &str) -> Option<Vec<u8>> {
+    if !valid_link(link) {
+        return None;
+    }
+    let thumbs = dir.join("thumbs");
+    // `valid_link` allows only [A-Za-z0-9-_.~/] and no `.`/`..` parts: with `/` swapped, one safe name.
+    let file = thumbs.join(format!("{}.webp", link[SERVER.len()..].replace('/', "_")));
+    if let Ok(bytes) = tokio::fs::read(&file).await {
+        return Some(bytes);
+    }
+    let _turn = THUMBING.acquire().await.ok()?;
+    // Made while this one waited for its turn.
+    if let Ok(bytes) = tokio::fs::read(&file).await {
+        return Some(bytes);
+    }
+    tokio::fs::create_dir_all(&thumbs).await.ok()?;
+    let temp = thumbs.join(format!(
+        "{}-{}.tmp.webp",
+        std::process::id(),
+        SERIAL.fetch_add(1, Ordering::Relaxed)
+    ));
+    let ran = command::run(
+        &[
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-protocol_whitelist",
+            "https,tls,tcp",
+            "-i",
+            link,
+            "-vf",
+            "scale='min(360,iw)':-2",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "libwebp",
+            "-quality",
+            "70",
+            temp.to_str()?,
+        ],
+        Duration::from_secs(20),
+    )
+    .await;
+    if !ran.is_ok_and(|ran| ran.ok) {
+        let _ = tokio::fs::remove_file(&temp).await;
+        return None;
+    }
+    tokio::fs::rename(&temp, &file).await.ok()?;
+    prune(&thumbs);
+    tokio::fs::read(&file).await.ok()
+}
+
+/// Keep the newest [`THUMBS_KEPT`] thumbnails.
+fn prune(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut kept: Vec<_> = entries
+        .flatten()
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    if kept.len() <= THUMBS_KEPT {
+        return;
+    }
+    kept.sort();
+    for (_, path) in &kept[..kept.len() - THUMBS_KEPT] {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// Read the ntfy token the way `announce` does: one line of plain token characters.
 fn read_token(file: &Path) -> Option<String> {
     let token = std::fs::read_to_string(file).ok()?;
@@ -386,6 +468,30 @@ mod tests {
         store_drop(&dir, &next).unwrap();
         assert!(feed(Some(&dir), None).contains(r#""id":"next""#));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_thumbnail_is_only_for_the_paste_server_and_is_made_once() {
+        let dir = std::env::temp_dir().join(format!("ayeaye-thumb-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for link in [
+            "https://elsewhere.test/a.png",
+            "https://paste.gilbert.haus/../etc.png",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert_eq!(thumb(&dir, link).await, None, "{link}");
+        }
+        // Already made: served from the cache, with no ffmpeg run and no network.
+        std::fs::create_dir_all(dir.join("thumbs")).unwrap();
+        std::fs::write(dir.join("thumbs/abc.png.webp"), b"webp").unwrap();
+        assert_eq!(
+            thumb(&dir, "https://paste.gilbert.haus/abc.png")
+                .await
+                .as_deref(),
+            Some(&b"webp"[..])
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
