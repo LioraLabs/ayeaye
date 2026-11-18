@@ -223,6 +223,9 @@ fn strs(v: &Value, name: &str) -> Vec<String> {
     }
 }
 
+/// One option row being read: line index, number, label, continuation lines.
+type OptionRow<'a> = (usize, String, String, Vec<(&'a str, &'a str)>);
+
 /// Read `tuios peek-prompt --json`: `None` when the pane is not waiting on a
 /// prompt TuiOS can answer, `Err` when the output is not a tuios answer.
 /// `attention` (the pane's list-attention item) tells a question from an
@@ -259,7 +262,7 @@ pub fn prompt(peek_text: &str, attention: Option<&Attention>) -> Result<Option<P
             " "
         }
     };
-    let mut rows: Vec<(usize, String, String, Vec<(&str, &str)>)> = Vec::new();
+    let mut rows: Vec<OptionRow> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         if let Some((n, label)) = option_row(line) {
             rows.push((i, n.into(), label.into(), Vec::new()));
@@ -537,6 +540,57 @@ pub fn is_window_id(pane: &str) -> bool {
             .all(|(g, n)| g.len() == n && g.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// The `tuios send-keys` word for a key the app or Butler names
+/// (`enter`, `esc`, `ctrl-c`, `q`, `ctrl-alt-x`), or `None` when it is not a
+/// key a client may press. The list is closed: `send-keys` splits its argument
+/// on spaces and commas, so a free word could press several keys.
+pub fn key(name: &str) -> Option<String> {
+    let mut rest = name;
+    let mut chord = String::new();
+    for (prefix, word) in [("ctrl-", "ctrl+"), ("alt-", "alt+")] {
+        if let Some(after) = rest.strip_prefix(prefix)
+            && !after.is_empty()
+        {
+            chord.push_str(word);
+            rest = after;
+        }
+    }
+    let named = match rest {
+        "enter" => "Enter",
+        "esc" => "Escape",
+        "tab" => "Tab",
+        "space" | " " => "Space",
+        "," => "Comma",
+        "backspace" => "Backspace",
+        "up" => "Up",
+        "down" => "Down",
+        "left" => "Left",
+        "right" => "Right",
+        "home" => "Home",
+        "end" => "End",
+        "delete" => "Delete",
+        "insert" => "Insert",
+        "pageup" => "PageUp",
+        "pagedown" => "PageDown",
+        _ => "",
+    };
+    if !named.is_empty() {
+        return Some(chord + named);
+    }
+    let mut chars = rest.chars();
+    match (chars.next(), chars.next()) {
+        // A modifier goes on a letter only, as the app's keyboard allows. The
+        // characters send-keys reads as syntax (ctrl+X, \e[A, ^C, <Up>) are refused.
+        (Some(c), None)
+            if c.is_ascii_alphabetic()
+                || (chord.is_empty() && c.is_ascii_graphic() && !"+\\^<".contains(c)) =>
+        {
+            Some(chord + rest)
+        }
+        _ => None,
+    }
+}
+
 /// TuiOS's state word as the overview's state; `None` for "none" and anything
 /// unrecognized.
 fn word(state: &str) -> Option<State> {
@@ -638,6 +692,51 @@ pub fn inbox_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_is_one_send_keys_word_from_a_closed_list() {
+        for (name, word) in [
+            ("enter", "Enter"),
+            ("esc", "Escape"),
+            ("tab", "Tab"),
+            ("space", "Space"),
+            (" ", "Space"),
+            (",", "Comma"),
+            ("backspace", "Backspace"),
+            ("up", "Up"),
+            ("left", "Left"),
+            ("pagedown", "PageDown"),
+            ("ctrl-c", "ctrl+c"),
+            ("ctrl-alt-x", "ctrl+alt+x"),
+            ("alt-enter", "alt+Enter"),
+            ("q", "q"),
+            ("G", "G"),
+            ("/", "/"),
+            ("-", "-"),
+            ("0", "0"),
+        ] {
+            assert_eq!(key(name).as_deref(), Some(word), "{name}");
+        }
+        for name in [
+            "",
+            "yes",
+            "Enter",
+            "a b",
+            "a,b",
+            "ctrl-",
+            "ctrl-;",
+            "\n",
+            "é",
+            "ctrl-c,ctrl-c",
+            "F1",
+            "+",
+            "\\",
+            "^",
+            "<",
+        ] {
+            assert_eq!(key(name), None, "{name:?}");
+        }
+    }
 
     #[test]
     fn a_worktree_answer_names_what_it_names_and_nothing_else() {

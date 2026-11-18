@@ -10,9 +10,10 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ayeaye_core::agent::Agent as Spawnable;
+use ayeaye_core::hierarchy::{TaskCard, task_cards};
 use ayeaye_core::tuios::{self as core, Agent, Attention, Peeked, Started};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::watch;
@@ -22,6 +23,12 @@ use crate::config::Settings;
 
 /// How long tuios gets to answer.
 pub const LIMIT: Duration = Duration::from_secs(5);
+
+/// How long [`Tuios::recent_tasks`] reuses a `task ls`.
+const TASKS_TTL: Duration = Duration::from_secs(3);
+
+/// A `task ls` read and when.
+type TasksRead = Option<(Instant, Result<Vec<TaskCard>, Trouble>)>;
 
 /// How long tuios waits for a started agent to reach its prompt.
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -36,6 +43,10 @@ fn ready_timeout() -> String {
 }
 
 /// What a qualified pane id names, as far as this host's TuiOS is concerned.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one per request, matched at once and never stored; a Box would cost every caller its Ok(Some(..)) pattern"
+)]
 pub enum Named {
     /// Not a qualified id, or a machine this registry does not know.
     Unroutable,
@@ -65,6 +76,8 @@ pub struct Tuios {
     /// What [`Tuios::follow`] last read; `None` until it has, and again while
     /// it cannot read. Shared by clones.
     latest: Arc<watch::Sender<Option<Arc<Snapshot>>>>,
+    /// What [`Tuios::recent_tasks`] last read. Shared by clones.
+    tasks: Arc<tokio::sync::Mutex<TasksRead>>,
 }
 
 /// Everything the board needs from TuiOS, read together.
@@ -130,6 +143,7 @@ impl Tuios {
             argv: vec!["tuios".to_string()],
             limit: LIMIT,
             latest: Arc::default(),
+            tasks: Arc::default(),
         }
     }
 
@@ -140,6 +154,7 @@ impl Tuios {
             argv: argv.iter().map(|word| word.to_string()).collect(),
             limit,
             latest: Arc::default(),
+            tasks: Arc::default(),
         }
     }
 
@@ -164,6 +179,29 @@ impl Tuios {
             .ask(&["list-agents", "--all-sessions", "--json"])
             .await?;
         core::agents(&said).map_err(Trouble::Unreadable)
+    }
+
+    /// Every task card of every session.
+    pub async fn tasks(&self) -> Result<Vec<TaskCard>, Trouble> {
+        let said = self
+            .ask(&["task", "ls", "--all-sessions", "--json"])
+            .await?;
+        task_cards(&said).map_err(Trouble::Unreadable)
+    }
+
+    /// [`Tuios::tasks`] as read up to [`TASKS_TTL`] ago, failure included: the
+    /// overview's poll asks for it on every build. One read at a time; callers
+    /// that arrive during it get its answer.
+    pub async fn recent_tasks(&self) -> Result<Vec<TaskCard>, Trouble> {
+        let mut cached = self.tasks.lock().await;
+        if let Some((at, read)) = cached.as_ref()
+            && at.elapsed() < TASKS_TTL
+        {
+            return read.clone();
+        }
+        let read = self.tasks().await;
+        *cached = Some((Instant::now(), read.clone()));
+        read
     }
 
     /// The agent with this window id, if tuios lists one.
@@ -199,13 +237,21 @@ impl Tuios {
 
     /// Press Enter in the agent's window.
     pub async fn submit(&self, agent: &Agent) -> Result<(), Trouble> {
+        self.send_key(agent, "Enter").await
+    }
+
+    /// Press one key in the agent's window: a `send-keys` word from
+    /// [`core::key`], never a client's own text.
+    pub async fn send_key(&self, agent: &Agent, key: &str) -> Result<(), Trouble> {
+        // `--` so the key `-` is not read as a flag.
         self.ask(&[
             "send-keys",
             "-s",
             &agent.session,
             "-w",
             &agent.window,
-            "Enter",
+            "--",
+            key,
         ])
         .await
         .map(drop)

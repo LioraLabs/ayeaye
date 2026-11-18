@@ -158,15 +158,9 @@ pub async fn start(settings: &Settings, body: &[u8]) -> Answered {
     let here = settings.peers.here().name();
     // A card list that cannot be read is not "no card": starting a worktree
     // beside an open card would split the ticket's work.
-    let cards = match settings
-        .tuios
-        .ask(&["task", "ls", "--all-sessions", "--json"])
-        .await
-        .map_err(|trouble| trouble.to_string())
-        .and_then(|said| ayeaye_core::hierarchy::task_cards(&said))
-    {
+    let cards = match settings.tuios.tasks().await {
         Ok(cards) => cards,
-        Err(said) => return Answered::refused(said),
+        Err(trouble) => return Answered::refused(trouble.to_string()),
     };
     if let Some(card) = ayeaye_core::hierarchy::card_to_start(&cards, key) {
         let started = settings

@@ -39,6 +39,9 @@ impl std::fmt::Display for Failed {
     }
 }
 
+/// Answers by key, each with when it was read. Shared by clones.
+type Cached<K, V> = Arc<Mutex<HashMap<K, (Instant, V)>>>;
+
 /// The cliban this daemon runs.
 #[derive(Debug, Clone)]
 pub struct Cliban {
@@ -49,9 +52,9 @@ pub struct Cliban {
     pub timeout: Duration,
     /// Recent issue lookups, so the overview's once-a-second poll does not run
     /// cliban once a second per agent. Shared by clones.
-    lookups: Arc<Mutex<HashMap<String, (Instant, Option<Issue>)>>>,
+    lookups: Cached<String, Option<Issue>>,
     /// Recent ready lists, by project and milestone. Shared by clones.
-    readies: Arc<Mutex<HashMap<(String, String), (Instant, Vec<ReadyRow>)>>>,
+    readies: Cached<(String, String), Vec<ReadyRow>>,
 }
 
 /// One row of `cliban issue ls --ready --json`.

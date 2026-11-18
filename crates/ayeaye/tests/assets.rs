@@ -598,19 +598,20 @@ $('#keyLetters').replaceChildren=function(){this.children=[]};
 const buttons=()=>$('#keyLetters').children.flatMap(row=>row.children);
 document.querySelectorAll=selector=>selector==='#keyLetters button'||selector==='#navpad [data-k]'?buttons():[];
 const sent=[]; let resolve;
-globalThis.fetch=(url,options)=>{assert.equal(url,'/api/answer');sent.push(JSON.parse(options.body));return new Promise(r=>resolve=r)};
+// Printable characters are typed through /api/send; named keys and chords go to /api/answer.
+globalThis.fetch=(url,options)=>{const body=JSON.parse(options.body);assert.equal(url,'text' in body?'/api/send':'/api/answer');sent.push(body);return new Promise(r=>resolve=r)};
 const settle=()=>new Promise(r=>setImmediate(r));
 const ok=()=>({ok:true,json:async()=>({ok:true})});
 $('#draft').value='keep my draft\nwith paragraphs';
 renderKeyboard(); $('#keysFull').onclick(); $('#keyShift').onclick();
 assert.equal(keyShift,true); buttons().find(b=>b.dataset.k==='A').onclick();
-assert.equal(keyShift,false); assert.deepEqual(sent,[{pane:'one',key:'A'}]);
+assert.equal(keyShift,false); assert.deepEqual(sent,[{pane:'one',text:'A',enter:false}]);
 const focusedButton=buttons()[0];renderKeyboard();assert.equal(buttons()[0],focusedButton,'polls preserve key focus');
 $('#keyCtrl').onclick(); $('#keyAlt').onclick(); tapKey('c');
 sendKey('0'); sel='two'; renderKeyboard(); sendKey('-');
 assert.equal(sent.length,1,'only one request in flight');
 for(let i=0;i<4;i++){resolve(ok());await settle();}
-assert.deepEqual(sent,[{pane:'one',key:'A'},{pane:'one',key:'ctrl-alt-c'},{pane:'one',key:'0'},{pane:'two',key:'-'}]);
+assert.deepEqual(sent,[{pane:'one',text:'A',enter:false},{pane:'one',key:'ctrl-alt-c'},{pane:'one',text:'0',enter:false},{pane:'two',text:'-',enter:false}]);
 assert.equal($('#draft').value,'keep my draft\nwith paragraphs');
 $('#keyCtrl').onclick(); sel='one';renderKeyboard();assert.equal(keyCtrl,false);
 $('#keyAlt').onclick(); $('#keysCompact').onclick();assert.equal(keyAlt,false);
@@ -622,7 +623,7 @@ assert.match($('#keyState').textContent,/Pending keys cancelled/);
 assert.equal($('#draft').value,'keep my draft\nwith paragraphs');
 // No silent replay when a later deliberate tap restarts the queue.
 const resumed=sendKey('x');resolve(ok());await resumed;
-assert.equal(sent.length,6);assert.equal(sent.at(-1).key,'x');
+assert.equal(sent.length,6);assert.equal(sent.at(-1).text,'x');
 const uncertain=sendKey('z');sendKey('enter');resolve({ok:true,json:async()=>({})});await uncertain;
 assert.equal(keyQueue.length,0);assert.match($('#keyState').textContent,/did not confirm/);
 // Every US printable character is reachable through the actual button labels.

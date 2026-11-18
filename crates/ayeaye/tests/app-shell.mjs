@@ -56,6 +56,7 @@ await page.route('**/*',async route=>{
   else if(url.pathname==='/api/dictate')body={raw:'spoken addition',final:'spoken addition'};
   else if(url.pathname==='/api/drops')body={drops:dropsFixture};
   else if(url.pathname==='/api/cliban/keys')body={keys:[]};
+  else if(url.pathname==='/api/send')body={ok:true};
   else if(/^\/icon-\d+\.png$/.test(url.pathname))return route.fulfill({contentType:'image/png',body:fs.readFileSync(root+'/share'+url.pathname)});
   else if(!url.pathname.startsWith('/api/'))return route.fulfill({status:404,body:''});
   return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
@@ -80,7 +81,15 @@ try{
   await page.getByRole('button',{name:'Keys',exact:true}).click();
   await page.getByRole('button',{name:'Full',exact:true}).click();
   await page.locator('#keyLetters button').filter({hasText:/^q$/}).click();
-  assert.ok(requests.some(r=>r.path==='/api/answer' && JSON.parse(r.body).pane==='desk/one' && JSON.parse(r.body).key==='q'));
+  assert.ok(requests.some(r=>r.path==='/api/send' && JSON.stringify(JSON.parse(r.body))===JSON.stringify({pane:'desk/one',text:'q',enter:false})),'a letter is typed as text');
+  // Digits too: /api/answer refuses a bare digit with no prompt id (409), so the keypad types it.
+  await page.getByRole('button',{name:'123 / #+=',exact:true}).click();
+  await page.locator('#keyLetters button').filter({hasText:/^1$/}).click();
+  await page.waitForFunction(()=>/Sent 1 /.test(document.querySelector('#keyState').textContent));
+  assert.ok(requests.some(r=>r.path==='/api/send' && JSON.stringify(JSON.parse(r.body))===JSON.stringify({pane:'desk/one',text:'1',enter:false})),'a digit is typed as text');
+  assert.equal(requests.filter(r=>r.path==='/api/answer' && /"key":"(q|1)"/.test(r.body||'')).length,0,'printable keys never reach /api/answer');
+  await page.getByRole('button',{name:'123 / #+=',exact:true}).click();
+  const keySends=requests.filter(r=>r.path==='/api/send').length;
   await page.getByRole('button',{name:'Compact',exact:true}).click();
   await page.getByRole('button',{name:'hide terminal keys'}).click();
   assert.equal(await page.locator('#draft').inputValue(),'first line\n\nsecond line');
@@ -93,11 +102,11 @@ try{
   uploadFailure=false;
   await page.locator('#dropsList').getByRole('button',{name:'Retry upload'}).click();
   await page.locator('#dropsList a[href="https://paste.gilbert.haus/photo.png"]').waitFor();
-  assert.equal(requests.filter(r=>r.path==='/api/send').length,0,'upload must not send the draft');
+  assert.equal(requests.filter(r=>r.path==='/api/send').length,keySends,'upload must not send the draft');
   await page.getByRole('button',{name:'Share draft',exact:true}).click();
   await page.locator('#dropsList a[href="https://paste.gilbert.haus/draft.txt"]').waitFor();
   assert.ok(requests.some(r=>r.path==='/api/drop' && r.body==='first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png'),'sharing sends the exact preserved draft');
-  assert.equal(requests.filter(r=>r.path==='/api/send').length,0,'sharing must not send the draft');
+  assert.equal(requests.filter(r=>r.path==='/api/send').length,keySends,'sharing must not send the draft');
   await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
   assert.equal(await page.locator('#draft').inputValue(),'first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png');
   await page.locator('#talk').click();
@@ -237,6 +246,20 @@ try{
   await page.waitForFunction(()=>/sent 1/.test(document.querySelector('#msg').textContent));
   const ans=requests.filter(r=>r.path==='/api/answer').map(r=>JSON.parse(r.body)).at(-1);
   assert.deepEqual([ans.pane,ans.key,ans.prompt],['desk/w2','1','pr1'],'Yes answers the prompt by id');
+  // No… is the q1 card's deny: a hold opens a note (key, then text), a tap denies.
+  const no=await ib.getByRole('button',{name:/^Deny: No/}).boundingBox();
+  await page.mouse.move(no.x+no.width/2,no.y+no.height/2);await page.mouse.down();await page.waitForTimeout(650);await page.mouse.up();
+  const sentBefore=requests.filter(r=>r.path==='/api/answer').length;
+  await ib.getByPlaceholder('Tell it what to do differently…').fill('use the gt cli');
+  assert.equal(requests.filter(r=>r.path==='/api/answer').length,sentBefore,'the hold sends nothing');
+  await ib.getByPlaceholder('Tell it what to do differently…').press('Enter');
+  await page.waitForFunction(()=>/sent 3 \+ text/.test(document.querySelector('#msg').textContent));
+  const noted=requests.filter(r=>r.path==='/api/answer').map(r=>JSON.parse(r.body)).at(-1);
+  assert.deepEqual([noted.key,noted.prompt],['3','pr1'],'the note denies the prompt by id');
+  assert.ok(requests.some(r=>r.path==='/api/send' && JSON.parse(r.body).text==='use the gt cli'),'the note is typed');
+  await ib.getByRole('button',{name:/^Deny: No/}).click();
+  await page.waitForFunction(n=>document.querySelector('#msg').textContent==='sent 3', null);
+  assert.equal(requests.filter(r=>r.path==='/api/answer').length,sentBefore+2,'a tap denies');
   assert.match(await ib.locator('.ib-who').textContent(),/verify/,'inbox card shows the task stage');
   await ib.locator('.ib-crumb').click();
   await page.locator('#ancestorSheet[open]').waitFor();
@@ -246,25 +269,32 @@ try{
   ready=[];
   await page.goto('http://ayeaye.test/?pane=desk%2Fw2');
   const panel=page.locator('#agentPanel');
+  // The transcript (t1) folds the panel to its top line; the rail lives on the other views.
+  await panel.locator('.ap-top').waitFor();
+  assert.equal(await panel.locator('.ap-rail').isVisible(),false,'the transcript takes the full height');
+  await page.locator('#mTerm').click();
   await panel.getByRole('button',{name:'orchestrator',exact:true}).waitFor();
   assert.match(await panel.locator('.me').textContent(),/verifier.*needs you · verify/);
   assert.equal(await panel.getByRole('link',{name:'Gitea ↗'}).getAttribute('href'),'https://git.example/o/r/pulls/62');
   assert.equal(await panel.getByRole('link',{name:'pull request 61, open'}).count(),1,'ancestor PR chip');
-  assert.equal(await panel.locator('.ap-strip button').count(),3);
-  assert.match(await page.locator('#target').textContent(),/verify/,'stage beside state in the header');
+  assert.deepEqual(await page.evaluate(()=>['http://a.test/','HTTPS://a.test/','javascript:x'].map(webUrl)),['','HTTPS://a.test/',''],'only https becomes a link');
+  assert.equal(await panel.locator('.ap-sib button').count(),1,'siblings fold into the rail');
+  assert.equal(await page.locator('#target').isVisible(),false,'the panel line is the only header');
+  assert.equal(await page.locator('#mTx').isVisible(),true,'terminal / transcript stay one tap away');
   await page.locator('#quick').getByRole('button',{name:'continue',exact:true}).click();
   await page.waitForFunction(()=>/sent "continue"/.test(document.querySelector('#msg').textContent));
   assert.ok(requests.some(r=>r.path==='/api/send' && JSON.parse(r.body).pane==='desk/w2' && JSON.parse(r.body).text==='continue' && JSON.parse(r.body).enter===true),'quick reply sends with Enter');
-  await panel.getByRole('tab',{name:'tree'}).click();
+  await panel.getByRole('button',{name:'‹ tree'}).click();
   await panel.getByRole('button',{name:'open implementer'}).click();
   await page.getByLabel('Message s:implementer').waitFor();
+  await page.locator('#mTerm').click();
   // Drops: tiles in the owner's panel, the project feed, the viewer, and a reply quote. Drops name another host, so only the window id can match.
   const dpanel=page.locator('#agentPanel');
-  await dpanel.getByRole('tab',{name:'agent'}).click();
   await dpanel.locator('.dtile').first().waitFor();
   assert.equal(await dpanel.locator('.dtile').count(),2,'tuios-matched drops show in the owner panel');
   assert.match(await dpanel.locator('.ap-drops .dh').textContent(),/2 · newest first/);
   await page.goto('http://ayeaye.test/?pane=desk%2Fw2');
+  await page.locator('#mTerm').click();
   await page.locator('#agentPanel .dtile').first().waitFor();
   assert.equal(await page.locator('#agentPanel .dtile').count(),1,'a claude-session drop matches the short agent id');
   await page.locator('#agentPanel .dtile').first().click();
@@ -273,6 +303,7 @@ try{
   assert.equal(await page.locator('#draft').inputValue(),'> drop: clip 41/41 forge tests pass.\n','a text drop is quoted by its text');
   await page.locator('#draft').fill('');
   await page.goto('http://ayeaye.test/?pane=desk%2Fw1');
+  await page.locator('#mTerm').click();
   await page.locator('#agentPanel .ap-rail').waitFor();
   await page.waitForTimeout(300);
   assert.equal(await page.locator('#agentPanel .ap-drops').count(),0,'another agent panel shows none');

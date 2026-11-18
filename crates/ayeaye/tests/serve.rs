@@ -1370,7 +1370,10 @@ async fn only_a_pane_this_machine_actually_lists_can_be_read() {
         .await;
     assert_eq!(absent.status, 404, "{}", absent.body_text());
     assert_eq!(absent.body_text(), r#"{"error":"no such pane"}"#);
-    assert!(!tuios_ran(&log, "capture-pane"), "a non-member was captured");
+    assert!(
+        !tuios_ran(&log, "capture-pane"),
+        "a non-member was captured"
+    );
     // And no id at all is a different mistake, told apart from a wrong one.
     let empty = server.api("/api/pane").await;
     assert_eq!(empty.status, 400);
@@ -2103,6 +2106,22 @@ async fn tuios_agents_are_on_the_overview_and_their_screen_reads() {
 }
 
 #[tokio::test]
+async fn overview_polls_share_one_task_ls() {
+    let (server, log) = server_on_fake_tuios("task-ls").await;
+    let poll = || server.request("GET", "/api/overview", &[("X-Voice-Token", TOKEN)]);
+    // Two at once share the read; the third, after, reuses it.
+    let (first, second) = tokio::join!(poll(), poll());
+    for poll in [first, second, poll().await] {
+        assert_eq!(poll.status, 200, "{}", poll.body_text());
+    }
+    let task_ls = tuios_calls(&log)
+        .iter()
+        .filter(|call| call.first().is_some_and(|verb| verb == "task"))
+        .count();
+    assert_eq!(task_ls, 1, "{:?}", tuios_calls(&log));
+}
+
+#[tokio::test]
 async fn tuios_agents_are_listed_in_api_panes() {
     let (server, _) = server_on_fake_tuios("panes").await;
     let listed = server
@@ -2144,7 +2163,15 @@ async fn sending_to_a_tuios_agent_types_in_its_session_and_presses_enter_when_as
     assert!(
         tuios_was_asked(
             &log,
-            &["send-keys", "-s", "probe", "-w", TUIOS_PARENT, "Enter"]
+            &[
+                "send-keys",
+                "-s",
+                "probe",
+                "-w",
+                TUIOS_PARENT,
+                "--",
+                "Enter"
+            ]
         ),
         "{:?}",
         tuios_calls(&log)
@@ -2250,7 +2277,7 @@ impl AskingTuios {
         std::fs::write(
             &script,
             format!(
-                "#!/bin/sh\ncase \"$1\" in\n  list-agents) cat '{d}/agents.json' ;;\n  list-attention) cat '{d}/attention.json' ;;\n  peek-prompt) cat '{d}/peek.json' ;;\n  respond) echo \"$@\" >> '{d}/respond.log'; echo '{{\"success\":true}}' ;;\n  subscribe) echo '{{\"type\":\"subscribed\"}}'; while [ ! -e '{d}/fire' ]; do sleep 0.05; done; echo '{{\"type\":\"attention\"}}'; sleep 30 ;;\n  *) echo \"unexpected $*\" >&2; exit 2 ;;\nesac\n"
+                "#!/bin/sh\ncase \"$1\" in\n  list-agents) cat '{d}/agents.json' ;;\n  list-attention) cat '{d}/attention.json' ;;\n  peek-prompt) cat '{d}/peek.json' ;;\n  respond) echo \"$@\" >> '{d}/respond.log'; echo '{{\"success\":true}}' ;;\n  send-keys) echo \"$@\" >> '{d}/keys.log' ;;\n  subscribe) echo '{{\"type\":\"subscribed\"}}'; while [ ! -e '{d}/fire' ]; do sleep 0.05; done; echo '{{\"type\":\"attention\"}}'; sleep 30 ;;\n  *) echo \"unexpected $*\" >&2; exit 2 ;;\nesac\n"
             ),
         )
         .expect("a fake tuios");
@@ -2270,6 +2297,10 @@ impl AskingTuios {
 
     fn responded(&self) -> String {
         std::fs::read_to_string(self.dir.join("respond.log")).unwrap_or_default()
+    }
+
+    fn pressed(&self) -> String {
+        std::fs::read_to_string(self.dir.join("keys.log")).unwrap_or_default()
     }
 
     async fn server(&self) -> Server {
@@ -2352,10 +2383,7 @@ async fn a_changed_prompt_a_non_digit_and_a_voice_desk_prompt_are_refused_before
         )
         .await;
     assert_eq!(word.status, 400, "{}", word.body_text());
-    assert!(
-        word.body_text()
-            .contains("TuiOS prompts take an option number")
-    );
+    assert!(word.body_text().contains("not a key TuiOS can press"));
     let voice = server
         .write(
             "/api/answer",
@@ -2375,6 +2403,114 @@ async fn a_changed_prompt_a_non_digit_and_a_voice_desk_prompt_are_refused_before
         .write("/api/answer", &format!(r#"{{"pane":"{pane}","key":"1"}}"#))
         .await;
     assert_eq!(none.status, 409, "{}", none.body_text());
+    assert_eq!(fake.responded(), "", "respond was called");
+}
+
+#[tokio::test]
+async fn a_named_key_is_one_send_keys_in_the_agents_window_without_a_prompt_id() {
+    let fake = AskingTuios::new("keys");
+    let server = fake.server().await;
+    let pane = asking_pane();
+    for key in ["esc", "enter", "ctrl-c", "up", "q", " "] {
+        let sent = server
+            .write(
+                "/api/answer",
+                &format!(
+                    r#"{{"pane":"{pane}","key":{}}}"#,
+                    serde_json::to_string(key).unwrap()
+                ),
+            )
+            .await;
+        assert_eq!(sent.status, 200, "{key}: {}", sent.body_text());
+    }
+    for key in ["a b", "ctrl-c,ctrl-c", "Escape", ""] {
+        let sent = server
+            .write(
+                "/api/answer",
+                &format!(
+                    r#"{{"pane":"{pane}","key":{}}}"#,
+                    serde_json::to_string(key).unwrap()
+                ),
+            )
+            .await;
+        assert_eq!(sent.status, 400, "{key}: {}", sent.body_text());
+    }
+    let window = format!("-s probe -w {TUIOS_ASKING} --");
+    assert_eq!(
+        fake.pressed(),
+        ["Escape", "Enter", "ctrl+c", "Up", "q", "Space"]
+            .map(|word| format!("send-keys {window} {word}\n"))
+            .concat()
+    );
+    assert_eq!(fake.responded(), "", "respond was called");
+}
+
+#[tokio::test]
+async fn a_voice_named_key_on_a_desk_prompt_is_refused_before_send_keys() {
+    let fake = AskingTuios::new("voice-key");
+    let server = fake.server().await;
+    let sent = server
+        .write(
+            "/api/answer",
+            &format!(
+                r#"{{"pane":"{}","key":"enter","prompt":"3238f3e4bf6294dd","origin":"voice"}}"#,
+                asking_pane()
+            ),
+        )
+        .await;
+    assert_eq!(sent.status, 403, "{}", sent.body_text());
+    assert_eq!(fake.pressed(), "", "send-keys was called");
+}
+
+#[tokio::test]
+async fn a_voice_named_key_to_a_blocked_agent_without_a_peekable_prompt_is_desk_only() {
+    let fake = AskingTuios::new("voice-key-blind");
+    // The agent is blocked, but TuiOS has no prompt for it to peek.
+    let fixtures =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/tuios");
+    let agents = std::fs::read_to_string(fixtures.join("list-agents.json")).expect("a fixture");
+    fake.set("agents.json", &agents.replace(TUIOS_CHILD, TUIOS_ASKING));
+    fake.set("attention.json", r#"{"items":[],"success":true}"#);
+    let server = fake.server().await;
+    let pane = asking_pane();
+    for key in ["enter", "esc"] {
+        let sent = server
+            .write(
+                "/api/answer",
+                &format!(r#"{{"pane":"{pane}","key":"{key}","origin":"voice"}}"#),
+            )
+            .await;
+        assert_eq!(sent.status, 403, "{key}: {}", sent.body_text());
+        assert!(
+            sent.body_text()
+                .contains("desk-only: this agent is waiting for an answer"),
+            "{}",
+            sent.body_text()
+        );
+    }
+    assert_eq!(fake.pressed(), "", "send-keys was called");
+    // A tap at the desk is not gated.
+    let tapped = server
+        .write("/api/answer", &format!(r#"{{"pane":"{pane}","key":"enter"}}"#))
+        .await;
+    assert_eq!(tapped.status, 200, "{}", tapped.body_text());
+}
+
+#[tokio::test]
+async fn a_tapped_digit_that_names_no_prompt_is_refused_before_respond() {
+    let fake = AskingTuios::new("tap-unnamed");
+    let server = fake.server().await;
+    let tap = server
+        .write(
+            "/api/answer",
+            &format!(r#"{{"pane":"{}","key":"1"}}"#, asking_pane()),
+        )
+        .await;
+    assert_eq!(tap.status, 409, "{}", tap.body_text());
+    assert!(
+        tap.body_text()
+            .contains("the prompt this answers is not named")
+    );
     assert_eq!(fake.responded(), "", "respond was called");
 }
 
@@ -2413,7 +2549,10 @@ async fn a_tuios_that_refuses_to_respond_says_why() {
     let sent = server
         .write(
             "/api/answer",
-            &format!(r#"{{"pane":"{}","key":"2"}}"#, asking_pane()),
+            &format!(
+                r#"{{"pane":"{}","key":"2","prompt":"3238f3e4bf6294dd"}}"#,
+                asking_pane()
+            ),
         )
         .await;
     assert_eq!(sent.status, 500, "{}", sent.body_text());
@@ -2465,6 +2604,8 @@ async fn the_follower_publishes_what_the_board_reads_and_wakes_on_an_event() {
     let server = Server::start(settings).await;
     let listed = server.api("/api/overview").await.body_text();
     assert!(listed.contains(r#""kind":"permission""#), "{listed}");
+    let panes = server.api("/api/panes").await.body_text();
+    assert!(panes.contains(&asking_pane()), "{panes}");
     // The subscribe line makes it read again: the approval is gone.
     let fixtures =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/tuios");

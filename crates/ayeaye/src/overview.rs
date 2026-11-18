@@ -555,20 +555,14 @@ async fn places(settings: &Settings, agents: &[ayeaye_core::tuios::Agent]) -> Ve
     if agents.is_empty() {
         return Vec::new();
     }
-    let cards = match settings
+    let cards = settings
         .tuios
-        .ask(&["task", "ls", "--all-sessions", "--json"])
+        .recent_tasks()
         .await
-    {
-        Ok(said) => hierarchy::task_cards(&said).unwrap_or_else(|why| {
-            eprintln!("ayeaye: tuios task ls: {why}");
+        .unwrap_or_else(|trouble| {
+            eprintln!("ayeaye: task ls: {trouble}");
             Vec::new()
-        }),
-        Err(trouble) => {
-            eprintln!("ayeaye: {trouble}");
-            Vec::new()
-        }
-    };
+        });
     let mut places = hierarchy::tree(here, agents);
     // shortcut: lookups run one after another; each is cached for
     // cliban::LOOKUP_TTL, so only a poll that meets a new directory pays.

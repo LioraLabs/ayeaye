@@ -201,10 +201,7 @@ pub async fn answer(
     query: Option<&str>,
 ) -> Option<(StatusCode, String)> {
     (path == "/api/drops").then_some(())?;
-    Some((
-        StatusCode::OK,
-        feed(settings.drops_dir.as_deref(), query),
-    ))
+    Some((StatusCode::OK, feed(settings.drops_dir.as_deref(), query)))
 }
 
 /// Read the ntfy token the way `announce` does: one line of plain token characters.
@@ -304,8 +301,16 @@ async fn matched(settings: &Settings, drop: &mut Drop) {
         return;
     };
     // `drop` names its host by `uname -n`; another machine's windows are not ours to ask about.
-    let here = command::run(&["uname", "-n"], Duration::from_secs(5)).await;
-    if !here.is_ok_and(|ran| ran.ok && Some(ran.stdout.trim()) == drop.host.as_deref()) {
+    static HERE: tokio::sync::OnceCell<Option<String>> = tokio::sync::OnceCell::const_new();
+    let here = HERE
+        .get_or_init(|| async {
+            let ran = command::run(&["uname", "-n"], Duration::from_secs(5)).await;
+            ran.ok()
+                .filter(|ran| ran.ok)
+                .map(|ran| ran.stdout.trim().to_string())
+        })
+        .await;
+    if here.is_none() || *here != drop.host {
         return;
     }
     if let Ok(agents) = settings.tuios.agents().await {

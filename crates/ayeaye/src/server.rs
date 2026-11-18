@@ -728,7 +728,12 @@ fn log_in(settings: &Settings, query: &Query) -> Response {
 /// written in between decides for itself what a failure looks like.
 async fn panes(settings: &Settings, hub: &crate::hub::Hub) -> Response {
     let here = settings.peers.here().name();
-    let body = match settings.tuios.agents().await {
+    // The follower's snapshot when it has one: the panel polls this every couple of seconds.
+    let read = match settings.tuios.latest() {
+        Some(snapshot) => Ok(snapshot.agents.clone()),
+        None => settings.tuios.agents().await,
+    };
+    let body = match read {
         Ok(agents) => {
             let panes: Vec<_> = agents
                 .iter()
@@ -814,11 +819,8 @@ async fn tuios_send(
     let queued = asked.get("queue").is_some_and(json::Value::truthy);
     // No prompt parsing for TuiOS: its own state says whether it is blocked. A
     // queued message never types over a prompt, so it waits instead of refusing.
-    if !queued && from_voice(asked) && ayeaye_core::tuios::needs_input(&agent) {
-        return refused(
-            StatusCode::FORBIDDEN,
-            "desk-only: this agent is waiting for an answer",
-        );
+    if !queued && let Some(refusal) = voice_meets_a_waiting_agent(asked, &agent) {
+        return refusal;
     }
     if ayeaye_core::agent::carries_control(text) {
         return refused(
@@ -844,6 +846,20 @@ async fn tuios_send(
         return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
     }
     body_of(StatusCode::OK, r#"{"ok":true}"#.to_string())
+}
+
+/// The voice gate for a TuiOS agent whose prompt cannot be judged: TuiOS's own
+/// state says whether it is blocked, and a blocked agent is answered at the desk.
+fn voice_meets_a_waiting_agent(
+    asked: &json::Value,
+    agent: &ayeaye_core::tuios::Agent,
+) -> Option<Response> {
+    (from_voice(asked) && ayeaye_core::tuios::needs_input(agent)).then(|| {
+        refused(
+            StatusCode::FORBIDDEN,
+            "desk-only: this agent is waiting for an answer",
+        )
+    })
 }
 
 /// A TuiOS agent's prompt and the attention item that says it has one: `None`
@@ -878,9 +894,10 @@ async fn tuios_asked(
     }
 }
 
-/// POST /api/answer for a TuiOS agent: one tap is one `respond`, naming the
+/// POST /api/answer for a TuiOS agent. A digit is one `respond`, naming the
 /// prompt it was looked at under, so an answer to a prompt that has since
-/// changed is refused rather than landing on the new one.
+/// changed is refused rather than landing on the new one. Any other key is one
+/// `send-keys`, from the closed list in [`ayeaye_core::tuios::key`].
 async fn tuios_answer(
     settings: &Settings,
     found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
@@ -892,35 +909,64 @@ async fn tuios_answer(
         Err(trouble) => return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
     };
     let key = text_of(asked, "key");
-    if !(key.len() == 1 && matches!(key.as_bytes()[0], b'1'..=b'9')) {
-        return refused(
-            StatusCode::BAD_REQUEST,
-            "TuiOS prompts take an option number",
-        );
-    }
-    // A spoken answer was heard against one prompt; without its id it could land on the next.
-    if from_voice(asked) && text_of(asked, "prompt").is_empty() {
+    // A digit answers the prompt with `respond`; anything else is one key press.
+    let digit = key.len() == 1 && matches!(key.as_bytes()[0], b'1'..=b'9');
+    let pressed = match (digit, ayeaye_core::tuios::key(key)) {
+        (true, _) => None,
+        (false, Some(word)) => Some(word),
+        (false, None) => {
+            return refused(
+                StatusCode::BAD_REQUEST,
+                "not a key TuiOS can press: an option number, a named key or one character",
+            );
+        }
+    };
+    // An answer was chosen against one prompt; without its id it could land on the next.
+    if digit && text_of(asked, "prompt").is_empty() {
         return refused(
             StatusCode::CONFLICT,
-            "say the answer again: the prompt it was for is not named",
+            if from_voice(asked) {
+                "say the answer again: the prompt it was for is not named"
+            } else {
+                "the prompt this answers is not named: look again"
+            },
         );
     }
-    let peeked = match tuios_peeked(settings, &agent).await {
-        Ok(Some(peeked)) => peeked,
-        Ok(None) => return refused(StatusCode::CONFLICT, "no prompt to answer"),
-        Err(trouble) => return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
+    // A named key needs no prompt, but a spoken one still meets the voice gate.
+    let peeked = if digit || from_voice(asked) {
+        match tuios_peeked(settings, &agent).await {
+            Ok(Some(peeked)) => Some(peeked),
+            Ok(None) if digit => return refused(StatusCode::CONFLICT, "no prompt to answer"),
+            // No prompt to judge, so a spoken key falls back to the agent's state.
+            Ok(None) => match voice_meets_a_waiting_agent(asked, &agent) {
+                Some(refusal) => return refusal,
+                None => None,
+            },
+            Err(trouble) => {
+                return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
+            }
+        }
+    } else {
+        None
     };
-    let named = text_of(asked, "prompt");
-    if !named.is_empty() && named != peeked.id {
-        return refused(StatusCode::CONFLICT, "the prompt changed: look again");
+    if let Some(peeked) = &peeked {
+        let named = text_of(asked, "prompt");
+        if !named.is_empty() && named != peeked.id {
+            return refused(StatusCode::CONFLICT, "the prompt changed: look again");
+        }
+        if from_voice(asked) && risk::classify(&peeked.prompt) == Verdict::Desk {
+            return refused(
+                StatusCode::FORBIDDEN,
+                "desk-only: this prompt cannot be answered by voice",
+            );
+        }
     }
-    if from_voice(asked) && risk::classify(&peeked.prompt) == Verdict::Desk {
-        return refused(
-            StatusCode::FORBIDDEN,
-            "desk-only: this prompt cannot be answered by voice",
-        );
-    }
-    match settings.tuios.respond(&agent, &peeked.id, key).await {
+    let sent = match (&pressed, &peeked) {
+        (Some(word), _) => settings.tuios.send_key(&agent, word).await,
+        (None, Some(peeked)) => settings.tuios.respond(&agent, &peeked.id, key).await,
+        (None, None) => unreachable!("a digit without a prompt was refused above"),
+    };
+    match sent {
         Ok(()) => body_of(
             StatusCode::OK,
             format!(r#"{{"ok":true,"sent":{}}}"#, json::string(key)),

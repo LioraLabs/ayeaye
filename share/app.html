@@ -308,15 +308,15 @@
   .ask>button.armed{border-color:rgba(214,168,98,.7);box-shadow:0 0 0 1px rgba(214,168,98,.4) inset}
   .ask>button.armed .s{color:var(--fg)}
   .ask .star{color:var(--yellow);margin-left:4px}
-  .ask .typed{display:flex;gap:6px;margin:8px 0;align-items:center}
-  .ask .typed .k{flex:none;min-width:22px;height:22px;display:inline-flex;
+  :is(.ask,.ib-card) .typed{display:flex;gap:6px;margin:8px 0;align-items:center}
+  :is(.ask,.ib-card) .typed .k{flex:none;min-width:22px;height:22px;display:inline-flex;
     align-items:center;justify-content:center;border-radius:7px;background:var(--well);
     border:1px solid var(--line2);color:var(--muted);font:11px var(--mono)}
-  .ask .typed input{flex:1;min-width:0;min-height:44px;padding:8px 10px;
+  :is(.ask,.ib-card) .typed input{flex:1;min-width:0;min-height:44px;padding:8px 10px;
     border:1px solid var(--line2);border-radius:var(--r-m);background:var(--panel2);
     color:var(--fg);font:13.5px var(--sans);outline:none}
-  .ask .typed input:focus{border-color:var(--blue)}
-  .ask .typed button{flex:none;min-height:44px;padding:8px 14px;border:1px solid var(--line2);
+  :is(.ask,.ib-card) .typed input:focus{border-color:var(--blue)}
+  :is(.ask,.ib-card) .typed button{flex:none;min-height:44px;padding:8px 14px;border:1px solid var(--line2);
     border-radius:var(--r-m);background:var(--panel);color:var(--fg);font-size:13px}
   .ask .foot{color:var(--muted);font-size:10.5px;margin-top:8px;text-align:center}
   .ask>button{
@@ -406,6 +406,8 @@
   footer[hidden]{display:none}
   #msg:empty{display:none}
   #draftLabel{font-size:12px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* At rest the reply dock is one line (a2); it grows once you write. */
+  #draft:not(:focus):placeholder-shown{min-height:44px;height:44px!important}
   #draft{width:100%;min-height:64px;max-height:140px;resize:none;overflow-y:auto;
     background:var(--panel2);color:var(--fg);border:1px solid var(--line2);
     border-radius:var(--r-m);padding:9px 12px;font:16px/1.45 var(--sans)}
@@ -612,7 +614,9 @@
   .ib-row .pr{position:relative;z-index:1;padding:3px 6px;font-size:10.5px}
   .ib-row .age{font-size:10.5px;color:var(--faint);flex:none}
   .ib-row.dim b{color:var(--muted);font-weight:500}
-  #inboxBar{z-index:3;position:sticky;bottom:-24px;display:flex;gap:8px;margin:12px -16px -24px;padding:10px 16px 14px;background:var(--bg0);border-top:1px solid var(--line)}
+  #inboxHome:not([hidden]){display:flex;flex-direction:column}
+  #inboxHome>*{flex-shrink:0}
+  #inboxBar{z-index:3;position:sticky;bottom:-24px;display:flex;margin-top:auto!important;gap:8px;margin:12px -16px -24px;padding:10px 16px 14px;background:var(--bg0);border-top:1px solid var(--line)}
   #inboxBar button{min-height:48px;min-width:52px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--panel2);color:var(--muted);font-size:18px}
   #inboxBar #inboxTalk{flex:1;border:0;background:var(--green);color:var(--bg0);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px}
   #inboxBar svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.2}
@@ -628,7 +632,7 @@
   .ib-chain .h{display:flex;align-items:center;gap:6px}
   .ib-chain .h b{font-size:13px;font-weight:650}
   .ib-chain .tk{color:var(--blue);font-family:var(--mono)}
-  .ib-chain .h .tk{font-size:11px}
+  .ib-chain .h .tk{font-size:11px;white-space:nowrap}
   .ib-chain .h .pr{margin-left:auto;padding:3px 6px;font-size:10.5px}
   .ib-chain .say{font:11px/1.45 var(--mono);color:var(--muted);margin-top:2px}
   .ib-chain .me .h b{font-size:17px;color:var(--orange)}
@@ -744,32 +748,44 @@
   /* ---- agent panel: where a TuiOS agent sits (rail, siblings, PR, tree) --- */
   #agentPanel{flex:none;max-height:42vh;overflow-y:auto;padding:2px 14px 8px;overscroll-behavior:contain}
   #remoteArea[data-mode=ov] #agentPanel{display:none}
+  /* With a panel, its top line is the only header: the Work tabs sit at its right, the rest of the Work bar goes. */
+  #remoteArea{position:relative}
+  #remoteArea[data-agent-tab]:not([data-mode=ov]) #workHeading{position:absolute;top:2px;right:14px;z-index:2;padding:0}
+  #remoteArea[data-agent-tab]:not([data-mode=ov]) #workHeading>:not(.tabs){display:none!important}
+  #remoteArea[data-agent-tab]:not([data-mode=ov]) #workHeading .tabs{border-radius:8px;padding:1px}
+  #remoteArea[data-agent-tab]:not([data-mode=ov]) #workHeading .mode{min-height:32px;padding:2px 6px;font-size:11px;border-radius:6px}
+  #remoteArea[data-agent-tab]:not([data-mode=ov]) .ap-top{position:sticky;top:0;z-index:1;background:var(--bg0);padding-right:204px}
+  #remoteArea[data-agent-tab]:not([data-mode=ov]) #tx{border-top:1px solid var(--line)}
+  /* A pending prompt is the agent screen (a2/q1): the card takes the room, the transcript waits. */
+  #remoteArea[data-agent-tab=agent] #tx:has(~ #txask.show){display:none}
+  #remoteArea[data-agent-tab=agent] #txask.show{flex:0 1 auto;max-height:none}
+  /* The transcript itself (t1): no prompt pending, so the panel folds to its top line. */
+  #remoteArea[data-mode=tx][data-agent-tab=agent]:not(:has(#txask.show)) #agentPanel>:not(.ap-top){display:none}
   #remoteArea[data-agent-tab=tree]:not([data-mode=ov]) #agentPanel{flex:1;max-height:none}
   #remoteArea[data-agent-tab=tree]:not([data-mode=ov]) :is(#out,#tx,#txask){display:none!important}
-  .ap-top{display:flex;align-items:center;gap:8px;min-height:36px}
+  .ap-top{display:flex;align-items:center;gap:8px;min-height:36px;margin:0 -14px;padding-left:14px}
   .ap-top .back{border:0;background:none;color:var(--blue);font-size:13px;font-weight:550;padding:6px 2px;min-height:36px}
   .ap-top .where{flex:1;min-width:0;color:var(--faint);font:11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ap-top .tabs .mode{min-height:32px;padding:4px 10px}
-  .ap-strip{display:flex;gap:6px;overflow-x:auto;margin:2px -14px 8px;padding:0 14px;scrollbar-width:none}
-  .ap-strip button{flex:none;display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:550;padding:5px 9px;min-height:32px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:var(--panel2)}
-  .ap-strip button[aria-current]{color:var(--orange);border-color:rgba(182,146,123,.6);background:rgba(182,146,123,.12)}
-  .ap-rail{border-left:2px solid var(--line2);margin:2px 0 8px 5px;padding-left:12px;display:flex;flex-direction:column;gap:6px}
-  .ap-rail .ap-a{display:flex;align-items:center;gap:7px;font-size:12.5px;position:relative;min-height:28px;min-width:0}
+  .ap-sib{margin:0 0 4px 19px;display:flex;align-items:center;gap:4px 10px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;font:11px var(--mono);color:var(--faint);min-height:22px}
+  .ap-sib button{flex:none;display:flex;align-items:center;gap:5px;border:0;background:none;padding:0;min-height:22px;font:inherit;color:var(--muted)}
+  .ap-rail{border-left:2px solid var(--line2);margin:0 0 2px 5px;padding-left:12px;display:flex;flex-direction:column;gap:2px}
+  .ap-rail .ap-a{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;font-size:12.5px;position:relative;min-height:28px;min-width:0}
   .ap-rail .ap-a::before{content:"";position:absolute;left:-19px;width:8px;height:8px;border-radius:50%;background:var(--bg0);border:2px solid var(--line2)}
-  .ap-rail .ap-a.me{flex-wrap:wrap}
+  .ap-rail .ap-a.me .badge{flex:none}
   .ap-rail .ap-a.me::before{top:10px;border-color:var(--orange);background:var(--orange)}
   .ap-rail .ap-n{font-weight:600;white-space:nowrap;overflow:hidden;flex:none;max-width:45%;text-overflow:ellipsis;border:0;background:none;color:var(--fg);padding:0;font-size:inherit;text-align:left;min-height:28px}
-  .ap-rail .me .ap-n{color:var(--orange);font-size:17px;font-weight:700}
+  .ap-rail .me .ap-n{color:var(--orange);font-size:15px;font-weight:700}
   .ap-rail .ap-m{color:var(--faint);font:11px var(--mono);flex:none}
   .ap-rail .ap-m.tk,.ap-tree .tk{color:var(--blue)}
-  .ap-rail .st{padding:1px 7px;min-width:0;white-space:nowrap;overflow:hidden}
+  .ap-rail .st{padding:1px 7px;white-space:nowrap}
   .ap-tree .st{flex:none}
   .ap-rail .ap-a>.pr{margin-left:auto}
   .pr{display:inline-flex;align-items:center;gap:4px;flex:none;font:600 11px/1 var(--mono);padding:4px 7px;border-radius:8px;border:1px solid var(--line2);color:var(--muted);text-decoration:none}
   .pr svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2}
   .pr.open{color:var(--green);border-color:rgba(135,169,135,.4)}
   .pr.merged{color:var(--mauve);border-color:rgba(137,146,167,.45)}
-  .ap-pr{display:flex;align-items:center;gap:10px;margin:0 0 4px;padding:10px 12px;border:1px solid rgba(135,169,135,.35);border-radius:var(--r-m);background:var(--panel2)}
+  .ap-pr{display:flex;align-items:center;gap:10px;margin:0 0 4px;padding:6px 10px;border:1px solid rgba(135,169,135,.35);border-radius:var(--r-m);background:var(--panel2)}
   .ap-pr>svg{width:18px;height:18px;stroke:var(--green);fill:none;stroke-width:2;flex:none}
   .ap-pr .t{flex:1;min-width:0}
   .ap-pr .t b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -784,7 +800,8 @@
   .ap-tree .row .pr{position:relative;z-index:1}
   .ap-tree .row[aria-current]{background:rgba(182,146,123,.1);border-color:rgba(182,146,123,.45)}
   .ap-tree .l1,.ap-tree .l2{overflow:hidden;display:flex;align-items:center;gap:6px;min-width:0}
-  .ap-tree .name{font-weight:650;font-size:13.5px;white-space:nowrap}
+  .ap-tree .name{font-weight:650;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .ap-tree .l1 .badge,.ap-tree .l1 .pr{flex:none}
   .ap-tree .tk{font:600 11px var(--mono);white-space:nowrap;flex:none}
   .ap-tree .l1 .pr,.ap-tree .l1 .age{margin-left:auto}
   .ap-tree .age{flex:none;font-size:10.5px;color:var(--faint)}
@@ -800,15 +817,17 @@
   .dthumb .aa{position:absolute;inset:0;display:grid;place-items:center;font:300 32px var(--sans);color:var(--faint)}
   .dthumb .play{position:absolute;left:50%;top:50%;width:38px;height:38px;margin:-19px 0 0 -19px;fill:#fff;stroke:#fff;stroke-width:1.5}
   .dthumb .play circle{fill:rgba(0,0,0,.45)}
-  .ap-drops{margin:10px 0 4px}
-  .ap-drops .dh{display:flex;align-items:center;justify-content:space-between;min-height:32px;font-size:12px;color:var(--muted)}
-  .ap-drops .dh b{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:650;color:var(--fg)}
+  .ap-drops{margin:8px 0 2px}
+  .ap-drops .dh{display:flex;align-items:center;justify-content:space-between;min-height:24px;font-size:11.5px;color:var(--muted)}
+  .ap-drops .dh b{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650;color:var(--fg)}
   .ap-drops .dh svg{width:16px;height:16px;fill:none;stroke:var(--blue);stroke-width:1.8}
   .dstrip{display:flex;gap:10px;overflow-x:auto;margin:0 -14px;padding:2px 14px 4px;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding:0 14px}
-  .dtile{flex:none;width:240px;padding:0;border:0;background:none;text-align:left;scroll-snap-align:start;display:flex;flex-direction:column;gap:3px}
-  .dtile .dthumb{height:150px}
-  .dtile .dn{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .dtile .da{font-size:11.5px;color:var(--muted)}
+  .dtile{flex:none;width:176px;height:56px;padding:0 8px 0 0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--panel2);text-align:left;scroll-snap-align:start;display:grid;grid-template:"t n" auto "t a" auto/56px 1fr;align-content:center;gap:0 8px;overflow:hidden}
+  .dtile .dthumb{grid-area:t;width:56px;height:54px;border:0;border-radius:var(--r-m) 0 0 var(--r-m)}
+  .dtile .dthumb pre{padding:4px;font-size:8px}
+  .dtile .dthumb .play{width:22px;height:22px;margin:-11px 0 0 -11px}
+  .dtile .dn{grid-area:n;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dtile .da{grid-area:a;font-size:11px;color:var(--muted)}
   #dropsFeed .df-sub{margin:0 0 8px;font:12px var(--mono);color:var(--muted)}
   #dropsFilters{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -14px 6px;padding:0 14px}
   #dropsFilters button{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);background:var(--panel2);color:var(--fg);font-size:13.5px}
@@ -1187,7 +1206,7 @@ function ibCrumbHtml(t){
     parts.push((tk ? `<span class="tk">${esc(tk)}</span> ` : '') + esc(agentName(c, k)));
   });
   if(t.ticket && !t.ancestors.length) parts.push(`<span class="tk">${esc(t.ticket)}</span>`);
-  return parts.join(' <span class="sep">›</span> ') + ' <span class="sep">›</span>';
+  return parts.length ? parts.join(' <span class="sep">›</span> ') + ' <span class="sep">›</span>' : '';
 }
 // One tap, one answer: the card's buttons go dead while answer() is in flight.
 function ibAnswer(card, p, prompt, o){
@@ -1211,7 +1230,10 @@ function ibButtons(card, p){
         if(!timer){ b.classList.add('armed'); b.textContent = 'Sure?'; timer = setTimeout(()=>{ timer = 0; b.classList.remove('armed'); b.textContent = 'Always'; }, 4000); return; }
         clearTimeout(timer); timer = 0; ibAnswer(card, p, prompt, o);
       };
-    }else if(!choice && o.effect === 'deny'){ b.textContent = 'No…'; b.setAttribute('aria-label', 'Deny: '+label); }
+    }else if(!choice && o.effect === 'deny'){
+      b.textContent = 'No…'; b.setAttribute('aria-label', 'Deny: '+label+' (hold to add a note)');
+      denyGesture(b, Object.assign({}, p, {promptId: prompt.id}), o, row, ()=>ibAnswer(card, p, prompt, o));
+    }
     else{ b.className = 'opt'; b.append(ibEl('span', 'k', o.key), label + (o.recommended ? ' ★' : '')); }
     if(!b.onclick) b.onclick = ()=>ibAnswer(card, p, prompt, o);
     row.append(b);
@@ -1224,12 +1246,12 @@ function inboxCard(p){
   const t = p.tree, card = ibEl('div', 'ib-card'+(p.state==='blocked'?' blocked':'')); card.dataset.pane = p.id;
   const crumb = ibEl('button', 'ib-crumb'); crumb.type = 'button'; crumb.dataset.f = p.id+'|crumb';
   crumb.setAttribute('aria-label', 'show where '+agentName(p)+' sits');
-  crumb.innerHTML = ibCrumbHtml(t); crumb.onclick = ()=>openSheet(p.id);
+  crumb.innerHTML = ibCrumbHtml(t); crumb.hidden = !crumb.innerHTML; crumb.onclick = ()=>openSheet(p.id);
   const who = ibEl('div', 'ib-who'); who.innerHTML = stateGlyph(p.state);
   who.append(ibEl('b', '', agentName(p)), ibEl('span', 'badge', ibKind(p)),
     ...(t.task?.stage ? [ibEl('span', '', '· '+t.task.stage)] : []), ibEl('span', 'age', (ago(p.age)||'').replace(' ago','')));
   card.append(crumb, who);
-  const line = p.prompt ? (p.prompt.command || p.prompt.question || p.last) : p.last;
+  const line = (p.prompt && (p.prompt.command || p.prompt.question)) || p.last || p.summary;
   if(line) card.append(ibEl('div', 'ib-cmd', String(line).replace(/\s+/g, ' ')));
   if(p.prompt) card.append(ibButtons(card, p));
   const foot = ibEl('div', 'ib-foot'); foot.insertAdjacentHTML('beforeend', prChip(t.pr));
@@ -1345,7 +1367,7 @@ function renderSheet(id){
   if(t.ticket) mh.append(ibEl('span', 'tk', t.ticket));
   mh.insertAdjacentHTML('beforeend', `<span style="margin-left:auto;display:flex;align-items:center;gap:6px;white-space:nowrap">${statePill(p.state, t.task)}${ago(p.age) ? '<span>'+esc(ago(p.age).replace(' ago',''))+'</span>' : ''}</span>`);
   me.append(mh);
-  const sibs = (t.siblings||[]).map(i=>overviewCards.get(i)).filter(Boolean).map(c=>esc(agentName(c))+' · '+stateGlyph(c.state)+esc(STATE_LABEL[c.state]||c.state||''));
+  const sibs = (t.siblings||[]).map(i=>overviewCards.get(i)).filter(Boolean).map(c=>esc(agentName(c))+' · '+stateGlyph(c.state)+' '+esc(STATE_LABEL[c.state]||c.state||''));
   if(sibs.length) { const sb = ibEl('div', 'sib'); sb.innerHTML = 'sibling: '+sibs.join('; '); me.append(sb); }
   chain.append(me); box.append(chain);
   if(p.prompt) box.append(buildAskKind(p, p.prompt));
@@ -1397,7 +1419,8 @@ function renderHome(d, error=''){
   // Ages show at their displayed grain, so the poll does not rebuild cards (and disarm "Always") every tick.
   const key=JSON.stringify([agents.map(p=>({...p,age:ago(p.age)})),hostErrors]);
   if(key===homeContentKey) return;
-  if(box.querySelector('.armed')){ homeContentKey=''; return; }
+  // An armed "Always" or a deny note being typed outlives the poll.
+  if(box.querySelector('.armed') || [...box.querySelectorAll('.typed input')].includes(document.activeElement)){ homeContentKey=''; return; }
   homeContentKey=key;
   const focusKey=document.activeElement?.dataset?.f;
   box.replaceChildren();sessions.replaceChildren();
@@ -2640,6 +2663,29 @@ function typedRow(p, key, placeholder, badge){
   return {row, input};
 }
 
+// A deny button: a tap denies, a hold opens a note row after `at` instead.
+// `p` must carry promptId: the note's key press names the prompt.
+function denyGesture(b, p, o, at, deny){
+  let held = false, timer = 0, note = null;
+  const clear = ()=>clearTimeout(timer);
+  b.addEventListener('pointerdown', ()=>{
+    held = false; clear();
+    timer = setTimeout(()=>{
+      held = true;
+      if(note){ note.row.querySelector('input').focus(); return; }
+      note = typedRow(p, o.key, 'Tell it what to do differently\u2026');
+      at.after(note.row); note.input.focus();
+    }, 500);
+  });
+  ['pointerup','pointerleave','pointercancel'].forEach(t=>b.addEventListener(t, clear));
+  b.addEventListener('contextmenu', ev=>ev.preventDefault());
+  b.onclick = ev=>{
+    ev.stopPropagation();
+    if(held){ held = false; return; }   // the hold opened the note; no send
+    deny();
+  };
+}
+
 // The backend-neutral prompt: {kind, tool, summary, question, command,
 // options[{key,label,description,effect,scope,recommended}], other}. Agent
 // text only ever enters through textContent.
@@ -2705,24 +2751,7 @@ function buildAskKind(p, prompt){
         disarm(); answer(p, o);
       };
     }else if(deny){
-      let held = false, timer = 0, note = null;
-      const clear = ()=>clearTimeout(timer);
-      b.addEventListener('pointerdown', ()=>{
-        held = false; clear();
-        timer = setTimeout(()=>{
-          held = true;
-          if(note){ note.row.querySelector('input').focus(); return; }
-          note = typedRow(p, o.key, 'Tell it what to do differently\u2026');
-          b.after(note.row); note.input.focus();
-        }, 500);
-      });
-      ['pointerup','pointerleave','pointercancel'].forEach(t=>b.addEventListener(t, clear));
-      b.addEventListener('contextmenu', ev=>ev.preventDefault());
-      b.onclick = ev=>{
-        ev.stopPropagation();
-        if(held){ held = false; return; }   // the hold opened the note; no send
-        answer(p, o);
-      };
+      denyGesture(b, p, o, b, ()=>answer(p, o));
     }else{
       b.onclick = ev=>{ ev.stopPropagation(); answer(p, o); };
     }
@@ -2784,7 +2813,7 @@ function sameHost(left, right){
 // A TuiOS agent's place, from its overview card's `tree`: the ancestry rail,
 // a strip of everyone under the same root, its PR, and the whole tree as a
 // second tab. Cards without a tree get no panel.
-let overviewCards = new Map(), agentTab = 'agent', agentPanelSig = '', stripCentred = null;
+let overviewCards = new Map(), agentTab = 'agent', agentPanelSig = '';
 const PR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/></svg>';
 function agentName(c, kin){ return c?.name || (kin ? kin.window.slice(0,8) : '?'); }
 // State pill with the task card's stage beside it; the shape is stateGlyph's.
@@ -2794,8 +2823,8 @@ function statePill(state, task){
   const word = state ? `${stateGlyph(state)}<span aria-hidden="true">${esc(STATE_LABEL[state]||state)}</span>` : '';
   return `<span class="st ${esc(state||'')}">${word}<span>${stage}</span></span>`;
 }
-// PR links are agent-written (set-agent-meta): only http(s) becomes a link.
-const webUrl = url => /^https?:\/\//i.test(url||'') ? url : '';
+// PR links and drop clicks are agent-written: only https becomes a link.
+const webUrl = url => /^https:\/\//i.test(url||'') ? url : '';
 function prChip(pr){
   return pr && webUrl(pr.url) ? `<a class="pr ${esc(pr.state||'')}" href="${esc(pr.url)}" target="_blank" rel="noopener" aria-label="pull request ${esc(String(pr.number))}${pr.state?', '+esc(pr.state):''}">${PR_ICON}#${esc(String(pr.number))} ↗</a>` : '';
 }
@@ -2825,9 +2854,8 @@ function renderAgentPanel(){
   const dup = name => family.filter(f=>f.c.name===name).length>1;
   const label = c => (dup(c.name) && c.tree.ticket ? c.tree.ticket.split('-').pop()+' ' : '') + agentName(c);
   const where = [t.project, t.milestone].filter(Boolean).join(' · ') + (family.length>1 ? ` · ${pos} / ${family.length}` : '');
-  let html = `<div class="ap-top"><button class="back" type="button" data-cards>‹ cards</button><span class="where">${esc(where)}</span>`+
-    `<div class="tabs" role="tablist"><button class="mode${agentTab==='agent'?' sel':''}" role="tab" aria-selected="${agentTab==='agent'}" data-tab="agent">agent</button>`+
-    `<button class="mode${agentTab==='tree'?' sel':''}" role="tab" aria-selected="${agentTab==='tree'}" data-tab="tree">tree</button></div></div>`;
+  // One line on top (a2): up a level, then where. The Work tabs sit over its right end.
+  let html = `<div class="ap-top">${agentTab==='tree' ? '<button class="back" type="button" data-cards>‹ cards</button>' : '<button class="back" type="button" data-tab="tree">‹ tree</button>'}<span class="where">${esc(where)}</span></div>`;
   if(agentTab==='tree'){
     const rows = f=>{
       const c=f.c, tk=c.tree.ticket ? `<span class="tk">${esc(c.tree.ticket)}</span>` : '';
@@ -2845,14 +2873,16 @@ function renderAgentPanel(){
     out += '</li>' + '</ul></li>'.repeat(depth) + '</ul>';
     html += `<div class="ap-tree"><h3>${esc(t.milestone || t.project || 'agents')}</h3>${out}</div>`;
   }else{
-    if(family.length>1) html += `<div class="ap-strip" role="group" aria-label="agents in this tree">${family.map(f=>
-      `<button type="button" data-open="${esc(f.c.id)}"${f.c.id===sel?' aria-current="true"':''}>${stateGlyph(f.c.state)}${esc(label(f.c))}</button>`).join('')}</div>`;
     html += '<div class="ap-rail">' + [...t.ancestors].reverse().map(k=>{
       const c = overviewCards.get(k.id), at = c?.tree;
       const m = at?.ticket ? `<span class="ap-m tk">${esc(at.ticket)}</span>` : c?.kind ? `<span class="ap-m">${esc(c.kind)}</span>` : '';
       return `<div class="ap-a"><button class="ap-n" type="button" data-open="${esc(k.id)}"${c?'':' disabled'}>${esc(agentName(c, k))}</button>${m}${statePill(k.gone ? 'gone' : c?.state, at?.task)}${prChip(at?.pr)}</div>`;
     }).join('') +
       `<div class="ap-a me"><span class="ap-n">${esc(agentName(me))}</span><span class="badge">${esc(me.kind||me.cmd||'agent')}</span><span class="badge">tuios</span>${statePill(me.state, t.task)}</div></div>`;
+    // Siblings fold into the rail (a2); the tree tab has everyone else.
+    const sibs = (t.siblings||[]).map(id=>overviewCards.get(id)).filter(Boolean);
+    if(sibs.length) html += `<div class="ap-sib" role="group" aria-label="siblings">sibling:${sibs.map(c=>
+      `<button type="button" data-open="${esc(c.id)}">${stateGlyph(c.state)}${esc(label(c))}</button>`).join('')}</div>`;
     if(t.pr && webUrl(t.pr.url)){
       const title = t.task?.title || t.ticket || 'Pull request';
       html += `<div class="ap-pr">${PR_ICON}<div class="t"><b>#${esc(String(t.pr.number))} ${esc(title)}</b><span>${esc(t.pr.state||'')}</span></div>`+
@@ -2861,11 +2891,10 @@ function renderAgentPanel(){
     if(mine.length) html += dropStrip(mine);
   }
   box.innerHTML = html;
-  box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ if(b.dataset.open!==sel) openSource(b.dataset.open); });
+  box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ agentTab = 'agent'; if(b.dataset.open!==sel) openSource(b.dataset.open); else renderAgentPanel(); });
   box.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>openDropViewer(mine, +b.dataset.drop));
   box.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ agentTab=b.dataset.tab; renderAgentPanel(); });
-  box.querySelector('[data-cards]').onclick=()=>setMode('ov');
-  if(stripCentred!==sel){ stripCentred=sel; box.querySelector('.ap-strip [aria-current]')?.scrollIntoView({inline:'center',block:'nearest'}); }
+  const cards = box.querySelector('[data-cards]'); if(cards) cards.onclick=()=>setMode('ov');
 }
 document.querySelectorAll('#quick [data-key]').forEach(b=>b.onclick=()=>sendKey(b.dataset.key));
 document.querySelectorAll('#quick [data-text]').forEach(b=>b.onclick=async()=>{
@@ -4406,8 +4435,10 @@ async function sendKey(key){
       const {pane, key} = keyQueue.shift();
       keyStatus('Sending '+key+' to '+pane+'…');
       try{
-        const r = await fetch('/api/answer', {method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({pane, key}), signal:AbortSignal.timeout(15000)});
+        // A printable character (digits too) is typed: /api/answer refuses a bare key with no prompt id.
+        const typed = [...key].length===1;
+        const r = await fetch(typed ? '/api/send' : '/api/answer', {method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify(typed ? {pane, text:key, enter:false} : {pane, key}), signal:AbortSignal.timeout(15000)});
         const d = await r.json();
         if(!r.ok || d.error || d.ok!==true) throw new Error(d.error || 'server did not confirm the key');
         keyStatus('Sent '+key+' to '+pane);
