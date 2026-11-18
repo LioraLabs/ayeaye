@@ -199,7 +199,7 @@ try{
   // Dictation stays with Butler across sections and changed panes; it never sends.
   await page.getByRole('button',{name:'Dictate to Butler',exact:true}).click();
   await page.getByRole('button',{name:'Stop Butler dictation',exact:true}).waitFor();
-  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();await page.locator('#mOv').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
   await page.getByRole('button',{name:/^open cook:tests/}).click();
   await page.locator('#draft').fill('second pane draft');await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.locator('#stopDictation').click();await page.locator('#recordingDock').waitFor({state:'hidden'});
@@ -300,7 +300,7 @@ try{
   assert.equal(JSON.parse(requests.filter(r=>r.path==='/api/send').at(-1).body).pane,'laptop/one');
   await heldPaneSend.fulfill({status:200,contentType:'application/json',body:'{"ok":true}'});
   assert.equal(await page.locator('#draft').inputValue(),'local draft survives');
-  await page.locator('#mOv').click();await page.locator('#workBoard summary').click();
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();await page.locator('#workBoard summary').click();
   await page.getByText('Board · desk',{exact:true}).waitFor();await page.getByText('APP/issues: partial read',{exact:true}).waitFor();
   assert.equal(await page.locator('#workBoardRows a').getAttribute('href'),'/board#APP-1');
   for(const width of [375,320]){await page.setViewportSize({width,height:812});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);if(shots)await page.screenshot({path:shots+`/work-${width}.png`});}
