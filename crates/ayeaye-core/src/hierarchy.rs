@@ -219,13 +219,56 @@ pub fn branch_pr(text: &str, branch: &str) -> Option<(String, String)> {
 /// The `/api/prs` body of a conversation with no PR.
 pub const NO_PRS: &str = r#"{"prs":[]}"#;
 
+/// Every repo a transcript links a pull request of, first mention first, as
+/// (on GitHub, `owner/repo`): a conversation opens PRs outside its own checkout.
+pub fn linked_pr_repos(transcript: &str) -> Vec<(bool, String)> {
+    let mut found: Vec<(bool, String)> = Vec::new();
+    for (at, _) in transcript.match_indices("https://") {
+        let url = &transcript[at + "https://".len()..];
+        let end = url
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "-._~/:%".contains(c)))
+            .unwrap_or(url.len());
+        let mut parts = url[..end].split('/');
+        let (Some(host), Some(owner), Some(repo), Some(kind), Some(number)) =
+            (parts.next(), parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        if !matches!(kind, "pull" | "pulls")
+            || !number.starts_with(|c: char| c.is_ascii_digit())
+            || owner.is_empty()
+            || repo.is_empty()
+        {
+            continue;
+        }
+        let entry = (host == "github.com", format!("{owner}/{repo}"));
+        if !found.contains(&entry) {
+            found.push(entry);
+        }
+    }
+    found
+}
+
 /// Every PR a conversation has had, as the `/api/prs` body (newest first):
-/// the PRs `tea pr ls --fields index,state,url,head,title -o json` lists whose
-/// URL the transcript names, and the one for the branch checked out now.
-pub fn conversation_prs(listed: &str, transcript: &str, branch: Option<&str>) -> String {
-    let Ok(Value::List(prs)) = json::parse(listed) else {
+/// of the PRs `tea pr ls --fields index,state,url,head,title -o json` lists,
+/// those whose URL the transcript names, and the checkout's (`here`) PR for
+/// the branch checked out now. `elsewhere` are other repos' listings, which
+/// count only by name: their heads are not this checkout's branches.
+pub fn conversation_prs(
+    here: &str,
+    elsewhere: &[String],
+    transcript: &str,
+    branch: Option<&str>,
+) -> String {
+    let Ok(Value::List(mut prs)) = json::parse(here) else {
         return NO_PRS.to_string();
     };
+    let ours = prs.len();
+    for listed in elsewhere {
+        if let Ok(Value::List(more)) = json::parse(listed) {
+            prs.extend(more);
+        }
+    }
     let field = |v: &Value, name: &str| v.get(name).and_then(Value::text).unwrap_or("").to_string();
     // `…/pulls/2` must not count as named by `…/pulls/20`.
     let named = |url: &str| {
@@ -236,10 +279,12 @@ pub fn conversation_prs(listed: &str, transcript: &str, branch: Option<&str>) ->
     };
     let mut kept: Vec<(u64, String)> = prs
         .iter()
-        .filter(|v| {
+        .enumerate()
+        .filter(|(i, v)| {
             named(&field(v, "url"))
-                || (branch.is_some() && field(v, "head") == branch.unwrap_or(""))
+                || (*i < ours && branch.is_some() && field(v, "head") == branch.unwrap_or(""))
         })
+        .map(|(_, v)| v)
         .filter_map(|v| {
             let number: u64 = field(v, "index").parse().ok()?;
             Some((
@@ -414,7 +459,7 @@ mod tests {
           {"index":"1","state":"merged","url":"https://g/o/r/pulls/1","head":"older","title":"One"}
         ]"#;
         let transcript = "opened https://g/o/r/pulls/2\nsee https://g/o/r/pulls/20x? no: https://g/o/r/pulls/200";
-        let body = conversation_prs(listed, transcript, Some("mine"));
+        let body = conversation_prs(listed, &[], transcript, Some("mine"));
         let v = json::parse(&body).unwrap();
         let Some(Value::List(prs)) = v.get("prs") else {
             panic!("{body}")
@@ -430,7 +475,35 @@ mod tests {
             "{body}"
         );
         assert_eq!(prs[2].get("title").and_then(Value::text), Some("Two"));
-        assert_eq!(conversation_prs("not json", "", None), NO_PRS);
+        assert_eq!(conversation_prs("not json", &[], "", None), NO_PRS);
+    }
+
+    #[test]
+    fn a_conversation_has_the_prs_it_opened_in_other_repos() {
+        let here = r#"[{"index":"4","state":"open","url":"https://g/o/here/pulls/4","head":"main","title":"Ours"}]"#;
+        let there = r#"[
+          {"index":"7","state":"open","url":"https://g/o/there/pulls/7","head":"main","title":"Theirs"},
+          {"index":"8","state":"open","url":"https://g/o/there/pulls/8","head":"main","title":"Unnamed"}
+        ]"#;
+        let transcript = r#"{"text":"PR: https://g/o/there/pulls/7\n"}"#;
+        let body = conversation_prs(here, &[there.to_string()], transcript, Some("main"));
+        let v = json::parse(&body).unwrap();
+        let Some(Value::List(prs)) = v.get("prs") else {
+            panic!("{body}")
+        };
+        let titles: Vec<_> = prs.iter().filter_map(|p| p.get("title").and_then(Value::text)).collect();
+        // #8 shares the branch name, but `main` is this checkout's branch, not theirs.
+        assert_eq!(titles, ["Theirs", "Ours"], "{body}");
+    }
+
+    #[test]
+    fn repos_a_transcript_links_prs_of() {
+        // As a JSONL transcript stores them: escaped newlines and OSC 8 links.
+        let transcript = r#"opened https://git.gilbert.haus/lioralabs/cliban/pulls/7\n again \u001b]8;;https://git.gilbert.haus/lioralabs/cliban/pulls/7\u001b\\ and https://github.com/o/r/pull/12/files, not https://github.com/o/r/issues/3 nor https://g/o/r/pulls/ or https://g/o"#;
+        assert_eq!(
+            linked_pr_repos(transcript),
+            [(false, "lioralabs/cliban".to_string()), (true, "o/r".to_string())]
+        );
     }
     use super::*;
 

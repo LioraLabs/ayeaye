@@ -532,47 +532,17 @@ async fn said(argv: Vec<&str>) -> Option<String> {
 }
 
 /// `GET /api/prs` for one agent: every PR its conversation has had (see
-/// [`hierarchy::conversation_prs`]). A Gitea checkout asks tea, a GitHub-only
-/// one asks gh; no PRs when it is neither or the CLI cannot list them.
+/// [`hierarchy::conversation_prs`]): the checkout's repo, plus every repo the
+/// transcript links a PR of. Gitea asks tea, GitHub asks gh; a repo the CLI
+/// cannot list adds nothing.
 pub async fn conversation_prs(settings: &Settings, agent: &ayeaye_core::tuios::Agent) -> String {
-    let none = || hierarchy::NO_PRS.to_string();
     let dir = agent.cwd.as_str();
-    let Some(remotes) = said(vec!["git", "-C", dir, "remote", "-v"]).await else {
-        return none();
-    };
+    let remotes = said(vec!["git", "-C", dir, "remote", "-v"]).await.unwrap_or_default();
     let branch = said(vec!["git", "-C", dir, "branch", "--show-current"]).await;
-    let listed = if let Some(repo) = hierarchy::gitea_repo(&remotes) {
-        said(vec![
-            &TEA,
-            "pr",
-            "ls",
-            "--login",
-            "agents",
-            "--repo",
-            &repo,
-            "--state",
-            "all",
-            "--limit",
-            "100",
-            "--fields",
-            "index,state,url,head,title",
-            "-o",
-            "json",
-        ])
-        .await
-    } else if let Some(repo) = hierarchy::github_repo(&remotes) {
-        // gh's rows reshaped into tea's, so one reader serves both forges.
-        said(vec![
-            &GH, "pr", "list", "--repo", &repo, "--state", "all", "--limit", "100", "--json",
-            "number,state,url,headRefName,title", "--jq",
-            "map({index:(.number|tostring),state:(.state|ascii_downcase),url,head:.headRefName,title})",
-        ])
-        .await
+    let here = if let Some(repo) = hierarchy::gitea_repo(&remotes) {
+        Some((false, repo))
     } else {
-        None
-    };
-    let Some(listed) = listed else {
-        return none();
+        hierarchy::github_repo(&remotes).map(|repo| (true, repo))
     };
     let (agents, id) = (settings.agents.clone(), agent.agent_session_id.clone());
     let transcript =
@@ -581,11 +551,46 @@ pub async fn conversation_prs(settings: &Settings, agent: &ayeaye_core::tuios::A
             .ok()
             .flatten()
             .unwrap_or_default();
+    let listed_here = match &here {
+        Some((github, repo)) => list_prs(*github, repo).await,
+        None => None,
+    };
+    // shortcut: the first 8 linked repos only, so one sheet open stays a few
+    // CLI calls; raise it if a conversation's PRs go missing past that.
+    let mut set = tokio::task::JoinSet::new();
+    for (github, repo) in hierarchy::linked_pr_repos(&transcript)
+        .into_iter()
+        .filter(|linked| here.as_ref() != Some(linked))
+        .take(8)
+    {
+        set.spawn(async move { list_prs(github, &repo).await });
+    }
+    let elsewhere: Vec<String> = set.join_all().await.into_iter().flatten().collect();
     hierarchy::conversation_prs(
-        &listed,
+        listed_here.as_deref().unwrap_or("[]"),
+        &elsewhere,
         &transcript,
         branch.as_deref().filter(|b| !b.is_empty()),
     )
+}
+
+/// Every PR of `repo` as tea's JSON rows: Gitea asks tea, GitHub asks gh.
+async fn list_prs(github: bool, repo: &str) -> Option<String> {
+    if github {
+        // gh's rows reshaped into tea's, so one reader serves both forges.
+        said(vec![
+            &GH, "pr", "list", "--repo", repo, "--state", "all", "--limit", "100", "--json",
+            "number,state,url,headRefName,title", "--jq",
+            "map({index:(.number|tostring),state:(.state|ascii_downcase),url,head:.headRefName,title})",
+        ])
+        .await
+    } else {
+        said(vec![
+            &TEA, "pr", "ls", "--login", "agents", "--repo", repo, "--state", "all", "--limit",
+            "100", "--fields", "index,state,url,head,title", "-o", "json",
+        ])
+        .await
+    }
 }
 
 /// The Gitea PR for the branch checked out in `dir`: its url and state.
