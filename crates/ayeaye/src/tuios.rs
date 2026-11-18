@@ -291,6 +291,44 @@ impl Tuios {
             .map(drop)
     }
 
+    /// Open a pane beside the agent, in its session and folder, running
+    /// `command` in `sh`; give back its window id. The pane stays after the
+    /// command exits, and reports its own state so it lists as an agent, which
+    /// is what lets the terminal view open it.
+    pub async fn run_command(&self, agent: &Agent, command: &str) -> Result<String, Trouble> {
+        const SCRIPT: &str = "tuios set-agent-state working -m \"$1\" >/dev/null 2>&1
+sh -c \"$1\"; status=$?
+tuios set-agent-state done -m \"exit $status: $1\" >/dev/null 2>&1
+exit $status";
+        let first = command.lines().next().unwrap_or_default();
+        let name: String = format!("$ {first}").chars().take(40).collect();
+        // No folder known: tuios's own default rather than an empty --cwd.
+        let cwd = if agent.cwd.is_empty() {
+            "--keep-open".to_string()
+        } else {
+            format!("--cwd={}", agent.cwd)
+        };
+        let said = self
+            .ask(&[
+                "new-window",
+                "-s",
+                &agent.session,
+                &name,
+                &cwd,
+                "--keep-open",
+                "--no-focus",
+                "--print-id",
+                "--",
+                "sh",
+                "-c",
+                SCRIPT,
+                "sh",
+                command,
+            ])
+            .await?;
+        Ok(said.trim().to_string())
+    }
+
     /// Every attention item of every session.
     pub async fn attention(&self) -> Result<Vec<Attention>, Trouble> {
         let said = self.ask(&["list-attention", "--json"]).await?;

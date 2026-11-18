@@ -22,6 +22,7 @@
 
 use crate::json::{self, Value};
 use crate::session::Kind;
+use crate::suggest;
 
 /// How many characters of one row the stream sends before clipping.
 ///
@@ -378,8 +379,28 @@ pub fn row_event(row: &Row, line: usize, item: usize, folded: Option<&Folded>) -
             json::string(&folded.summary)
         )
     });
+    let commands = if row.cls == ASSISTANT_ROLE {
+        suggest::commands(&row.text)
+    } else {
+        Vec::new()
+    };
+    let commands = if commands.is_empty() {
+        String::new()
+    } else {
+        let listed: Vec<String> = commands
+            .iter()
+            .map(|command| {
+                format!(
+                    "{{\"id\":{},\"command\":{}}}",
+                    json::string(&suggest::id(command)),
+                    json::string(command)
+                )
+            })
+            .collect();
+        format!(",\"commands\":[{}]", listed.join(","))
+    };
     format!(
-        "event: row\ndata: {{\"cls\":{},\"ts\":{},\"label\":{},\"text\":{},\"ref\":{},\"clipped\":{}{fold}}}\n\n",
+        "event: row\ndata: {{\"cls\":{},\"ts\":{},\"label\":{},\"text\":{},\"ref\":{},\"clipped\":{}{fold}{commands}}}\n\n",
         json::string(row.cls),
         json::string(&row.ts),
         json::string(&row.label),
@@ -674,8 +695,8 @@ pub fn message_body(row: &Row) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BACKLOG, Fold, Folded, MAX_BLOCK, PING, Row, clip, complete, init_event, message_body,
-        ready_event, reference, row_event, rows,
+        ASSISTANT_ROLE, BACKLOG, Fold, Folded, MAX_BLOCK, PING, Row, clip, complete, init_event,
+        message_body, ready_event, reference, row_event, rows,
     };
     use crate::session::Kind;
 
@@ -885,6 +906,22 @@ mod tests {
         // Exactly at the limit is not clipped: nothing would be saved.
         let (_, cut) = clip(&"x".repeat(MAX_BLOCK));
         assert!(!cut);
+    }
+
+    #[test]
+    fn an_assistant_row_names_the_commands_it_suggests() {
+        let row = Row {
+            cls: ASSISTANT_ROLE,
+            ts: String::new(),
+            label: "claude".to_string(),
+            text: "type `! gh auth login`".to_string(),
+        };
+        let id = crate::suggest::id("gh auth login");
+        assert!(row_event(&row, 3, 0, None).contains(&format!(
+            ",\"commands\":[{{\"id\":\"{id}\",\"command\":\"gh auth login\"}}]}}"
+        )));
+        let user = Row { cls: "user", ..row };
+        assert!(!row_event(&user, 3, 0, None).contains("commands"));
     }
 
     // AYEAYE-46 — the stream's frames, exactly as `EventSource` parses them:

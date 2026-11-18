@@ -280,6 +280,7 @@ async fn handle(
             | Route::Spawn
             | Route::Start
             | Route::Kill
+            | Route::Run
             | Route::FilesResolve
     ) && method == Method::POST
     {
@@ -456,6 +457,10 @@ async fn handle(
             Ok(bytes) => answered(crate::agent::kill(&settings, &bytes).await),
             Err(response) => response,
         },
+        Route::Run if method == Method::POST => match body_bytes(body).await {
+            Ok(bytes) => answered(crate::agent::run(&settings, &bytes).await),
+            Err(response) => response,
+        },
         // A POST, like every write — though this one writes nothing: the
         // reference is free text out of a transcript, and free text belongs
         // in a body. Gated by the POST rule either way.
@@ -488,6 +493,7 @@ async fn handle(
         | Route::Start
         | Route::Ready
         | Route::Kill
+        | Route::Run
         | Route::Dictate
         | Route::Voice
         | Route::Overview

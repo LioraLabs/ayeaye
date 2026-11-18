@@ -38,6 +38,7 @@ pub mod route;
 pub mod service;
 pub mod session;
 pub mod setup;
+pub mod suggest;
 pub mod summary;
 pub mod transcript;
 pub mod tuios;
