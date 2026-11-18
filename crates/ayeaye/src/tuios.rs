@@ -223,6 +223,23 @@ impl Tuios {
             .await
     }
 
+    /// What the terminal view shows: the screen and the scrollback above it, in colour.
+    // shortcut: resends all 500 lines (~36 KB) every poll; bring back a diff if the phone's data use matters.
+    pub async fn view(&self, agent: &Agent) -> Result<String, Trouble> {
+        self.ask(&[
+            "capture-pane",
+            "-s",
+            &agent.session,
+            "-w",
+            &agent.window,
+            "--ansi",
+            "--scrollback",
+            "--lines",
+            "500",
+        ])
+        .await
+    }
+
     /// Type text into the agent's window. No shell: the text is one argv word.
     pub async fn send_text(&self, agent: &Agent, text: &str) -> Result<(), Trouble> {
         // `--` so text that starts with `-` is typed, not read as a flag.

@@ -783,7 +783,7 @@ async fn tuios_agent(
     }
 }
 
-/// A TuiOS agent's screen, in the whole-text shape. The grid is unknown (0, 0): TuiOS gives text only.
+/// A TuiOS agent's screen and scrollback, in colour, in the whole-text shape.
 async fn tuios_terminal(
     settings: &Settings,
     found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
@@ -796,7 +796,7 @@ async fn tuios_terminal(
             return json_body(refusal(&trouble.to_string()));
         }
     };
-    match settings.tuios.capture(&agent).await {
+    match settings.tuios.view(&agent).await {
         Ok(raw) => json_body(pane::whole_body(&pane::whole(&pane::lines(&raw)))),
         Err(trouble) => {
             eprintln!("ayeaye: {trouble}");
