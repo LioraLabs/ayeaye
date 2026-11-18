@@ -765,6 +765,8 @@
   #remoteArea[data-agent-tab=tree]:not([data-mode=ov]) :is(#out,#tx,#txask){display:none!important}
   .ap-top{display:flex;align-items:center;gap:8px;min-height:36px;margin:0 -14px;padding-left:14px}
   .ap-top .back{border:0;background:none;color:var(--blue);font-size:13px;font-weight:550;padding:6px 2px;min-height:36px}
+  /* The top-line PR badge is for the transcript, where the PR box is folded away. */
+  #remoteArea:not([data-mode=tx]) .ap-top .pr{display:none}
   .ap-top .where{flex:1;min-width:0;color:var(--faint);font:11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ap-top .tabs .mode{min-height:32px;padding:4px 10px}
   .ap-sib{margin:0 0 4px 19px;display:flex;align-items:center;gap:4px 10px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;font:11px var(--mono);color:var(--faint);min-height:22px}
@@ -806,10 +808,6 @@
   .ap-tree .l1 .pr,.ap-tree .l1 .age{margin-left:auto}
   .ap-tree .age{flex:none;font-size:10.5px;color:var(--faint)}
   .ap-tree .snip{font:11px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
-  #quick{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}
-  #quick button{flex:none;font-size:12.5px;padding:0 11px;min-height:36px;border-radius:10px;border:1px solid var(--line2);background:var(--panel2);color:var(--fg)}
-  #quick button.k{color:var(--muted);font-family:var(--mono);font-size:11.5px}
-  footer.keys-on #quick{display:none}
   /* ---- drops: panel strip, feed, viewer ---------------------------------- */
   .dthumb{position:relative;display:block;overflow:hidden;background:#0d0d0d;border:1px solid var(--line2);border-radius:var(--r-m)}
   .dthumb img,.dthumb video{display:block;width:100%;height:100%;object-fit:cover}
@@ -1012,14 +1010,6 @@
 
 <div id="msg" role="status" aria-live="polite"></div>
 <footer>
-  <div id="quick" role="group" aria-label="Quick replies">
-    <button type="button" class="k" data-key="enter" aria-label="Press Enter">⏎</button>
-    <button type="button" class="k" data-key="esc" aria-label="Press Escape">esc</button>
-    <button type="button" data-text="continue">continue</button>
-    <button type="button" data-text="retry">retry</button>
-    <button type="button" data-text="commit and push">commit and push</button>
-    <button type="button" class="k" id="quickKeys">keys</button>
-  </div>
   <label id="draftLabel" class="sr" for="draft">Message</label>
   <textarea id="draft" rows="2" spellcheck="true" aria-keyshortcuts="Control+Enter Meta+Enter" title="Enter: new line. Ctrl / ⌘ Enter: send." aria-describedby="draftHint draftError" placeholder="Write a message…"></textarea>
   <div id="draftHint" hidden>Enter for a new line · Ctrl / ⌘ Enter to send</div>
@@ -1378,7 +1368,7 @@ function renderSheet(id){
     go.append(b);
   });
   if(t.pr && webUrl(t.pr.url)){
-    const a = ibEl('a', 'g', `Gitea #${t.pr.number} ↗`); a.href = t.pr.url; a.target = '_blank'; a.rel = 'noopener'; go.append(a);
+    const a = ibEl('a', 'g', `Gitea #${t.pr.number} ↗`); a.href = prHref(t.pr.url); a.target = '_blank'; a.rel = 'noopener'; go.append(a);
   }
   box.append(go);
   d.replaceChildren(box);
@@ -2825,8 +2815,12 @@ function statePill(state, task){
 }
 // PR links and drop clicks are agent-written: only https becomes a link.
 const webUrl = url => /^https:\/\//i.test(url||'') ? url : '';
+// On Android a PR opens in GitNex (its gitnex://host/path scheme), and in the browser when GitNex is not installed.
+const prHref = url => /Android/.test(navigator.userAgent)
+  ? 'intent://'+url.replace(/^https:\/\//i,'')+'#Intent;scheme=gitnex;S.browser_fallback_url='+encodeURIComponent(url)+';end'
+  : url;
 function prChip(pr){
-  return pr && webUrl(pr.url) ? `<a class="pr ${esc(pr.state||'')}" href="${esc(pr.url)}" target="_blank" rel="noopener" aria-label="pull request ${esc(String(pr.number))}${pr.state?', '+esc(pr.state):''}">${PR_ICON}#${esc(String(pr.number))} ↗</a>` : '';
+  return pr && webUrl(pr.url) ? `<a class="pr ${esc(pr.state||'')}" href="${esc(prHref(pr.url))}" target="_blank" rel="noopener" aria-label="pull request ${esc(String(pr.number))}${pr.state?', '+esc(pr.state):''}">${PR_ICON}#${esc(String(pr.number))} ↗</a>` : '';
 }
 // Everyone under the same root, depth first, children in overview order.
 function agentFamily(me){
@@ -2855,7 +2849,7 @@ function renderAgentPanel(){
   const label = c => (dup(c.name) && c.tree.ticket ? c.tree.ticket.split('-').pop()+' ' : '') + agentName(c);
   const where = [t.project, t.milestone].filter(Boolean).join(' · ') + (family.length>1 ? ` · ${pos} / ${family.length}` : '');
   // One line on top (a2): up a level, then where. The Work tabs sit over its right end.
-  let html = `<div class="ap-top">${agentTab==='tree' ? '<button class="back" type="button" data-cards>‹ cards</button>' : '<button class="back" type="button" data-tab="tree">‹ tree</button>'}<span class="where">${esc(where)}</span></div>`;
+  let html = `<div class="ap-top">${agentTab==='tree' ? '<button class="back" type="button" data-cards>‹ cards</button>' : '<button class="back" type="button" data-tab="tree">‹ tree</button>'}<span class="where">${esc(where)}</span>${agentTab==='agent' ? prChip(t.pr) : ''}</div>`;
   if(agentTab==='tree'){
     const rows = f=>{
       const c=f.c, tk=c.tree.ticket ? `<span class="tk">${esc(c.tree.ticket)}</span>` : '';
@@ -2886,7 +2880,7 @@ function renderAgentPanel(){
     if(t.pr && webUrl(t.pr.url)){
       const title = t.task?.title || t.ticket || 'Pull request';
       html += `<div class="ap-pr">${PR_ICON}<div class="t"><b>#${esc(String(t.pr.number))} ${esc(title)}</b><span>${esc(t.pr.state||'')}</span></div>`+
-        `<a href="${esc(t.pr.url)}" target="_blank" rel="noopener">Gitea ↗</a></div>`;
+        `<a href="${esc(prHref(t.pr.url))}" target="_blank" rel="noopener">Gitea ↗</a></div>`;
     }
     if(mine.length) html += dropStrip(mine);
   }
@@ -2896,20 +2890,6 @@ function renderAgentPanel(){
   box.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ agentTab=b.dataset.tab; renderAgentPanel(); });
   const cards = box.querySelector('[data-cards]'); if(cards) cards.onclick=()=>setMode('ov');
 }
-document.querySelectorAll('#quick [data-key]').forEach(b=>b.onclick=()=>sendKey(b.dataset.key));
-document.querySelectorAll('#quick [data-text]').forEach(b=>b.onclick=async()=>{
-  const pane = sel; if(!pane || b.disabled) return;
-  b.disabled = true;   // one tap, one message
-  try{
-    const r = await fetch('/api/send', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({pane, text:b.dataset.text, enter:true}), signal:AbortSignal.timeout(30000)});
-    const d = await r.json();
-    if(!r.ok || d.error) throw new Error(d.error || 'server refused the message');
-    msg('sent "'+b.dataset.text+'"');
-  }catch(e){ msg('could not send "'+b.dataset.text+'": '+e.message, true); }
-  finally{ b.disabled = false; }
-});
-$('#quickKeys').onclick = ()=> setNav(true);
 
 // ---- drops: the panel strip, the feed on the Drops page, the full-screen viewer ----
 // A drop belongs to the card whose TuiOS window (or Claude session) it names. Never the
@@ -3119,7 +3099,7 @@ async function loadOverview(){
       ? `<span class="cmd">${esc(p.cmd)}</span>` : '';
     el.innerHTML =
       `<div class="top"><span class="who">${esc(paneLabel(p))}</span>`+
-      `${agent}${cmd}`+
+      `${agent}${cmd}${prChip(p.tree?.pr)}`+
       `<span class="when">${ago(p.age)}</span></div>`+
       (st ? `<div class="top" style="margin-top:8px">${st}</div>` : '')+
       (p.last && !p.prompt ? `<div class="snip"></div>` : '');
@@ -3129,7 +3109,7 @@ async function loadOverview(){
 
     // A ticket link inside the card should open the board, not also select
     // the pane underneath it.
-    el.querySelectorAll('a.tick').forEach(a=>
+    el.querySelectorAll('a.tick, a.pr').forEach(a=>
       a.onclick = ev=> ev.stopPropagation());
     const wrap = document.createElement('div');
     wrap.className = 'swipe';

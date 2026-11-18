@@ -228,7 +228,7 @@ try{
   await page.locator('#voiceStart[data-state=listening]').waitFor();
   assert.equal(new URL(page.url()).search,'','talk=1 is dropped so a reload does not re-listen');
   assert.equal(JSON.parse(fs.readFileSync(root+'/share/manifest.webmanifest','utf8')).shortcuts[0].url,'/?talk=1#butler');
-  // A TuiOS agent's place: ancestry rail, sibling strip, PR box, tree tab, quick replies.
+  // A TuiOS agent's place: ancestry rail, sibling strip, PR box, tree tab.
   const kin=n=>({id:'desk/w'+n,session:'s'+n,gone:false});
   const place=(n,parent,extra)=>({project:'cliban',milestone:'Ship it',ticket:null,parent:parent?kin(parent):null,root:parent?kin(1):null,depth:parent?1:0,ancestors:parent?[kin(parent)]:[],siblings:[],pr:null,task:null,...extra});
   panes.push(
@@ -272,18 +272,21 @@ try{
   // The transcript (t1) folds the panel to its top line; the rail lives on the other views.
   await panel.locator('.ap-top').waitFor();
   assert.equal(await panel.locator('.ap-rail').isVisible(),false,'the transcript takes the full height');
+  assert.equal(await panel.locator('.ap-top').getByRole('link',{name:'pull request 62, open'}).isVisible(),true,'the transcript keeps a PR badge');
   await page.locator('#mTerm').click();
+  assert.equal(await panel.locator('.ap-top .pr').isVisible(),false,'the terminal has the PR box instead');
   await panel.getByRole('button',{name:'orchestrator',exact:true}).waitFor();
   assert.match(await panel.locator('.me').textContent(),/verifier.*needs you · verify/);
   assert.equal(await panel.getByRole('link',{name:'Gitea ↗'}).getAttribute('href'),'https://git.example/o/r/pulls/62');
   assert.equal(await panel.getByRole('link',{name:'pull request 61, open'}).count(),1,'ancestor PR chip');
   assert.deepEqual(await page.evaluate(()=>['http://a.test/','HTTPS://a.test/','javascript:x'].map(webUrl)),['','HTTPS://a.test/',''],'only https becomes a link');
+  assert.equal(await page.evaluate(()=>prHref('https://g.test/o/r/pulls/1')),'https://g.test/o/r/pulls/1','off Android a PR link stays https');
   assert.equal(await panel.locator('.ap-sib button').count(),1,'siblings fold into the rail');
   assert.equal(await page.locator('#target').isVisible(),false,'the panel line is the only header');
   assert.equal(await page.locator('#mTx').isVisible(),true,'terminal / transcript stay one tap away');
-  await page.locator('#quick').getByRole('button',{name:'continue',exact:true}).click();
-  await page.waitForFunction(()=>/sent "continue"/.test(document.querySelector('#msg').textContent));
-  assert.ok(requests.some(r=>r.path==='/api/send' && JSON.parse(r.body).pane==='desk/w2' && JSON.parse(r.body).text==='continue' && JSON.parse(r.body).enter===true),'quick reply sends with Enter');
+  await page.locator('#mOv').click();
+  assert.equal(await page.locator('#ovlist').getByRole('link',{name:'pull request 62, open'}).getAttribute('href'),'https://git.example/o/r/pulls/62','sessions list cards carry the PR badge');
+  await page.locator('#mTerm').click();
   await panel.getByRole('button',{name:'‹ tree'}).click();
   await panel.getByRole('button',{name:'open implementer'}).click();
   await page.getByLabel('Message s:implementer').waitFor();
