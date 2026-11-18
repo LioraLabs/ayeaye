@@ -424,7 +424,7 @@ mod tests {
         .unwrap()
         .remove(0);
         let asking = attention(&fixtures("list-attention-approval.json")).unwrap();
-        let peeked = prompt(&fixtures("peek-approval.json"), asking.first())
+        let peeked = prompt(&fixtures("peek-approval.json"), asking.first(), None)
             .unwrap()
             .unwrap();
         let host = HostName::new("hub").unwrap();

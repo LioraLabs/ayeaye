@@ -189,6 +189,7 @@ struct Opt {
     key: String,
     label: String,
     description: Option<String>,
+    preview: Option<String>,
     effect: Option<&'static str>,
     scope: Option<String>,
     recommended: bool,
@@ -230,7 +231,14 @@ type OptionRow<'a> = (usize, String, String, Vec<(&'a str, &'a str)>);
 /// prompt TuiOS can answer, `Err` when the output is not a tuios answer.
 /// `attention` (the pane's list-attention item) tells a question from an
 /// approval, which peek calls both "approval"; without it the offered actions do.
-pub fn prompt(peek_text: &str, attention: Option<&Attention>) -> Result<Option<Peeked>, String> {
+/// `asked` is the `questions` of an AskUserQuestion the agent's transcript has
+/// not answered: when the screen is a question, its card is read from there, since
+/// a preview or a narrow pane pushes the question off the screen.
+pub fn prompt(
+    peek_text: &str,
+    attention: Option<&Attention>,
+    asked: Option<&Value>,
+) -> Result<Option<Peeked>, String> {
     let peek = envelope(peek_text)?;
     match peek.get("found") {
         None => return Err("tuios peek-prompt output has no `found`".into()),
@@ -241,6 +249,11 @@ pub fn prompt(peek_text: &str, attention: Option<&Attention>) -> Result<Option<P
         return Ok(None);
     }
     let lines = strs(&peek, "lines");
+    if attention.is_none_or(|a| a.kind != "approval")
+        && let Some(q) = asked.and_then(|qs| question_on_screen(qs, attention, &lines))
+    {
+        return Ok(Some(from_question(&peek, q)));
+    }
     let permission = match attention.map(|a| a.kind.as_str()) {
         Some("question") => false,
         Some("approval") => true,
@@ -313,6 +326,7 @@ pub fn prompt(peek_text: &str, attention: Option<&Attention>) -> Result<Option<P
                 key,
                 label,
                 description,
+                preview: None,
                 effect: None,
                 scope: None,
                 recommended: false,
@@ -399,6 +413,117 @@ pub fn prompt(peek_text: &str, attention: Option<&Attention>) -> Result<Option<P
             .map(|i| opts.remove(i));
     }
 
+    Ok(Some(finish(
+        &peek, permission, tool, summary, question, command, opts, other,
+    )))
+}
+
+/// The `questions` of the last AskUserQuestion in a claude transcript, when no
+/// tool result has answered it yet.
+pub fn pending_questions(transcript: &str) -> Option<Value> {
+    let mut answered: Vec<String> = Vec::new();
+    for line in transcript.lines().rev() {
+        // Most lines are not tool traffic; skip them before parsing.
+        if !line.contains("\"tool_") {
+            continue;
+        }
+        let Ok(v) = json::parse(line) else { continue };
+        let Some(Value::List(content)) = v.get("message").and_then(|m| m.get("content")) else {
+            continue;
+        };
+        for c in content {
+            match text(c, "type").as_str() {
+                "tool_result" => answered.push(text(c, "tool_use_id")),
+                "tool_use" if text(c, "name") == "AskUserQuestion" => {
+                    if answered.contains(&text(c, "id")) {
+                        return None;
+                    }
+                    return c.get("input")?.get("questions").cloned();
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+/// Which of `questions` the screen is on: the one the attention item or the
+/// screen's `☐ header` tab names, else the first.
+fn question_on_screen<'a>(
+    questions: &'a Value,
+    attention: Option<&Attention>,
+    lines: &[String],
+) -> Option<&'a Value> {
+    let Value::List(qs) = questions else { return None };
+    let header = lines
+        .iter()
+        .find_map(|l| l.trim().strip_prefix('☐'))
+        .map(str::trim);
+    qs.iter()
+        .find(|q| attention.is_some_and(|a| a.summary == text(q, "question")))
+        .or_else(|| qs.iter().find(|q| header == Some(text(q, "header").as_str())))
+        .or(qs.first())
+}
+
+/// The card for one AskUserQuestion question, as the transcript holds it.
+/// Options are numbered as the screen numbers them; "Type something." follows.
+fn from_question(peek: &Value, q: &Value) -> Peeked {
+    let mut opts: Vec<Opt> = match q.get("options") {
+        Some(Value::List(items)) => items
+            .iter()
+            .enumerate()
+            .map(|(i, o)| Opt {
+                key: (i + 1).to_string(),
+                label: text(o, "label"),
+                description: Some(text(o, "description")).filter(|d| !d.is_empty()),
+                preview: Some(text(o, "preview")).filter(|p| !p.is_empty()),
+                effect: None,
+                scope: None,
+                recommended: false,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    for o in &mut opts {
+        if let Some(l) = o.label.strip_suffix(" (Recommended)") {
+            o.label = l.to_string();
+            o.recommended = true;
+        }
+    }
+    let other = Some(Opt {
+        key: (opts.len() + 1).to_string(),
+        label: "Type something.".into(),
+        description: None,
+        preview: None,
+        effect: None,
+        scope: None,
+        recommended: false,
+    });
+    let header = Some(text(q, "header")).filter(|h| !h.is_empty());
+    finish(
+        peek,
+        false,
+        Some("AskUserQuestion".into()),
+        header,
+        text(q, "question"),
+        None,
+        opts,
+        other,
+    )
+}
+
+/// The neutral prompt object, and the plain prompt risk is judged on.
+#[allow(clippy::too_many_arguments)]
+fn finish(
+    peek: &Value,
+    permission: bool,
+    tool: Option<String>,
+    summary: Option<String>,
+    question: String,
+    command: Option<String>,
+    opts: Vec<Opt>,
+    other: Option<Opt>,
+) -> Peeked {
     let plain = Prompt {
         question: match &command {
             Some(c) => format!("{question}\n{c}"),
@@ -415,7 +540,7 @@ pub fn prompt(peek_text: &str, attention: Option<&Attention>) -> Result<Option<P
     let opt = |v: &Option<String>| v.as_deref().map_or("null".to_string(), json::string);
     let mut object = format!(
         r#"{{"id":{},"kind":{},"tool":{},"summary":{},"question":{},"command":{},"options":["#,
-        json::string(&text(&peek, "prompt_id")),
+        json::string(&text(peek, "prompt_id")),
         json::string(if permission { "permission" } else { "choice" }),
         opt(&tool),
         opt(&summary),
@@ -438,6 +563,9 @@ pub fn prompt(peek_text: &str, attention: Option<&Attention>) -> Result<Option<P
         if let Some(s) = &o.scope {
             object.push_str(&format!(r#","scope":{}"#, json::string(s)));
         }
+        if let Some(p) = &o.preview {
+            object.push_str(&format!(r#","preview":{}"#, json::string(p)));
+        }
         if o.recommended {
             object.push_str(r#","recommended":true"#);
         }
@@ -452,11 +580,11 @@ pub fn prompt(peek_text: &str, attention: Option<&Attention>) -> Result<Option<P
         )),
         json::string(risk::classify(&plain).as_str()),
     ));
-    Ok(Some(Peeked {
-        id: text(&peek, "prompt_id"),
+    Peeked {
+        id: text(peek, "prompt_id"),
         prompt: plain,
         object,
-    }))
+    }
 }
 
 /// What `tuios start-agent` and `tuios delegate` answered: the pane that now
@@ -927,7 +1055,7 @@ mod tests {
     #[test]
     fn permission_prompt() {
         let att = attention(ATTENTION_APPROVAL).unwrap();
-        let p = prompt(PEEK_APPROVAL, att.first()).unwrap().unwrap();
+        let p = prompt(PEEK_APPROVAL, att.first(), None).unwrap().unwrap();
         assert_eq!(p.id, "3238f3e4bf6294dd");
         let v = json::parse(&p.object).unwrap();
         assert_eq!(field(&v, "id"), "3238f3e4bf6294dd");
@@ -959,6 +1087,53 @@ mod tests {
         );
     }
 
+    // A question with previews on a phone-width pane: the screen holds only the
+    // footer (as tuios peeked it), so the card comes from the transcript.
+    #[test]
+    fn a_pending_transcript_question_is_the_card_when_the_screen_lost_it() {
+        let narrow = r#"{"found":true,"answerable":true,"actions":["deny","choose"],"kind":"approval","message":"notes · Esc to cancel","lines":["  Chat about this","Enter to select · ↑/↓ to navigate · n to add","notes · Esc to cancel"],"options":[],"prompt_id":"p1"}"#;
+        let ask = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"AskUserQuestion","input":{"questions":[{"question":"Where should the tree live?","header":"Tree","multiSelect":false,"options":[{"label":"Sheet on tap (Recommended)","description":"One sheet","preview":"┌─┐\n└─┘"},{"label":"Third tab","description":"A tab"}]}]}}]}}"#;
+        let transcript = format!("{{\"type\":\"user\"}}\n{ask}\n");
+        let asked = pending_questions(&transcript).expect("pending");
+        let att = Attention {
+            id: "1".into(),
+            kind: "question".into(),
+            window: "w".into(),
+            session: "s".into(),
+            name: "n".into(),
+            harness: "claude-code".into(),
+            summary: "Where should the tree live?".into(),
+            parent: None,
+            root: None,
+        };
+        let p = prompt(narrow, Some(&att), Some(&asked)).unwrap().unwrap();
+        let v = json::parse(&p.object).unwrap();
+        assert_eq!(field(&v, "kind"), "choice");
+        assert_eq!(field(&v, "id"), "p1");
+        assert_eq!(field(&v, "question"), "Where should the tree live?");
+        assert_eq!(field(&v, "summary"), "Tree");
+        let o = options(&v);
+        assert_eq!(o.len(), 2);
+        assert_eq!(field(&o[0], "label"), "Sheet on tap");
+        assert_eq!(o[0].get("recommended").map(Value::truthy), Some(true));
+        assert_eq!(field(&o[0], "description"), "One sheet");
+        assert_eq!(field(&o[0], "preview"), "┌─┐\n└─┘");
+        assert_eq!(field(&o[1], "key"), "2");
+        assert_eq!(field(v.get("other").unwrap(), "key"), "3");
+
+        // Answered, or an approval on screen: the transcript is not used.
+        let answered = format!(
+            "{transcript}{{\"type\":\"user\",\"message\":{{\"content\":[{{\"type\":\"tool_result\",\"tool_use_id\":\"t1\"}}]}}}}\n"
+        );
+        assert_eq!(pending_questions(&answered), None);
+        let approval = Attention {
+            kind: "approval".into(),
+            ..att
+        };
+        let p = prompt(narrow, Some(&approval), Some(&asked)).unwrap().unwrap();
+        assert_eq!(field(&json::parse(&p.object).unwrap(), "kind"), "permission");
+    }
+
     #[test]
     fn question_prompt() {
         let att = Attention {
@@ -972,7 +1147,7 @@ mod tests {
             parent: None,
             root: None,
         };
-        let p = prompt(PEEK_QUESTION, Some(&att)).unwrap().unwrap();
+        let p = prompt(PEEK_QUESTION, Some(&att), None).unwrap().unwrap();
         let v = json::parse(&p.object).unwrap();
         assert_eq!(field(&v, "kind"), "choice");
         assert_eq!(field(&v, "tool"), "AskUserQuestion");
@@ -995,7 +1170,7 @@ mod tests {
             ("4", "Type something.")
         );
         // No attention item: the offered actions (no "approve") say it is a choice.
-        let q = prompt(PEEK_QUESTION, None).unwrap().unwrap();
+        let q = prompt(PEEK_QUESTION, None, None).unwrap().unwrap();
         assert_eq!(q.object, p.object);
     }
 
@@ -1003,6 +1178,7 @@ mod tests {
     fn unrecognised_layout_keeps_option_labels() {
         let p = prompt(
             r#"{"found":true,"answerable":true,"actions":["choose"],"lines":["???"],"options":[{"n":1,"label":"A"}],"prompt_id":"x"}"#,
+            None,
             None,
         )
         .unwrap()
@@ -1018,20 +1194,20 @@ mod tests {
 
     #[test]
     fn prompt_none_and_refusals() {
-        assert_eq!(prompt(PEEK_NONE, None), Ok(None));
-        assert!(prompt("nope", None).unwrap_err().contains("not JSON"));
+        assert_eq!(prompt(PEEK_NONE, None, None), Ok(None));
+        assert!(prompt("nope", None, None).unwrap_err().contains("not JSON"));
         assert!(
-            prompt(r#"{"success":false,"message":"x"}"#, None)
+            prompt(r#"{"success":false,"message":"x"}"#, None, None)
                 .unwrap_err()
                 .contains("failed")
         );
         assert!(
-            prompt(r#"{"success":true}"#, None)
+            prompt(r#"{"success":true}"#, None, None)
                 .unwrap_err()
                 .contains("found")
         );
         assert_eq!(
-            prompt(r#"{"found":true,"answerable":false}"#, None),
+            prompt(r#"{"found":true,"answerable":false}"#, None, None),
             Ok(None)
         );
     }

@@ -85,7 +85,7 @@ impl Agents {
     /// The **first by name** where the daemon takes whichever entry its `glob`
     /// happened to return, so a session with more than one matching file
     /// resolves to the same one twice running.
-    fn transcript(&self, id: &str) -> Option<String> {
+    pub(crate) fn transcript(&self, id: &str) -> Option<String> {
         let mut found = walk(&self.claude_projects, TRANSCRIPT_DEPTH, &|name| {
             claude::transcript_name(name, id)
         });

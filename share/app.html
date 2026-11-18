@@ -296,6 +296,7 @@
   .ask .q.prose{font:14px/1.45 var(--sans);display:block;overflow:visible;
     -webkit-line-clamp:unset;overflow-wrap:anywhere}
   .ask .q.head{font:600 15px/1.35 var(--sans)}
+  .ask .pv{margin:6px 0 0;font:11px/1.25 var(--mono);color:var(--muted);white-space:pre;overflow-x:auto;max-width:100%}
   .ask .cmd{margin:0 0 10px;padding:9px 10px;border-radius:var(--r-s);
     background:var(--panel2);border:1px solid var(--line2);color:var(--fg);
     font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -2725,6 +2726,7 @@ function buildAskKind(p, prompt){
     s.textContent = sub;
     if(choice){ const k = T('span', 'k', o.key); b.appendChild(k); }
     tx.appendChild(t); if(sub) tx.appendChild(s);
+    if(choice && o.preview) tx.appendChild(T('pre', 'pv', o.preview));
     b.appendChild(tx);
     if(lastPick && lastPick.pane===p.id && lastPick.key===o.key &&
        Date.now()-lastPick.t < 60000) b.classList.add('picked');
