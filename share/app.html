@@ -1157,8 +1157,8 @@ function showSection(next, push=true){
   if(next==='inbox') readyAt = 0;
   if(next==='inbox' || next==='butler' || (next==='work' && mode==='ov')) loadOverview();
   if(next==='butler') loadChat();
-  if(next!=='work') stopStream();
-  else if(mode==='term') loadOut();
+  if(next!=='work'){releaseFit();stopStream();}
+  else if(mode==='term'){autoFit();loadOut();}
   else if(mode==='tx'){startStream();pollPrompt();}
   const heading = next==='inbox' ? $('#inboxHome h1') : next==='butler' ? $('#butlerHome h1') : next==='drops' ? $('#dropsPage h1') : $('#workHeading h1');
   if(push) heading.focus({preventScroll:true});
@@ -3431,6 +3431,7 @@ function setMode(m){
   if(m==='tx'){ startStream(); pollPrompt(); }
   else{ stopStream(); renderTxAsk(null); }
   if(m==='ov') loadOverview();
+  if(m==='term') autoFit(); else releaseFit();
   loadCrew();
 }
 
@@ -3463,6 +3464,99 @@ async function loadOut(){
     }
   }catch(e){}
 }
+
+// ---- fit ------------------------------------------------------------------
+// TuiOS keeps one grid per pane, so the only way to make it readable on a
+// phone is to resize the pane -- which reflows it for the desktop too.
+// Viewing the terminal IS the request: the fit is acquired on entering the
+// view, renewed by the pane poll, released on leaving -- and if the browser
+// just dies, the server lets the lease lapse once the polls stop.
+let fitted = null;              // pane we currently hold at phone size
+let lastFit = null;             // size we asked for
+
+const FIT_BASE = 12;            // px; the font the cell is measured at
+function cellSize(){
+  // Measure the real rendered cell, not a guess: 40 glyphs wide, two lines
+  // tall, at the base font. Division averages away subpixel rounding.
+  const out = $('#out');
+  const probe = document.createElement('span');
+  probe.textContent = '0'.repeat(40) + '\n' + '0'.repeat(40);
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;'
+    + 'font:' + FIT_BASE + 'px/1.35 ' + getComputedStyle(out).fontFamily;
+  out.appendChild(probe);
+  const r = probe.getBoundingClientRect();
+  probe.remove();
+  return {w: r.width/40, h: r.height/2};
+}
+function fitBody(){
+  // Exact content box, from the computed style rather than constants.
+  const out = $('#out'), cs = getComputedStyle(out);
+  const availW = out.clientWidth - parseFloat(cs.paddingLeft)
+                                 - parseFloat(cs.paddingRight);
+  const availH = out.clientHeight - parseFloat(cs.paddingTop)
+                                  - parseFloat(cs.paddingBottom);
+  const c = cellSize();
+  const cols = Math.max(20, Math.floor(availW / c.w));
+  // The floor leaves a sliver; scale the font so `cols` columns span the
+  // width edge to edge instead. Glyph advances round per font size, so
+  // scaling is not linear -- render a probe of exactly `cols` characters
+  // and correct until it fits with less than one cell to spare.
+  const probe = document.createElement('span');
+  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;'
+    + 'line-height:1.35;font-family:' + cs.fontFamily;
+  probe.textContent = '0'.repeat(cols) + '\n' + '0'.repeat(cols);
+  out.appendChild(probe);
+  let font = FIT_BASE * availW / (cols * c.w), lineH = c.h, w = availW;
+  for(let i = 0; i < 4; i++){
+    probe.style.fontSize = font.toFixed(2) + 'px';
+    const r = probe.getBoundingClientRect();
+    w = r.width; lineH = r.height / 2;
+    if(w <= availW && availW - w < c.w) break;
+    font = font * availW / w - (w > availW ? 0.02 : 0);
+  }
+  probe.remove();
+  if(w > availW) font -= 0.1;          // never wider than the screen
+  font = Math.min(FIT_BASE * 1.3, Math.max(FIT_BASE * 0.7, font));
+  const rows = Math.max(8, Math.floor(availH / lineH));
+  return {cols, rows, font: +font.toFixed(2)};
+}
+async function autoFit(){
+  if(!sel || mode!=='term' || $('#remoteArea').hidden || carMode) return;
+  if(fitted && fitted!==sel) releaseFit();
+  const body = fitBody();
+  try{
+    const r = await fetch('/api/resize', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({pane: sel, cols: body.cols, rows: body.rows})});
+    const d = await r.json();
+    if(d.error) return msg(d.error, true);
+    fitted = sel; lastFit = body;
+    $('#out').style.fontSize = body.font + 'px';
+    // The TUI needs a beat to repaint at the new size before we capture it.
+    setTimeout(loadOut, 400);
+  }catch(e){}
+}
+function releaseFit(){
+  if(!fitted) return;
+  // sendBeacon so the release survives navigation and tab close. If even
+  // that is lost, the server lease expires and restores on its own.
+  navigator.sendBeacon('/api/resize',
+    new Blob([JSON.stringify({pane: fitted, release: true})],
+             {type:'application/json'}));
+  fitted = null; lastFit = null;
+}
+// Refit on rotation. Width is the tell: the on-screen keyboard only changes
+// the height, and resizing the pane every time the composer opens would churn.
+window.addEventListener('resize', ()=>{
+  clearTimeout(window._fitT);
+  window._fitT = setTimeout(()=>{
+    if(mode==='term' && fitted && lastFit && fitBody().cols !== lastFit.cols)
+      autoFit();
+  }, 300);
+});
+// bfcache: pagehide releases the fit, pageshow on return re-acquires it.
+window.addEventListener('pagehide', releaseFit);
+window.addEventListener('pageshow', ()=>{ if(mode==='term') autoFit(); });
 
 // ---- car mode -------------------------------------------------------------
 // A phone mounted on a dash, driver not reading it: the whole page reduces
@@ -4605,7 +4699,7 @@ document.addEventListener('visibilitychange', ()=>{
     loadPanes();
     if(appSection==='inbox' || appSection==='butler' || remoteVisible() && mode==='ov' || carMode) loadOverview();
     if(appSection==='butler') loadChat();
-    if(mode==='term' && !$('#remoteArea').hidden)loadOut();
+    if(mode==='term' && !$('#remoteArea').hidden){ autoFit(); loadOut(); }
   }
 });
 </script>

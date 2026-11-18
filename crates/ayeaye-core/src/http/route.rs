@@ -23,6 +23,8 @@ pub enum Route {
     Panes,
     /// One pane's terminal view: the whole screen text.
     Pane,
+    /// Hold a pane at the phone's size, or give it back.
+    Resize,
     /// The question one pane is stopped on, if it is stopped on one.
     Prompt,
     /// One key, pressed in one pane.
@@ -90,6 +92,9 @@ const PANES: &str = "/api/panes";
 /// `/api/panes` are different endpoints and neither is a prefix of the other as
 /// far as this table is concerned.
 const PANE: &str = "/api/pane";
+
+/// A phone fit. A POST, and gated as every POST is.
+const RESIZE: &str = "/api/resize";
 
 /// The three endpoints a pane at a prompt is answered through. Each is named
 /// here rather than left to the catch-all for the same reason `/api/panes` is:
@@ -211,6 +216,7 @@ pub fn resolve(path: &str, has_token_query: bool) -> Route {
         return match path {
             PANES => Route::Panes,
             PANE => Route::Pane,
+            RESIZE => Route::Resize,
             PROMPT => Route::Prompt,
             ANSWER => Route::Answer,
             SEND => Route::Send,
@@ -259,6 +265,7 @@ pub fn gate(method: &str, route: Route) -> Gate {
         Route::Api
         | Route::Panes
         | Route::Pane
+        | Route::Resize
         | Route::Prompt
         | Route::Answer
         | Route::Send
@@ -459,7 +466,11 @@ mod tests {
         // new endpoint cannot arrive by accident.
         assert_eq!(resolve("/api/pane/extra", false), Route::Api);
         assert_eq!(resolve("/api/panel", false), Route::Api);
-        assert_eq!(resolve("/api/resize", false), Route::Api);
+        assert_eq!(resolve("/api/resizes", false), Route::Api);
+        assert_eq!(resolve("/api/resize", false), Route::Resize);
+        for method in ["GET", "POST"] {
+            assert_eq!(gate(method, Route::Resize), Gate::Token);
+        }
     }
 
     // AYEAYE-51 — starting an agent is a route of its own. It is a POST, which

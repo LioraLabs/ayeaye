@@ -78,6 +78,8 @@ pub struct Tuios {
     latest: Arc<watch::Sender<Option<Arc<Snapshot>>>>,
     /// What [`Tuios::recent_tasks`] last read. Shared by clones.
     tasks: Arc<tokio::sync::Mutex<TasksRead>>,
+    /// The phone fits this daemon holds. Shared by clones.
+    pub fits: Arc<crate::fit::Fits>,
 }
 
 /// Everything the board needs from TuiOS, read together.
@@ -144,6 +146,7 @@ impl Tuios {
             limit: LIMIT,
             latest: Arc::default(),
             tasks: Arc::default(),
+            fits: Arc::default(),
         }
     }
 
@@ -155,6 +158,7 @@ impl Tuios {
             limit,
             latest: Arc::default(),
             tasks: Arc::default(),
+            fits: Arc::default(),
         }
     }
 

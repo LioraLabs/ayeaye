@@ -276,6 +276,7 @@ async fn handle(
         route,
         Route::Answer
             | Route::Send
+            | Route::Resize
             | Route::Spawn
             | Route::Start
             | Route::Kill
@@ -418,6 +419,7 @@ async fn handle(
             ramble(Arc::clone(&settings), &query, body).await
         }
         Route::Send if method == Method::POST => send(&settings, body).await,
+        Route::Resize if method == Method::POST => resize(&settings, body).await,
         Route::Api if method == Method::POST => push_write(&app, uri.path(), body).await,
         // GET only, no HEAD: every other read answers HEAD from its GET
         // handler, but this body never ends, so a HEAD would hold the
@@ -470,6 +472,7 @@ async fn handle(
         // and a method with no route here is the same answer the daemon gives.
         Route::Panes
         | Route::Pane
+        | Route::Resize
         | Route::Prompt
         | Route::Answer
         | Route::Send
@@ -761,6 +764,8 @@ async fn terminal(settings: &Settings, query: &Query) -> Response {
         return json(StatusCode::BAD_REQUEST, r#"{"error":"no pane"}"#);
     };
     if let Some(found) = tuios_agent(settings, asked).await {
+        // Watching the pane is what keeps the phone's fit.
+        settings.tuios.fits.touch(asked);
         return tuios_terminal(settings, found).await;
     }
     json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#)
@@ -796,6 +801,48 @@ async fn tuios_terminal(
         Err(trouble) => {
             eprintln!("ayeaye: {trouble}");
             json_body(refusal(&trouble.to_string()))
+        }
+    }
+}
+
+/// Hold a TuiOS pane at the phone's size (`{pane, cols, rows}`), or give it
+/// its own size back (`{pane, release: true}`). See [`crate::fit`].
+async fn resize(settings: &Settings, body: Body) -> Response {
+    let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY).await else {
+        return refused(StatusCode::BAD_REQUEST, "bad body");
+    };
+    let Ok(asked) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return refused(StatusCode::BAD_REQUEST, "bad json");
+    };
+    let Some(named) = asked.get("pane").and_then(serde_json::Value::as_str) else {
+        return refused(StatusCode::BAD_REQUEST, "no pane");
+    };
+    if asked.get("release").and_then(serde_json::Value::as_bool) == Some(true) {
+        let released = settings.tuios.fits.release(named);
+        return json_body(format!("{{\"ok\":true,\"released\":{released}}}"));
+    }
+    let (Some(cols), Some(rows)) = (
+        asked.get("cols").and_then(serde_json::Value::as_u64),
+        asked.get("rows").and_then(serde_json::Value::as_u64),
+    ) else {
+        return refused(StatusCode::BAD_REQUEST, "bad size");
+    };
+    let agent = match tuios_agent(settings, named).await {
+        Some(Ok(Some(agent))) => agent,
+        Some(Err(trouble)) => return json_body(refusal(&trouble.to_string())),
+        _ => return refused(StatusCode::NOT_FOUND, "no such pane"),
+    };
+    let (cols, rows) = crate::fit::clamp(cols, rows);
+    match settings
+        .tuios
+        .fits
+        .hold(crate::fit::socket(), named, &agent, (cols, rows))
+        .await
+    {
+        Ok(()) => json_body(format!("{{\"ok\":true,\"cols\":{cols},\"rows\":{rows}}}")),
+        Err(why) => {
+            eprintln!("ayeaye: fit: {why}");
+            json_body(refusal(&why))
         }
     }
 }

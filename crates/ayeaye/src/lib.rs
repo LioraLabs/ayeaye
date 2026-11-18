@@ -26,6 +26,7 @@ pub mod crew;
 pub mod dictate;
 pub mod drops;
 pub mod files;
+pub mod fit;
 pub mod health;
 pub mod hub;
 pub mod models;
