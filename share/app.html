@@ -296,6 +296,7 @@
   .ask .q.prose{font:14px/1.45 var(--sans);display:block;overflow:visible;
     -webkit-line-clamp:unset;overflow-wrap:anywhere}
   .ask .q.head{font:600 15px/1.35 var(--sans)}
+  .ask .pv{margin:6px 0 0;font:11px/1.25 var(--mono);color:var(--muted);white-space:pre;overflow-x:auto;max-width:100%}
   .ask .cmd{margin:0 0 10px;padding:9px 10px;border-radius:var(--r-s);
     background:var(--panel2);border:1px solid var(--line2);color:var(--fg);
     font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -714,12 +715,18 @@
      board and car only mean something on the sessions list. */
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   #workHeading{display:flex;flex-wrap:wrap;align-items:center;padding:4px 12px;gap:4px 10px;flex:none;position:relative}
-  #workHeading a{color:var(--blue);font-size:13px;min-height:44px;display:flex;align-items:center}
-  #remoteArea[data-mode=ov] :is(#target,#live),
-  #remoteArea:not([data-mode=ov]) #workHeading :is(select,a){display:none}
-  #remoteArea:not([data-mode=ov]) #target{flex:1}
+  #workHeading>a{color:var(--blue);font-size:13px;min-height:44px;display:flex;align-items:center}
+  /* The sessions list has no conversation bar; a conversation has only it, on one line. */
+  #remoteArea[data-mode=ov] :is(#mOv,#target,#targetPr,#live,#workHeading .tabs),
+  #remoteArea:not([data-mode=ov]) #workHeading>:is(select,a,details){display:none}
+  #remoteArea:not([data-mode=ov]) #workHeading{flex-wrap:nowrap;padding:2px 12px;gap:8px;border-bottom:1px solid var(--line)}
+  #workHeading .back{flex:none;border:0;background:none;color:var(--blue);font-size:13px;font-weight:550;padding:6px 2px;min-height:36px;white-space:nowrap}
+  #remoteArea:not([data-mode=ov]) #target{flex:1;margin:0;border:0;background:none;padding:0;min-height:36px;text-align:left;color:var(--fg);font:600 13.5px var(--sans)}
+  #target[aria-haspopup]{cursor:pointer}
+  #targetPr{flex:none}
+  #targetPr:empty,#live.on{display:none}
   body.compact:has(#draft:focus) :is(header,#spaces){display:none}
-  .mode{min-height:44px;padding:6px 9px}
+  .mode{min-height:32px;padding:2px 8px;font-size:11px;border-radius:6px}
   #ovstatus{position:static;width:auto;height:auto;clip-path:none;color:var(--danger-text);font-size:13px}
   /* The sections live in a popover off the header so they cost no screen height. */
   #spaces.app-nav{inset:56px 12px auto auto;margin:0;min-width:170px;gap:4px;padding:6px;color:var(--fg);background:var(--panel2);border:1px solid var(--line2);border-radius:var(--r-s);box-shadow:0 8px 24px #0006}
@@ -745,52 +752,16 @@
   body.car #spaces,body.car .shell-page,body.car #remoteArea,body.car #recordingDock{display:none}
   @media(max-width:350px){.shell-page{padding-left:12px;padding-right:12px}}
   [data-work-scope]{max-width:145px;min-height:44px;font:13px var(--sans);color:var(--fg);background:var(--panel2);border:1px solid var(--line2);border-radius:6px;padding:0 8px}#workHeading{flex-wrap:wrap} .section-heading{flex-wrap:wrap}
-  /* ---- agent panel: where a TuiOS agent sits (rail, siblings, PR, tree) --- */
-  #agentPanel{flex:none;max-height:42vh;overflow-y:auto;padding:2px 14px 8px;overscroll-behavior:contain}
-  #remoteArea[data-mode=ov] #agentPanel{display:none}
-  /* With a panel, its top line is the only header: the Work tabs sit at its right, the rest of the Work bar goes. */
-  #remoteArea{position:relative}
-  #remoteArea[data-agent-tab]:not([data-mode=ov]) #workHeading{position:absolute;top:2px;right:14px;z-index:2;padding:0}
-  #remoteArea[data-agent-tab]:not([data-mode=ov]) #workHeading>:not(.tabs){display:none!important}
-  #remoteArea[data-agent-tab]:not([data-mode=ov]) #workHeading .tabs{border-radius:8px;padding:1px}
-  #remoteArea[data-agent-tab]:not([data-mode=ov]) #workHeading .mode{min-height:32px;padding:2px 6px;font-size:11px;border-radius:6px}
-  #remoteArea[data-agent-tab]:not([data-mode=ov]) .ap-top{position:sticky;top:0;z-index:1;background:var(--bg0);padding-right:204px}
-  #remoteArea[data-agent-tab]:not([data-mode=ov]) #tx{border-top:1px solid var(--line)}
-  /* A pending prompt is the agent screen (a2/q1): the card takes the room, the transcript waits. */
-  #remoteArea[data-agent-tab=agent] #tx:has(~ #txask.show){display:none}
-  #remoteArea[data-agent-tab=agent] #txask.show{flex:0 1 auto;max-height:none}
-  /* The transcript itself (t1): no prompt pending, so the panel folds to its top line. */
-  #remoteArea[data-mode=tx][data-agent-tab=agent]:not(:has(#txask.show)) #agentPanel>:not(.ap-top){display:none}
-  #remoteArea[data-agent-tab=tree]:not([data-mode=ov]) #agentPanel{flex:1;max-height:none}
-  #remoteArea[data-agent-tab=tree]:not([data-mode=ov]) :is(#out,#tx,#txask){display:none!important}
-  .ap-top{display:flex;align-items:center;gap:8px;min-height:36px;margin:0 -14px;padding-left:14px}
-  .ap-top .back{border:0;background:none;color:var(--blue);font-size:13px;font-weight:550;padding:6px 2px;min-height:36px}
-  .ap-top .where{flex:1;min-width:0;color:var(--faint);font:11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ap-top .tabs .mode{min-height:32px;padding:4px 10px}
-  .ap-sib{margin:0 0 4px 19px;display:flex;align-items:center;gap:4px 10px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;font:11px var(--mono);color:var(--faint);min-height:22px}
-  .ap-sib button{flex:none;display:flex;align-items:center;gap:5px;border:0;background:none;padding:0;min-height:22px;font:inherit;color:var(--muted)}
-  .ap-rail{border-left:2px solid var(--line2);margin:0 0 2px 5px;padding-left:12px;display:flex;flex-direction:column;gap:2px}
-  .ap-rail .ap-a{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;font-size:12.5px;position:relative;min-height:28px;min-width:0}
-  .ap-rail .ap-a::before{content:"";position:absolute;left:-19px;width:8px;height:8px;border-radius:50%;background:var(--bg0);border:2px solid var(--line2)}
-  .ap-rail .ap-a.me .badge{flex:none}
-  .ap-rail .ap-a.me::before{top:10px;border-color:var(--orange);background:var(--orange)}
-  .ap-rail .ap-n{font-weight:600;white-space:nowrap;overflow:hidden;flex:none;max-width:45%;text-overflow:ellipsis;border:0;background:none;color:var(--fg);padding:0;font-size:inherit;text-align:left;min-height:28px}
-  .ap-rail .me .ap-n{color:var(--orange);font-size:15px;font-weight:700}
-  .ap-rail .ap-m{color:var(--faint);font:11px var(--mono);flex:none}
-  .ap-rail .ap-m.tk,.ap-tree .tk{color:var(--blue)}
-  .ap-rail .st{padding:1px 7px;white-space:nowrap}
+  /* ---- where an agent sits: the tree in its sheet --------------------------- */
+  /* A pending question is the agent screen (q1): the card takes the room, the transcript waits. */
+  #remoteArea[data-mode=tx] #tx:has(~ #txask.show){display:none}
+  #remoteArea[data-mode=tx] #txask.show{flex:0 1 auto;max-height:none}
+  .ap-tree .tk{color:var(--blue)}
   .ap-tree .st{flex:none}
-  .ap-rail .ap-a>.pr{margin-left:auto}
   .pr{display:inline-flex;align-items:center;gap:4px;flex:none;font:600 11px/1 var(--mono);padding:4px 7px;border-radius:8px;border:1px solid var(--line2);color:var(--muted);text-decoration:none}
   .pr svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2}
   .pr.open{color:var(--green);border-color:rgba(135,169,135,.4)}
   .pr.merged{color:var(--mauve);border-color:rgba(137,146,167,.45)}
-  .ap-pr{display:flex;align-items:center;gap:10px;margin:0 0 4px;padding:6px 10px;border:1px solid rgba(135,169,135,.35);border-radius:var(--r-m);background:var(--panel2)}
-  .ap-pr>svg{width:18px;height:18px;stroke:var(--green);fill:none;stroke-width:2;flex:none}
-  .ap-pr .t{flex:1;min-width:0}
-  .ap-pr .t b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ap-pr .t span{font:11px var(--mono);color:var(--muted)}
-  .ap-pr a{font-size:12px;font-weight:650;color:var(--green);border:1px solid rgba(135,169,135,.45);border-radius:9px;padding:0 10px;min-height:36px;display:flex;align-items:center;white-space:nowrap;text-decoration:none}
   .ap-tree{border:1px solid var(--line);border-radius:var(--r-l);background:var(--panel2);padding:10px 10px 6px}
   .ap-tree h3{margin:0 2px 6px;font-size:14px;font-weight:650}
   .ap-tree ul{list-style:none;margin:0;padding:0}
@@ -806,10 +777,6 @@
   .ap-tree .l1 .pr,.ap-tree .l1 .age{margin-left:auto}
   .ap-tree .age{flex:none;font-size:10.5px;color:var(--faint)}
   .ap-tree .snip{font:11px var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
-  #quick{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px}
-  #quick button{flex:none;font-size:12.5px;padding:0 11px;min-height:36px;border-radius:10px;border:1px solid var(--line2);background:var(--panel2);color:var(--fg)}
-  #quick button.k{color:var(--muted);font-family:var(--mono);font-size:11.5px}
-  footer.keys-on #quick{display:none}
   /* ---- drops: panel strip, feed, viewer ---------------------------------- */
   .dthumb{position:relative;display:block;overflow:hidden;background:#0d0d0d;border:1px solid var(--line2);border-radius:var(--r-m)}
   .dthumb img,.dthumb video{display:block;width:100%;height:100%;object-fit:cover}
@@ -951,17 +918,17 @@
 </main>
 <section id="remoteArea" aria-label="Conversation remote" hidden>
 <div id="workHeading"><h1 tabindex="-1" class="sr">Work</h1>
+  <button class="back" id="mOv" type="button">‹ sessions</button>
+  <button id="target" type="button"></button>
+  <span id="targetPr"></span>
+  <span id="live"></span>
   <div class="tabs">
-    <button class="mode sel" id="mOv">sessions</button>
     <button class="mode" id="mTerm">terminal</button>
     <button class="mode" id="mTx">transcript</button>
   </div>
-  <span id="target"></span>
-  <span id="live"></span>
   <details id="crewPanel"><summary>crew</summary><div id="crewRows"></div></details>
   <select data-work-scope aria-label="Work host"><option value="">All hosts</option></select><a id="boardlink" href="/board">Open board ↗</a><a id="carlink" href="/?car=1">Car</a>
 </div>
-<section id="agentPanel" aria-label="Where this agent sits" hidden></section>
 <div id="ov">
   <button id="newbtn">+ new agent</button>
   <div id="picker">
@@ -1012,14 +979,6 @@
 
 <div id="msg" role="status" aria-live="polite"></div>
 <footer>
-  <div id="quick" role="group" aria-label="Quick replies">
-    <button type="button" class="k" data-key="enter" aria-label="Press Enter">⏎</button>
-    <button type="button" class="k" data-key="esc" aria-label="Press Escape">esc</button>
-    <button type="button" data-text="continue">continue</button>
-    <button type="button" data-text="retry">retry</button>
-    <button type="button" data-text="commit and push">commit and push</button>
-    <button type="button" class="k" id="quickKeys">keys</button>
-  </div>
   <label id="draftLabel" class="sr" for="draft">Message</label>
   <textarea id="draft" rows="2" spellcheck="true" aria-keyshortcuts="Control+Enter Meta+Enter" title="Enter: new line. Ctrl / ⌘ Enter: send." aria-describedby="draftHint draftError" placeholder="Write a message…"></textarea>
   <div id="draftHint" hidden>Enter for a new line · Ctrl / ⌘ Enter to send</div>
@@ -1165,6 +1124,8 @@ function showSection(next, push=true){
 }
 function openSource(pane, push=true){
   endVoice();
+  // A link (notification, reload) came from no list: ‹ stays on the sessions.
+  if(push) enterFrom();
   appSection='work';
   sel=pane; syncTarget(); renderShell(); setMode('term'); loadOut();
   if(push) history.pushState(null,'','#pane='+encodeURIComponent(pane));
@@ -1181,8 +1142,10 @@ function followLocation(){
 }
 document.querySelectorAll('[data-section]').forEach(a=>a.onclick=event=>{
   if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  // Work again while in Work is its list (‹ may lead to the Inbox); from elsewhere it returns to where Work was.
+  const again = appSection==='work' && a.dataset.section==='work';
   event.preventDefault(); if(a.closest('#spaces')) $('#spaces').hidePopover(); showSection(a.dataset.section);
-  if(a.hasAttribute('data-sessions')) setMode('ov');
+  if(again || a.hasAttribute('data-sessions')) setMode('ov');
 });
 window.addEventListener('popstate',followLocation);
 $('#homeRefresh').onclick=()=>loadOverview();
@@ -1370,6 +1333,11 @@ function renderSheet(id){
   const sibs = (t.siblings||[]).map(i=>overviewCards.get(i)).filter(Boolean).map(c=>esc(agentName(c))+' · '+stateGlyph(c.state)+' '+esc(STATE_LABEL[c.state]||c.state||''));
   if(sibs.length) { const sb = ibEl('div', 'sib'); sb.innerHTML = 'sibling: '+sibs.join('; '); me.append(sb); }
   chain.append(me); box.append(chain);
+  if(agentFamily(p).length > 1){
+    const tree = ibEl('div'); tree.innerHTML = treeHtml(p);
+    tree.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ d.close(); openSource(b.dataset.open); });
+    box.append(tree);
+  }
   if(p.prompt) box.append(buildAskKind(p, p.prompt));
   const go = ibEl('div', 'go');
   [['terminal','term'],['transcript','tx']].forEach(([label, m])=>{
@@ -1378,9 +1346,16 @@ function renderSheet(id){
     go.append(b);
   });
   if(t.pr && webUrl(t.pr.url)){
-    const a = ibEl('a', 'g', `Gitea #${t.pr.number} ↗`); a.href = t.pr.url; a.target = '_blank'; a.rel = 'noopener'; go.append(a);
+    const a = ibEl('a', 'g', `Gitea #${t.pr.number} ↗`); a.href = prHref(t.pr.url); a.target = '_blank'; a.rel = 'noopener'; go.append(a);
   }
   box.append(go);
+  if(dropsFetchedFor!==id){ dropsFetchedFor = id; loadDropsFeed(); }
+  const mine = dropFeed.filter(x=>dropOwner(x)?.id===p.id);
+  if(mine.length){
+    const strip = ibEl('div'); strip.innerHTML = dropStrip(mine);
+    strip.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>openDropViewer(mine, +b.dataset.drop));
+    box.append(strip);
+  }
   d.replaceChildren(box);
 }
 $('#ancestorSheet').addEventListener('click', e=>{ if(e.target === $('#ancestorSheet')) $('#ancestorSheet').close(); });
@@ -2225,7 +2200,7 @@ function syncTarget(){
   $('#target').title = $('#target').textContent;
   if(p) $('#target').innerHTML = stateGlyph(paneStates.get(p.id)) + ' ' + esc(paneLabel(p)) +
     (overviewCards.get(p.id)?.tree?.task?.stage ? ' \u00b7 ' + esc(overviewCards.get(p.id).tree.task.stage) : '');
-  renderAgentPanel();
+  renderConversationBar();
   updateFooter();
   if(crewTarget!==sel) loadCrew();
 }
@@ -2735,6 +2710,7 @@ function buildAskKind(p, prompt){
     s.textContent = sub;
     if(choice){ const k = T('span', 'k', o.key); b.appendChild(k); }
     tx.appendChild(t); if(sub) tx.appendChild(s);
+    if(choice && o.preview) tx.appendChild(T('pre', 'pv', o.preview));
     b.appendChild(tx);
     if(lastPick && lastPick.pane===p.id && lastPick.key===o.key &&
        Date.now()-lastPick.t < 60000) b.classList.add('picked');
@@ -2813,7 +2789,7 @@ function sameHost(left, right){
 // A TuiOS agent's place, from its overview card's `tree`: the ancestry rail,
 // a strip of everyone under the same root, its PR, and the whole tree as a
 // second tab. Cards without a tree get no panel.
-let overviewCards = new Map(), agentTab = 'agent', agentPanelSig = '';
+let overviewCards = new Map();
 const PR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/></svg>';
 function agentName(c, kin){ return c?.name || (kin ? kin.window.slice(0,8) : '?'); }
 // State pill with the task card's stage beside it; the shape is stateGlyph's.
@@ -2825,8 +2801,12 @@ function statePill(state, task){
 }
 // PR links and drop clicks are agent-written: only https becomes a link.
 const webUrl = url => /^https:\/\//i.test(url||'') ? url : '';
+// On Android a PR opens in GitNex (its gitnex://host/path scheme), and in the browser when GitNex is not installed.
+const prHref = url => /Android/.test(navigator.userAgent)
+  ? 'intent://'+url.replace(/^https:\/\//i,'')+'#Intent;scheme=gitnex;S.browser_fallback_url='+encodeURIComponent(url)+';end'
+  : url;
 function prChip(pr){
-  return pr && webUrl(pr.url) ? `<a class="pr ${esc(pr.state||'')}" href="${esc(pr.url)}" target="_blank" rel="noopener" aria-label="pull request ${esc(String(pr.number))}${pr.state?', '+esc(pr.state):''}">${PR_ICON}#${esc(String(pr.number))} ↗</a>` : '';
+  return pr && webUrl(pr.url) ? `<a class="pr ${esc(pr.state||'')}" href="${esc(prHref(pr.url))}" target="_blank" rel="noopener" aria-label="pull request ${esc(String(pr.number))}${pr.state?', '+esc(pr.state):''}">${PR_ICON}#${esc(String(pr.number))} ↗</a>` : '';
 }
 // Everyone under the same root, depth first, children in overview order.
 function agentFamily(me){
@@ -2838,78 +2818,41 @@ function agentFamily(me){
   members.filter(c=>!c.tree.parent || !ids.has(c.tree.parent.id)).forEach(c=>walk(c, 0));
   return order;
 }
-function renderAgentPanel(){
-  const box = $('#agentPanel'), me = overviewCards.get(sel);
-  const t = me?.tree;
-  if(!t){ box.hidden = true; box.replaceChildren(); agentPanelSig = ''; delete $('#remoteArea').dataset.agentTab; return; }
-  const family = agentFamily(me);
-  if(dropsFetchedFor!==sel){ dropsFetchedFor = sel; loadDropsFeed(); }
-  const mine = dropFeed.filter(d=>dropOwner(d)?.id===me.id);
-  // Age and last line only show on the tree tab; leaving them out elsewhere keeps the poll from rebuilding the panel.
-  const sig = JSON.stringify([sel, agentTab, family.map(f=>[f.c.id,f.c.name,f.c.state,f.c.kind,f.c.tree,agentTab==='tree'&&[ago(f.c.age),f.c.last]]), t.ancestors.map(k=>overviewCards.get(k.id)?.state), mine.map(d=>[d.id, dropAge(d)])]);
-  box.hidden = false; $('#remoteArea').dataset.agentTab = agentTab;
-  if(sig === agentPanelSig) return;
-  agentPanelSig = sig;
-  const pos = family.findIndex(f=>f.c.id===me.id)+1;
-  const dup = name => family.filter(f=>f.c.name===name).length>1;
-  const label = c => (dup(c.name) && c.tree.ticket ? c.tree.ticket.split('-').pop()+' ' : '') + agentName(c);
-  const where = [t.project, t.milestone].filter(Boolean).join(' · ') + (family.length>1 ? ` · ${pos} / ${family.length}` : '');
-  // One line on top (a2): up a level, then where. The Work tabs sit over its right end.
-  let html = `<div class="ap-top">${agentTab==='tree' ? '<button class="back" type="button" data-cards>‹ cards</button>' : '<button class="back" type="button" data-tab="tree">‹ tree</button>'}<span class="where">${esc(where)}</span></div>`;
-  if(agentTab==='tree'){
-    const rows = f=>{
-      const c=f.c, tk=c.tree.ticket ? `<span class="tk">${esc(c.tree.ticket)}</span>` : '';
-      // The whole row opens the agent through an overlay button; the PR chip sits above it.
-      return `<div class="row"${c.id===sel?' aria-current="true"':''}><button class="hit" type="button" data-open="${esc(c.id)}" aria-label="open ${esc(agentName(c))}${c.tree.ticket?' '+esc(c.tree.ticket):''}"></button>`+
-        `<span class="l1">${tk}<span class="name">${esc(agentName(c))}</span><span class="badge">${esc(c.kind||c.cmd||'agent')}</span>${c.tree.pr ? prChip(c.tree.pr) : `<span class="age">${esc(ago(c.age)||'')}</span>`}</span>`+
-        `<span class="l2">${statePill(c.state, c.tree.task)}<span class="snip">${esc(c.last||'')}</span></span></div>`;
-    };
-    // Rebuild the nesting from the depth-first order.
-    let out = '<ul>', depth = 0;
-    family.forEach((f, i)=>{
-      if(i){ if(f.depth>depth) out += '<ul>'; else { out += '</li>'; for(; depth>f.depth; depth--) out += '</ul></li>'; } }
-      depth = f.depth; out += '<li>' + rows(f);
-    });
-    out += '</li>' + '</ul></li>'.repeat(depth) + '</ul>';
-    html += `<div class="ap-tree"><h3>${esc(t.milestone || t.project || 'agents')}</h3>${out}</div>`;
-  }else{
-    html += '<div class="ap-rail">' + [...t.ancestors].reverse().map(k=>{
-      const c = overviewCards.get(k.id), at = c?.tree;
-      const m = at?.ticket ? `<span class="ap-m tk">${esc(at.ticket)}</span>` : c?.kind ? `<span class="ap-m">${esc(c.kind)}</span>` : '';
-      return `<div class="ap-a"><button class="ap-n" type="button" data-open="${esc(k.id)}"${c?'':' disabled'}>${esc(agentName(c, k))}</button>${m}${statePill(k.gone ? 'gone' : c?.state, at?.task)}${prChip(at?.pr)}</div>`;
-    }).join('') +
-      `<div class="ap-a me"><span class="ap-n">${esc(agentName(me))}</span><span class="badge">${esc(me.kind||me.cmd||'agent')}</span><span class="badge">tuios</span>${statePill(me.state, t.task)}</div></div>`;
-    // Siblings fold into the rail (a2); the tree tab has everyone else.
-    const sibs = (t.siblings||[]).map(id=>overviewCards.get(id)).filter(Boolean);
-    if(sibs.length) html += `<div class="ap-sib" role="group" aria-label="siblings">sibling:${sibs.map(c=>
-      `<button type="button" data-open="${esc(c.id)}">${stateGlyph(c.state)}${esc(label(c))}</button>`).join('')}</div>`;
-    if(t.pr && webUrl(t.pr.url)){
-      const title = t.task?.title || t.ticket || 'Pull request';
-      html += `<div class="ap-pr">${PR_ICON}<div class="t"><b>#${esc(String(t.pr.number))} ${esc(title)}</b><span>${esc(t.pr.state||'')}</span></div>`+
-        `<a href="${esc(t.pr.url)}" target="_blank" rel="noopener">Gitea ↗</a></div>`;
-    }
-    if(mine.length) html += dropStrip(mine);
-  }
-  box.innerHTML = html;
-  box.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{ agentTab = 'agent'; if(b.dataset.open!==sel) openSource(b.dataset.open); else renderAgentPanel(); });
-  box.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>openDropViewer(mine, +b.dataset.drop));
-  box.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{ agentTab=b.dataset.tab; renderAgentPanel(); });
-  const cards = box.querySelector('[data-cards]'); if(cards) cards.onclick=()=>setMode('ov');
+// Everyone under this agent's root as nested rows, this one marked; a row opens that agent.
+function treeHtml(me){
+  const family = agentFamily(me), t = me.tree;
+  const rows = f=>{
+    const c=f.c, tk=c.tree.ticket ? `<span class="tk">${esc(c.tree.ticket)}</span>` : '';
+    // The whole row opens the agent through an overlay button; the PR chip sits above it.
+    return `<div class="row"${c.id===me.id?' aria-current="true"':''}><button class="hit" type="button" data-open="${esc(c.id)}" aria-label="open ${esc(agentName(c))}${c.tree.ticket?' '+esc(c.tree.ticket):''}"></button>`+
+      `<span class="l1">${tk}<span class="name">${esc(agentName(c))}</span><span class="badge">${esc(c.kind||c.cmd||'agent')}</span>${c.tree.pr ? prChip(c.tree.pr) : `<span class="age">${esc(ago(c.age)||'')}</span>`}</span>`+
+      `<span class="l2">${statePill(c.state, c.tree.task)}<span class="snip">${esc(c.last||'')}</span></span></div>`;
+  };
+  // Rebuild the nesting from the depth-first order.
+  let out = '<ul>', depth = 0;
+  family.forEach((f, i)=>{
+    if(i){ if(f.depth>depth) out += '<ul>'; else { out += '</li>'; for(; depth>f.depth; depth--) out += '</ul></li>'; } }
+    depth = f.depth; out += '<li>' + rows(f);
+  });
+  out += '</li>' + '</ul></li>'.repeat(depth) + '</ul>';
+  return `<div class="ap-tree"><h3>${esc(t.milestone || t.project || 'agents')}</h3>${out}</div>`;
 }
-document.querySelectorAll('#quick [data-key]').forEach(b=>b.onclick=()=>sendKey(b.dataset.key));
-document.querySelectorAll('#quick [data-text]').forEach(b=>b.onclick=async()=>{
-  const pane = sel; if(!pane || b.disabled) return;
-  b.disabled = true;   // one tap, one message
-  try{
-    const r = await fetch('/api/send', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({pane, text:b.dataset.text, enter:true}), signal:AbortSignal.timeout(30000)});
-    const d = await r.json();
-    if(!r.ok || d.error) throw new Error(d.error || 'server refused the message');
-    msg('sent "'+b.dataset.text+'"');
-  }catch(e){ msg('could not send "'+b.dataset.text+'": '+e.message, true); }
-  finally{ b.disabled = false; }
-});
-$('#quickKeys').onclick = ()=> setNav(true);
+
+// One bar for a conversation, the same in terminal and transcript: back to the
+// list it came from, who (a tap opens where it sits), its PR, and the two views.
+let backTo = 'work';
+// ‹ goes back to the list a conversation was opened from; hopping agents inside one keeps it.
+function enterFrom(){ if(appSection!=='work' || mode==='ov') backTo = appSection; }
+function renderConversationBar(){
+  const c = overviewCards.get(sel), t = c?.tree, target = $('#target');
+  $('#mOv').textContent = '\u2039 ' + (backTo==='work' ? 'sessions' : backTo);
+  const pr = prChip(t?.pr);
+  if($('#targetPr').innerHTML !== pr) $('#targetPr').innerHTML = pr;
+  if(t){ target.setAttribute('aria-haspopup', 'dialog'); target.title = 'where '+agentName(c)+' sits'; }
+  else { target.removeAttribute('aria-haspopup'); target.title = ''; }
+}
+$('#target').onclick = ()=>{ if(overviewCards.get(sel)?.tree) openSheet(sel); };
+$('#targetPr').addEventListener('click', ev=>ev.stopPropagation());
 
 // ---- drops: the panel strip, the feed on the Drops page, the full-screen viewer ----
 // A drop belongs to the card whose TuiOS window (or Claude session) it names. Never the
@@ -2993,9 +2936,9 @@ async function loadDropsFeed(){
   }catch(e){
     status.textContent = 'Drops unavailable: '+e.message+(dropFeed.length ? ' Showing the last list.' : ''); status.hidden = false;
   }
-  renderDropsFeed(); renderAgentPanel();
+  renderDropsFeed(); if(sheetId && $('#ancestorSheet').open) renderSheet(sheetId);
 }
-setInterval(()=>{ if(!document.hidden && (appSection==='drops' || (!$('#agentPanel').hidden && remoteVisible()))) loadDropsFeed(); }, 15000);
+setInterval(()=>{ if(!document.hidden && (appSection==='drops' || $('#ancestorSheet').open)) loadDropsFeed(); }, 15000);
 
 function openDropViewer(list, i){
   dropView = {list, i};
@@ -3119,7 +3062,7 @@ async function loadOverview(){
       ? `<span class="cmd">${esc(p.cmd)}</span>` : '';
     el.innerHTML =
       `<div class="top"><span class="who">${esc(paneLabel(p))}</span>`+
-      `${agent}${cmd}`+
+      `${agent}${cmd}${prChip(p.tree?.pr)}`+
       `<span class="when">${ago(p.age)}</span></div>`+
       (st ? `<div class="top" style="margin-top:8px">${st}</div>` : '')+
       (p.last && !p.prompt ? `<div class="snip"></div>` : '');
@@ -3129,7 +3072,7 @@ async function loadOverview(){
 
     // A ticket link inside the card should open the board, not also select
     // the pane underneath it.
-    el.querySelectorAll('a.tick').forEach(a=>
+    el.querySelectorAll('a.tick, a.pr').forEach(a=>
       a.onclick = ev=> ev.stopPropagation());
     const wrap = document.createElement('div');
     wrap.className = 'swipe';
@@ -3288,7 +3231,7 @@ async function answer(pane, opt){
   // select that pane and open the composer ready to say it. A deny has its
   // own hold-for-note, so a tap on it stays on the card.
   if(opt.effect!=='deny' && /differently|tell .* what|type something|chat about/i.test(opt.label||'')){
-    sel = pane.id; syncTarget(); setMode('term'); loadOut(); loadSession();
+    enterFrom(); sel = pane.id; syncTarget(); setMode('term'); loadOut(); loadSession();
     $('#draft').focus();
     msg('tell it what to do — type or talk');
   }else{
@@ -3348,7 +3291,7 @@ async function spawn(p, host){
     await loadPanes();
     // A spoke's merged snapshot can lag its successful spawn response. Pick
     // the returned pane after refreshing so that lag cannot clear it.
-    sel = d.pane; syncTarget(); loadOut();
+    enterFrom(); sel = d.pane; syncTarget(); loadOut();
     // A fresh agent has no transcript yet, so start on the terminal and let
     // the transcript button enable itself once there is something to show.
     await loadSession(); setMode('term');
@@ -3422,7 +3365,6 @@ function setMode(m){
   renderComposer();
   msg('');
   $('#remoteArea').dataset.mode = m;
-  $('#mOv').classList.toggle('sel', m==='ov');
   $('#mTerm').classList.toggle('sel', m==='term');
   $('#mTx').classList.toggle('sel', m==='tx');
   $('#ov').classList.toggle('show', m==='ov');
@@ -4564,7 +4506,7 @@ $('#send').onclick      = () => doSend(false);
 $('#sendEnter').onclick = () => doSend(true);
 $('#discard').onclick   = () => { clearDraft(); msg(''); };
 
-$('#mOv').onclick   = ()=> setMode('ov');
+$('#mOv').onclick   = ()=>{ if(backTo==='work') setMode('ov'); else showSection(backTo); };
 $('#mTerm').onclick = ()=> setMode('term');
 $('#mTx').onclick   = ()=> setMode('tx');
 // Ramble keeps the captured blob until a confirmed save, including retries.

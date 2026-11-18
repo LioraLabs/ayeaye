@@ -108,10 +108,13 @@ try{
   assert.ok(requests.some(r=>r.path==='/api/drop' && r.body==='first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png'),'sharing sends the exact preserved draft');
   assert.equal(requests.filter(r=>r.path==='/api/send').length,keySends,'sharing must not send the draft');
   await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
+  // Work from another section returns to the conversation; ‹ leads back to the Inbox it was opened from.
+  assert.equal(await page.locator('#mOv').textContent(),'‹ inbox');
   assert.equal(await page.locator('#draft').inputValue(),'first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png');
   await page.locator('#talk').click();
   await page.locator('#talklbl').filter({hasText:'Stop dictation'}).waitFor();
-  await page.locator('#mOv').click();
+  // Work again, from inside Work, is the sessions list.
+  await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
   await page.getByRole('button',{name:'open cook:tests, working',exact:true}).click();
   await page.getByLabel('Message cook:tests').waitFor();
   await page.locator('#draft').fill('other target stays untouched');
@@ -218,7 +221,7 @@ try{
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--panel').trim()),'#282727');
   if(shots)await page.screenshot({path:shots+'/board.png'});
   await page.getByRole('link',{name:'Work',exact:true}).click();
-  await page.locator('#mOv').waitFor();
+  await page.locator('#ovlist').waitFor();
   assert.equal(await page.locator('#spaceAgents').getAttribute('aria-current'),'page');
   await page.goto('http://ayeaye.test/?car=1');
   await page.locator('#carLeave').scrollIntoViewIfNeeded();
@@ -228,7 +231,7 @@ try{
   await page.locator('#voiceStart[data-state=listening]').waitFor();
   assert.equal(new URL(page.url()).search,'','talk=1 is dropped so a reload does not re-listen');
   assert.equal(JSON.parse(fs.readFileSync(root+'/share/manifest.webmanifest','utf8')).shortcuts[0].url,'/?talk=1#butler');
-  // A TuiOS agent's place: ancestry rail, sibling strip, PR box, tree tab, quick replies.
+  // A TuiOS agent's place: the conversation bar, and the sheet its name opens.
   const kin=n=>({id:'desk/w'+n,session:'s'+n,gone:false});
   const place=(n,parent,extra)=>({project:'cliban',milestone:'Ship it',ticket:null,parent:parent?kin(parent):null,root:parent?kin(1):null,depth:parent?1:0,ancestors:parent?[kin(parent)]:[],siblings:[],pr:null,task:null,...extra});
   panes.push(
@@ -268,45 +271,56 @@ try{
   assert.equal(await page.locator('#ancestorSheet').isVisible(),false,'Escape closes the sheet');
   ready=[];
   await page.goto('http://ayeaye.test/?pane=desk%2Fw2');
-  const panel=page.locator('#agentPanel');
-  // The transcript (t1) folds the panel to its top line; the rail lives on the other views.
-  await panel.locator('.ap-top').waitFor();
-  assert.equal(await panel.locator('.ap-rail').isVisible(),false,'the transcript takes the full height');
+  // One bar for a conversation, the same in terminal and transcript: ‹, who, PR, the two views.
+  const bar=page.locator('#workHeading'), sheet=page.locator('#ancestorSheet');
+  await bar.getByRole('link',{name:'pull request 62, open'}).waitFor();
+  assert.equal(await page.locator('#mOv').textContent(),'‹ sessions','a link came from no list, so ‹ is the sessions');
+  assert.match(await page.locator('#target').textContent(),/verifier/);
+  const txBar=await bar.boundingBox();
   await page.locator('#mTerm').click();
-  await panel.getByRole('button',{name:'orchestrator',exact:true}).waitFor();
-  assert.match(await panel.locator('.me').textContent(),/verifier.*needs you · verify/);
-  assert.equal(await panel.getByRole('link',{name:'Gitea ↗'}).getAttribute('href'),'https://git.example/o/r/pulls/62');
-  assert.equal(await panel.getByRole('link',{name:'pull request 61, open'}).count(),1,'ancestor PR chip');
-  assert.deepEqual(await page.evaluate(()=>['http://a.test/','HTTPS://a.test/','javascript:x'].map(webUrl)),['','HTTPS://a.test/',''],'only https becomes a link');
-  assert.equal(await panel.locator('.ap-sib button').count(),1,'siblings fold into the rail');
-  assert.equal(await page.locator('#target').isVisible(),false,'the panel line is the only header');
+  assert.equal((await bar.boundingBox()).height,txBar.height,'the bar keeps its size across views');
+  assert.equal(await bar.getByRole('link',{name:'pull request 62, open'}).isVisible(),true,'the PR stays in the bar');
+  assert.equal(await page.locator('#remoteArea .ap-tree, #remoteArea .dtile').count(),0,'nothing sits inline above the views');
   assert.equal(await page.locator('#mTx').isVisible(),true,'terminal / transcript stay one tap away');
-  await page.locator('#quick').getByRole('button',{name:'continue',exact:true}).click();
-  await page.waitForFunction(()=>/sent "continue"/.test(document.querySelector('#msg').textContent));
-  assert.ok(requests.some(r=>r.path==='/api/send' && JSON.parse(r.body).pane==='desk/w2' && JSON.parse(r.body).text==='continue' && JSON.parse(r.body).enter===true),'quick reply sends with Enter');
-  await panel.getByRole('button',{name:'‹ tree'}).click();
-  await panel.getByRole('button',{name:'open implementer'}).click();
+  assert.deepEqual(await page.evaluate(()=>['http://a.test/','HTTPS://a.test/','javascript:x'].map(webUrl)),['','HTTPS://a.test/',''],'only https becomes a link');
+  assert.equal(await page.evaluate(()=>prHref('https://g.test/o/r/pulls/1')),'https://g.test/o/r/pulls/1','off Android a PR link stays https');
+  // The name opens where it sits: the chain, the whole tree, the PR.
+  await page.locator('#target').click();
+  await sheet.locator('.ap-tree').waitFor();
+  assert.match(await sheet.textContent(),/orchestrator[\s\S]*verifier[\s\S]*sibling: implementer/);
+  assert.match(await sheet.locator('.ap-tree [aria-current]').textContent(),/verifier/,'the tree marks this agent');
+  assert.ok(await sheet.getByRole('link',{name:'pull request 61, open'}).count()>=1,'ancestor PR chip');
+  assert.equal(await sheet.getByRole('link',{name:'Gitea #62 ↗'}).getAttribute('href'),'https://git.example/o/r/pulls/62');
+  await page.keyboard.press('Escape');
+  await page.locator('#mOv').click();
+  assert.equal(await page.locator('#ovlist').getByRole('link',{name:'pull request 62, open'}).getAttribute('href'),'https://git.example/o/r/pulls/62','sessions list cards carry the PR badge');
+  await page.getByRole('button',{name:'open s:orchestrator, working',exact:true}).click();
+  await page.locator('#target').click();
+  await sheet.getByRole('button',{name:'open implementer'}).click();
   await page.getByLabel('Message s:implementer').waitFor();
-  await page.locator('#mTerm').click();
-  // Drops: tiles in the owner's panel, the project feed, the viewer, and a reply quote. Drops name another host, so only the window id can match.
-  const dpanel=page.locator('#agentPanel');
-  await dpanel.locator('.dtile').first().waitFor();
-  assert.equal(await dpanel.locator('.dtile').count(),2,'tuios-matched drops show in the owner panel');
-  assert.match(await dpanel.locator('.ap-drops .dh').textContent(),/2 · newest first/);
+  assert.equal(await sheet.isVisible(),false,'opening an agent from the tree closes the sheet');
+  assert.equal(await page.locator('#mOv').textContent(),'‹ sessions','hopping agents keeps where ‹ goes');
+  // Drops: tiles in the owner's sheet, the project feed, the viewer, and a reply quote. Drops name another host, so only the window id can match.
+  await page.locator('#target').click();
+  await sheet.locator('.dtile').first().waitFor();
+  assert.equal(await sheet.locator('.dtile').count(),2,'tuios-matched drops show in the owner sheet');
+  assert.match(await sheet.locator('.ap-drops .dh').textContent(),/2 · newest first/);
+  await page.keyboard.press('Escape');
   await page.goto('http://ayeaye.test/?pane=desk%2Fw2');
-  await page.locator('#mTerm').click();
-  await page.locator('#agentPanel .dtile').first().waitFor();
-  assert.equal(await page.locator('#agentPanel .dtile').count(),1,'a claude-session drop matches the short agent id');
-  await page.locator('#agentPanel .dtile').first().click();
+  await page.locator('#target[aria-haspopup]').click();
+  await sheet.locator('.dtile').first().waitFor();
+  assert.equal(await sheet.locator('.dtile').count(),1,'a claude-session drop matches the short agent id');
+  await sheet.locator('.dtile').first().click();
   await page.locator('#dropViewer[open]').waitFor();
   await page.locator('#dropViewer [data-act=reply]').click();
   assert.equal(await page.locator('#draft').inputValue(),'> drop: clip 41/41 forge tests pass.\n','a text drop is quoted by its text');
   await page.locator('#draft').fill('');
   await page.goto('http://ayeaye.test/?pane=desk%2Fw1');
-  await page.locator('#mTerm').click();
-  await page.locator('#agentPanel .ap-rail').waitFor();
+  await page.locator('#target[aria-haspopup]').click();
+  await sheet.locator('.ap-tree').waitFor();
   await page.waitForTimeout(300);
-  assert.equal(await page.locator('#agentPanel .ap-drops').count(),0,'another agent panel shows none');
+  assert.equal(await sheet.locator('.ap-drops').count(),0,'another agent sheet shows none');
+  await page.keyboard.press('Escape');
   await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.locator('#dropsFeedList .df-row').first().waitFor();
   const chip=n=>page.locator('#dropsFilters button').filter({hasText:n});

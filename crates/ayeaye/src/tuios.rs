@@ -80,6 +80,8 @@ pub struct Tuios {
     tasks: Arc<tokio::sync::Mutex<TasksRead>>,
     /// The phone fits this daemon holds. Shared by clones.
     pub fits: Arc<crate::fit::Fits>,
+    /// Where claude transcripts are, for a question the screen lost.
+    transcripts: crate::session::Agents,
 }
 
 /// Everything the board needs from TuiOS, read together.
@@ -116,6 +118,8 @@ const COALESCE: Duration = Duration::from_millis(100);
 const COALESCE_CAP: Duration = Duration::from_secs(1);
 /// How long the follower waits before it subscribes again.
 const RESTART: Duration = Duration::from_secs(3);
+/// How much of a transcript's end is searched for an unanswered question.
+const TRANSCRIPT_TAIL: u64 = 512 * 1024;
 /// How long `respond` waits for the pane to move on: under [`LIMIT`].
 const RESPOND_WAIT_MS: &str = "3000";
 
@@ -147,6 +151,7 @@ impl Tuios {
             latest: Arc::default(),
             tasks: Arc::default(),
             fits: Arc::default(),
+            transcripts: crate::session::Agents::here(),
         }
     }
 
@@ -159,6 +164,7 @@ impl Tuios {
             latest: Arc::default(),
             tasks: Arc::default(),
             fits: Arc::default(),
+            transcripts: crate::session::Agents::under("/nonexistent"),
         }
     }
 
@@ -221,6 +227,23 @@ impl Tuios {
     pub async fn capture(&self, agent: &Agent) -> Result<String, Trouble> {
         self.ask(&["capture-pane", "-s", &agent.session, "-w", &agent.window])
             .await
+    }
+
+    /// What the terminal view shows: the screen and the scrollback above it, in colour.
+    // shortcut: resends all 500 lines (~36 KB) every poll; bring back a diff if the phone's data use matters.
+    pub async fn view(&self, agent: &Agent) -> Result<String, Trouble> {
+        self.ask(&[
+            "capture-pane",
+            "-s",
+            &agent.session,
+            "-w",
+            &agent.window,
+            "--ansi",
+            "--scrollback",
+            "--lines",
+            "500",
+        ])
+        .await
     }
 
     /// Type text into the agent's window. No shell: the text is one argv word.
@@ -290,7 +313,27 @@ impl Tuios {
                 "--json",
             ])
             .await?;
-        core::prompt(&said, attention).map_err(Trouble::Unreadable)
+        let asked = self.pending_questions(agent).await;
+        core::prompt(&said, attention, asked.as_ref()).map_err(Trouble::Unreadable)
+    }
+
+    /// The questions of an AskUserQuestion the agent's claude transcript has
+    /// not answered, read from the transcript's tail.
+    async fn pending_questions(&self, agent: &Agent) -> Option<ayeaye_core::json::Value> {
+        let id = agent.agent_session_id.clone()?;
+        let transcripts = self.transcripts.clone();
+        tokio::task::spawn_blocking(move || {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut file = std::fs::File::open(transcripts.transcript(&id)?).ok()?;
+            let len = file.metadata().ok()?.len();
+            file.seek(SeekFrom::Start(len.saturating_sub(TRANSCRIPT_TAIL)))
+                .ok()?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).ok()?;
+            core::pending_questions(&String::from_utf8_lossy(&bytes))
+        })
+        .await
+        .ok()?
     }
 
     /// Choose option `n` of the prompt `prompt_id`. TuiOS refuses when the
