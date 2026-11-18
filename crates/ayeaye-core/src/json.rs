@@ -1198,7 +1198,7 @@ mod tests {
     }
 
     // AYEAYE-51 — every refusal answers in the one shape the page reads. The
-    // reason often quotes what tmux said, and what tmux said is not a string
+    // reason often quotes what the backend said, and what it said is not a string
     // literal somebody chose — so it goes through the escaping like any other
     // text, or the first refusal mentioning a quoted path is a body nothing
     // can parse.

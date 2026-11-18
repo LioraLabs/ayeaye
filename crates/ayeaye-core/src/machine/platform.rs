@@ -768,11 +768,10 @@ mod tests {
         assert!(!distro(fixture!("os-release/debian-12")).immutable);
     }
 
-    // AYEAYE-60 — a family names the candidates and PATH decides. The
-    // fixtures under tests/fixtures/pkg-commands pin which tool each family's
-    // generated command line is built around.
+    // AYEAYE-60 — a family names the candidates and PATH decides. The inline
+    // corpus names which tool each family is built around.
     #[test]
-    fn each_family_reaches_for_the_tool_its_pkg_command_fixture_names() {
+    fn each_family_reaches_for_the_tool_its_corpus_names() {
         let corpus: &[(Family, &[&str], &str)] = &[
             (Family::Debian, &["apt-get"], "apt-get"),
             (Family::Fedora, &["dnf", "yum"], "dnf"),

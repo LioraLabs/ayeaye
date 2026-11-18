@@ -81,7 +81,7 @@ async fn message(settings: &Settings, query: Option<&str>) -> (StatusCode, Strin
 /// The row a reference names, read out of the file, as the response body.
 ///
 /// The seam a test drives: a path, a kind and a reference in, a body or
-/// nothing out, with no tmux and no session resolution anywhere near it.
+/// nothing out, with no TuiOS and no session resolution anywhere near it.
 /// Public for exactly that reason.
 pub fn one_row(path: &str, kind: Kind, reference: &str) -> Option<String> {
     let (line, item) = transcript::reference(reference)?;

@@ -239,7 +239,7 @@ struct Pending {
     question: String,
     options: Vec<Choice>,
     risk: String,
-    /// TuiOS's prompt id; tmux prompts have none.
+    /// TuiOS's prompt id.
     #[serde(default)]
     id: Option<String>,
 }
@@ -474,9 +474,9 @@ mod tests {
         assert_eq!(gist("\n  Run it?  \nmore"), "Run it?");
     }
 
-    const LABEL: &str = "codex agent in ayeaye session, window 1, ~/dev/ayeaye";
+    const LABEL: &str = "codex agent x in ayeaye session, ~/dev/ayeaye";
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"archbtw/%3","session":"ayeaye","window":"1","name":"x","cmd":"node","active":true,"kind":"codex","state":null}]}"#;
+        {"id":"archbtw/%3","session":"ayeaye","name":"x","cmd":"node","active":true,"kind":"codex","state":null}]}"#;
     const VOICE: &str = r#"{"prompt":{"question":"Run cargo test?\nsecond line","options":[{"key":"1","label":"Yes"},{"key":"2","label":"No"}],"risk":"voice"}}"#;
     const DESK: &str = r#"{"prompt":{"question":"rm -rf /?","options":[{"key":"1","label":"Yes"}],"risk":"desk"}}"#;
     const NO_PROMPT: &str = r#"{"prompt":null}"#;
@@ -487,7 +487,7 @@ mod tests {
 
     fn pane() -> Target {
         Target {
-            id: "pane:ayeaye:1.3".into(),
+            id: "pane:ayeaye:%3".into(),
             kind: "pane".into(),
             label: LABEL.into(),
         }

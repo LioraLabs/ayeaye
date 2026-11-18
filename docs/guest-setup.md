@@ -14,7 +14,7 @@ Two values come from whoever runs the llama-swap. Get them before starting:
 
 ## Ground rules for the agent
 
-- Run only ayeaye's own verbs plus read-only probes. ayeaye detects tmux,
+- Run only ayeaye's own verbs plus read-only probes. ayeaye detects TuiOS,
   Tailscale, and coding agents; it configures none of them.
 - Three actions change something beyond this user's home directory and need
   the human's explicit yes each time: installing a package, running
@@ -33,10 +33,10 @@ Supported: Linux or macOS, x86-64 or arm64. Windows is not supported.
 Confirm what is here:
 
 ```sh
-command -v tmux curl ffmpeg tailscale claude codex
+command -v tuios curl ffmpeg tailscale claude codex
 ```
 
-- `tmux` is required. ayeaye reads agents through tmux panes.
+- `tuios` is required. ayeaye reads agents through TuiOS windows.
 - `curl` is required. ayeaye makes its own requests with it.
 - `ffmpeg` is required for voice, not for anything else.
 - `tailscale` is how the phone reaches this machine. Ask the human to install
@@ -180,12 +180,8 @@ Delete the file afterwards. The same token is what a second device would use.
 
 ## 7. Run an agent it can see
 
-Agents must run inside tmux:
-
-```sh
-tmux new -s work
-claude
-```
+Agents must run inside a TuiOS window: start TuiOS, then run `claude` or
+`codex` in a window.
 
 The phone's sessions view shows the pane within a few seconds. Tap it for the
 live terminal or the transcript. Dictation records on the phone, transcribes

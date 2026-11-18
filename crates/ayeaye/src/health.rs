@@ -102,7 +102,6 @@ impl<R: Runner> Asking<'_, R> {
         self.sweep_stale_secret();
 
         report.record(self.service_check());
-        report.record(self.tmux_check());
         report.record(self.tuios_check());
         report.record(self.backend_check(curl));
         for peer in self.peers.iter().filter(|peer| !peer.is_here()) {
@@ -226,19 +225,7 @@ impl<R: Runner> Asking<'_, R> {
         }
     }
 
-    /// The terminal multiplexer: verified, and never installed.
-    fn tmux_check(&self) -> Check {
-        let present = self.captured.has("tmux");
-        Check {
-            name: "tmux",
-            claim: "tmux, which ayeaye reads your agents through".to_string(),
-            verdict: health::tmux(present),
-            detail: (!present).then(|| self.captured.install_hint(&["tmux"]).join("; ")),
-            explains_itself: false,
-        }
-    }
-
-    /// TuiOS, which ayeaye reads agents from when it is there.
+    /// TuiOS, which ayeaye reads every agent through.
     fn tuios_check(&self) -> Check {
         let installed = self.captured.has("tuios");
         let said = installed
@@ -253,10 +240,10 @@ impl<R: Runner> Asking<'_, R> {
         let verdict = health::tuios(installed, version);
         Check {
             name: "tuios",
-            claim: "tuios, which ayeaye can read agents from".to_string(),
+            claim: "tuios, which ayeaye reads your agents through".to_string(),
             verdict,
             detail: match (installed, version) {
-                (false, _) => Some("tuios is not installed".to_string()),
+                (false, _) => Some(format!("tuios is not installed; install the pinned release, {}, and ayeaye reads your agents through it", ayeaye_core::tuios::PINNED)),
                 (true, Some(found)) if verdict != Verdict::Passed => Some(format!(
                     "ayeaye is pinned to tuios {}; this machine has {found}",
                     ayeaye_core::tuios::PINNED
@@ -888,7 +875,7 @@ mod tests {
     // mark, from either side.
     #[test]
     fn a_machine_with_no_curl_reports_unknown_and_never_ok() {
-        let captured = machine_with(&["tmux"]);
+        let captured = machine_with(&[]);
         let report = asking(&captured, Answers::default()).run();
         for name in ["local", "auth", "authorised"] {
             assert_eq!(
@@ -907,15 +894,10 @@ mod tests {
             );
         }
         assert_eq!(report.outcome(), StepOutcome::Unfinished);
-        assert_eq!(
-            verdict(&report, "tmux"),
-            Verdict::Passed,
-            "that one is a PATH lookup"
-        );
 
         // And the other side of the same coin: what *was* asked for on a
         // machine with no curl is unknown, never skipped, and never absent.
-        let with_board = machine_with(&["tmux", "cliban"]);
+        let with_board = machine_with(&["cliban"]);
         let mut exposed = asking(&with_board, Answers::default());
         exposed.allowed_hosts = vec!["box.example".to_string()];
         exposed.loopback_only = false;
@@ -933,7 +915,7 @@ mod tests {
     // not start a curl to be told there is no curl.
     #[test]
     fn with_no_curl_no_request_is_attempted() {
-        let captured = machine_with(&["tmux"]);
+        let captured = machine_with(&[]);
         let asked = asking(&captured, Answers::default());
         let ran = {
             let report = asked.run();
@@ -951,7 +933,7 @@ mod tests {
     // computer, and it is the only thing that fails the step outright.
     #[test]
     fn a_200_to_an_unauthenticated_request_fails_the_whole_step() {
-        let captured = machine_with(&["curl", "tmux"]);
+        let captured = machine_with(&["curl"]);
         let report = asking(
             &captured,
             Answers::default().to("/api/overview", true, "200").to(
@@ -1109,35 +1091,6 @@ mod tests {
         }
     }
 
-    // AYEAYE-62 — a missing tmux is a failure with the command for this platform
-    // attached, and the command is never run. That is the whole of the
-    // acceptance criterion.
-    #[test]
-    fn a_missing_multiplexer_carries_the_command_and_never_runs_it() {
-        let captured = machine_with(&["curl"]);
-        let asked = asking(&captured, Answers::default().to("curl", true, "200"));
-        let report = asked.run();
-        let check = report
-            .checks
-            .iter()
-            .find(|check| check.name == "tmux")
-            .expect("a tmux check");
-        assert_eq!(check.verdict, Verdict::Failed);
-        assert!(
-            check
-                .detail
-                .as_deref()
-                .is_some_and(|detail| detail.contains("tmux")),
-            "{check:?}"
-        );
-        for argv in asked.runner.ran.borrow().iter() {
-            assert!(
-                !argv.iter().any(|word| word == "install"),
-                "setup verifies the multiplexer and never installs it: {argv:?}"
-            );
-        }
-    }
-
     // AYEAYE-62 — a curl that could not run is not a status. Parsing one out of
     // a failed request would turn "nothing answered" into whatever digits were
     // lying in the output, and the whole floor of this step is that no answer is
@@ -1206,7 +1159,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // tuios is optional (skipped when absent) and pinned: another
+    // tuios is required (an absent one fails) and pinned: another
     // version is unknown, which warns and exits unfinished.
     #[test]
     fn tuios_passes_on_the_pinned_version_and_warns_on_another() {
@@ -1232,7 +1185,7 @@ mod tests {
         let absent = machine_with(&[]);
         assert_eq!(
             verdict(&asking(&absent, Answers::default()).run(), "tuios"),
-            Verdict::Skipped
+            Verdict::Failed
         );
     }
 
@@ -1243,7 +1196,6 @@ mod tests {
     fn every_check_reaches_the_report_on_both_paths() {
         let expected = [
             "service",
-            "tmux",
             "tuios",
             "backend",
             "local",
@@ -1281,7 +1233,7 @@ mod tests {
 
     #[test]
     fn configured_peers_each_get_one_ordered_authenticated_check() {
-        let captured = machine_with(&["curl", "tmux", "codex"]);
+        let captured = machine_with(&["curl", "codex"]);
         let peers = vec![
             Peer::here(HostName::new("hub").unwrap()),
             Peer::over(

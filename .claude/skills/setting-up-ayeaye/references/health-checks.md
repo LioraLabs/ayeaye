@@ -41,10 +41,11 @@ service manager — not broken; `ayeaye serve` by hand is a supported life, and
 `ayeaye service status` prints the exact commands for it. `unknown`: a manager
 that could not be addressed (a Mac whose launchd domain would not answer).
 
-**tmux** — *what ayeaye reads your agents through.*
-`FAILED`: not on PATH. The detail line is the install command for this
-platform; installing a package is the user's consent to get, then theirs or
-yours with a yes. Nothing else works until this does.
+**tuios** — *what ayeaye reads your agents through.*
+`FAILED`: not on PATH. The detail line names the pinned release to install;
+installing it is the user's call. Nothing else works until this does.
+`unknown`: tuios is there but is not the pinned release (or its version could
+not be read) — ayeaye was written against the pinned one, so this warns.
 
 **backend** — *the llama-swap serving the two models dictation needs.*
 This replaced the old **acceleration** check, which asked what this build could

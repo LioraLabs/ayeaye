@@ -1,6 +1,6 @@
 //! File references and previews — the half that touches the machine.
 //!
-//! Everything here asks tmux where a pane is working, asks git what that
+//! Everything here asks TuiOS where a pane is working, asks git what that
 //! repository tracks, or opens a file. What any of it *means* — which tracked
 //! file a reference names, how much of it a preview may carry, what the bodies
 //! look like — is `ayeaye_core::files`, where a test needs no machine.
@@ -27,11 +27,9 @@ use axum::http::StatusCode;
 
 use ayeaye_core::files::{self, Candidate, Kind, MAX_IMAGE_PREVIEW_BYTES, MAX_TEXT_SCAN_BYTES};
 use ayeaye_core::json;
-use ayeaye_core::peer::PaneId;
 
 use crate::command;
 use crate::config::Settings;
-use crate::server::local_pane;
 
 /// How long git gets to name the repository root.
 const ROOT_LIMIT: Duration = Duration::from_secs(5);
@@ -83,10 +81,7 @@ pub async fn resolve(settings: &Settings, asked: &json::Value) -> (StatusCode, S
     if wanted.is_empty() {
         return empty();
     }
-    let Some(id) = local_pane(settings, pane).await else {
-        return empty();
-    };
-    let Some(cwd) = working_directory(settings, &id).await else {
+    let Some(cwd) = working_directory(settings, pane).await else {
         return empty();
     };
     let Some(root) = repo_root(&cwd).await else {
@@ -154,10 +149,7 @@ pub async fn preview(settings: &Settings, pane: &str, path: &str, line: &str) ->
     if !files::preview_path_ok(path) {
         return refuse(StatusCode::BAD_REQUEST, "bad path");
     }
-    let Some(id) = local_pane(settings, pane).await else {
-        return refuse(StatusCode::NOT_FOUND, "not found");
-    };
-    let Some(cwd) = working_directory(settings, &id).await else {
+    let Some(cwd) = working_directory(settings, pane).await else {
         return refuse(StatusCode::NOT_FOUND, "not found");
     };
     let Some(root) = repo_root(&cwd).await else {
@@ -303,21 +295,12 @@ fn read_up_to(file: &mut File, limit: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-/// Where one pane is working right now, as tmux reports it.
-async fn working_directory(settings: &Settings, id: &PaneId) -> Option<String> {
-    let said = settings
-        .tmux
-        .ask(&[
-            "display-message",
-            "-p",
-            "-t",
-            id.pane(),
-            "#{pane_current_path}",
-        ])
-        .await
-        .ok()?;
-    let cwd = said.trim();
-    (!cwd.is_empty()).then(|| cwd.to_string())
+/// Where one TuiOS agent is working, as TuiOS reports it.
+async fn working_directory(settings: &Settings, pane: &str) -> Option<String> {
+    match crate::tuios::resolve(settings, pane).await {
+        crate::tuios::Named::Window(Ok(Some(agent))) if !agent.cwd.is_empty() => Some(agent.cwd),
+        _ => None,
+    }
 }
 
 /// The root of the repository the pane is working in, or `None` for a pane

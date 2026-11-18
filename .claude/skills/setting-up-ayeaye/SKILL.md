@@ -22,7 +22,7 @@ same commands they would type. Two ground rules govern every step:
   itself a question, so it simply reports that it had nobody to ask.
 
 The binary *detects and verifies* network exposure, reverse proxies, mesh
-networks, coding agents, and tmux — it configures none of them. This skill
+networks, coding agents, and tuios — it configures none of them. This skill
 keeps the same boundary: the user's network and packages change only by the
 user's hand or explicit say-so, and every file edit is shown first.
 

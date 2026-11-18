@@ -248,11 +248,14 @@ mod tests {
         assert!(
             hub.event(
                 &spoke_name(),
-                "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/%1\"}]}\n\n",
+                "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/00000001-0000-0000-0000-000000000000\"}]}\n\n",
             )
             .unwrap()
         );
-        assert_eq!(hub.hosts()[0].panes, [r#"{"id":"spoke/%1"}"#]);
+        assert_eq!(
+            hub.hosts()[0].panes,
+            [r#"{"id":"spoke/00000001-0000-0000-0000-000000000000"}"#]
+        );
         assert_eq!(hub.hosts()[0].error, None);
         hub.failed("spoke", "peer connection failed: refused");
         assert!(hub.hosts()[0].panes.is_empty());
@@ -263,11 +266,14 @@ mod tests {
         assert!(
             hub.event(
                 &spoke_name(),
-                "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/%2\"}]}\n\n",
+                "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/00000002-0000-0000-0000-000000000000\"}]}\n\n",
             )
             .unwrap()
         );
-        assert_eq!(hub.hosts()[0].panes, [r#"{"id":"spoke/%2"}"#]);
+        assert_eq!(
+            hub.hosts()[0].panes,
+            [r#"{"id":"spoke/00000002-0000-0000-0000-000000000000"}"#]
+        );
         assert_eq!(hub.hosts()[0].error, None);
     }
 
@@ -276,7 +282,7 @@ mod tests {
         let error = hub()
             .event(
                 &spoke_name(),
-                "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"hub/%1\"}]}\n\n",
+                "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"hub/00000001-0000-0000-0000-000000000000\"}]}\n\n",
             )
             .unwrap_err();
         assert_eq!(error, "peer overview carried a pane for a different host");
@@ -303,7 +309,7 @@ mod tests {
         assert!(
             hub.event(
                 &spoke_name(),
-                "event: snapshot\ndata: {\"host\":\"SPOKE\",\"panes\":[{\"id\":\"SpOkE/%1\"}]}\n\n",
+                "event: snapshot\ndata: {\"host\":\"SPOKE\",\"panes\":[{\"id\":\"SpOkE/00000001-0000-0000-0000-000000000000\"}]}\n\n",
             )
             .unwrap()
         );
@@ -327,8 +333,7 @@ mod tests {
             let request = String::from_utf8_lossy(&request[..read]);
             assert!(request.starts_with("GET /api/events HTTP/1.1\r\n"));
             assert!(request.contains("\r\nX-Voice-Token: shared-secret\r\n"));
-            let body =
-                "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/%1\"}]}\n\n";
+            let body = "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/00000001-0000-0000-0000-000000000000\"}]}\n\n";
             stream
                 .write_all(
                     format!(
@@ -353,7 +358,10 @@ mod tests {
             .unwrap()
         );
         spoke.await.unwrap();
-        assert_eq!(hub.hosts()[0].panes, [r#"{"id":"spoke/%1"}"#]);
+        assert_eq!(
+            hub.hosts()[0].panes,
+            [r#"{"id":"spoke/00000001-0000-0000-0000-000000000000"}"#]
+        );
     }
 
     #[tokio::test]
@@ -364,7 +372,7 @@ mod tests {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut request = [0; 1024];
             assert_ne!(stream.read(&mut request).await.unwrap(), 0);
-            let body = "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/%1\",\"last\":\"café\"}]}\n\n";
+            let body = "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/00000001-0000-0000-0000-000000000000\",\"last\":\"café\"}]}\n\n";
             let split = body.find('é').unwrap() + 1;
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")

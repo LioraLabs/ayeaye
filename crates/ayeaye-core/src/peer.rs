@@ -48,20 +48,19 @@ pub enum BadName {
     HasControl(String),
 }
 
-/// A pane, and the machine it is on: `desktop/%12`.
+/// A pane, and the machine it is on: `desktop/<TuiOS window uuid>`.
 ///
 /// **Local panes are qualified too.** The machine ayeaye runs on is a peer that
 /// happens to need no transport, and naming it means one code path instead of
-/// two — the alternative, a bare `%12` meaning local, puts an `if` in front of
+/// two — the alternative, a bare window id meaning local, puts an `if` in front of
 /// every route for the rest of the project's life.
 ///
-/// The pane half is carried verbatim and is only checked for being a thing that
-/// can live inside a qualified id. Whether it is a *usable tmux target* is a
-/// different question, and it belongs to whoever first sends one to tmux rather
-/// than to the type that federates it — with one warning worth inheriting: the
-/// daemon's defence there is **membership, not syntax**. It checks the id
-/// against the pane list it just read before using it as a target, and a
-/// pattern over the pane half is not a substitute for that.
+/// [`PaneId::parse`] refuses a pane half that is not a TuiOS window id (a uuid),
+/// so an old `%12` never gets in. That is syntax only: whether the window
+/// *exists* is a different question, and it belongs to whoever first sends one
+/// to TuiOS. The daemon's defence there is **membership, not syntax**: it
+/// checks the id against the agent list it just read before using it as a
+/// target, and the shape of the pane half is not a substitute for that.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaneId {
     host: HostName,
@@ -69,7 +68,7 @@ pub struct PaneId {
 }
 
 impl PaneId {
-    /// Qualify a pane id tmux gave us with the machine it came from.
+    /// Qualify a pane id TuiOS gave us with the machine it came from.
     pub fn new(host: HostName, pane: &str) -> Result<PaneId, BadPaneId> {
         let pane = pane.trim();
         if pane.is_empty() {
@@ -84,7 +83,7 @@ impl PaneId {
         })
     }
 
-    /// Read one back, splitting on the **first** separator, which is what the
+    /// Read one off the wire, splitting on the **first** separator, which is what the
     /// multi-host design specifies.
     ///
     /// An id with no separator is refused rather than assumed to be local:
@@ -92,7 +91,11 @@ impl PaneId {
     pub fn parse(text: &str) -> Result<PaneId, BadPaneId> {
         let (host, pane) = text.trim().split_once(SEPARATOR).ok_or(BadPaneId::NoPane)?;
         let host = HostName::new(host).map_err(BadPaneId::BadHost)?;
-        PaneId::new(host, pane)
+        let id = PaneId::new(host, pane)?;
+        if !crate::tuios::is_window_id(id.pane()) {
+            return Err(BadPaneId::NotWindow(id.pane.clone()));
+        }
+        Ok(id)
     }
 
     /// The machine.
@@ -100,7 +103,7 @@ impl PaneId {
         &self.host
     }
 
-    /// The pane, as tmux spells it.
+    /// The pane, as TuiOS spells it.
     pub fn pane(&self) -> &str {
         &self.pane
     }
@@ -120,6 +123,8 @@ pub enum BadPaneId {
     BadHost(BadName),
     /// The pane half carries a control character.
     HasControl(String),
+    /// The pane half is not a TuiOS window id (an old `%7` lands here).
+    NotWindow(String),
 }
 
 /// How a peer is reached.
@@ -330,13 +335,27 @@ mod tests {
     // the split is on the separator and nothing else.
     #[test]
     fn a_pane_id_is_qualified_and_reads_back_as_its_two_halves() {
-        let id = PaneId::new(host("desktop"), "%12").expect("a pane id");
-        assert_eq!(id.qualified(), "desktop/%12");
-        assert_eq!(PaneId::parse("desktop/%12"), Ok(id));
+        let id = PaneId::new(host("desktop"), "aaaaaaaa-1111-2222-3333-444444444444")
+            .expect("a pane id");
+        assert_eq!(
+            id.qualified(),
+            "desktop/aaaaaaaa-1111-2222-3333-444444444444"
+        );
+        assert_eq!(
+            PaneId::parse("desktop/aaaaaaaa-1111-2222-3333-444444444444"),
+            Ok(id)
+        );
 
-        let spaced = PaneId::new(host("Alex's Mac"), "%3").expect("a pane id");
-        assert_eq!(spaced.qualified(), "Alex's Mac/%3");
-        assert_eq!(PaneId::parse("Alex's Mac/%3"), Ok(spaced));
+        let spaced = PaneId::new(host("Alex's Mac"), "bbbbbbbb-1111-2222-3333-444444444444")
+            .expect("a pane id");
+        assert_eq!(
+            spaced.qualified(),
+            "Alex's Mac/bbbbbbbb-1111-2222-3333-444444444444"
+        );
+        assert_eq!(
+            PaneId::parse("Alex's Mac/bbbbbbbb-1111-2222-3333-444444444444"),
+            Ok(spaced)
+        );
     }
 
     // AYEAYE-43 — the split is on the *first* separator, which is what the
@@ -345,10 +364,12 @@ mod tests {
     // which is not a name any peer can be registered under.
     #[test]
     fn a_qualified_id_splits_on_the_first_separator() {
-        let id = PaneId::parse("a/b/%12").expect("the first separator ends the host");
-        assert_eq!(id.host().as_str(), "a");
-        assert_eq!(id.pane(), "b/%12");
-        assert_eq!(id.qualified(), "a/b/%12");
+        // The rest after the first separator is carried whole, so it is the whole
+        // `b/aaaaaaaa-1111-2222-3333-444444444444` that is judged and refused.
+        assert_eq!(
+            PaneId::parse("a/b/aaaaaaaa-1111-2222-3333-444444444444").unwrap_err(),
+            BadPaneId::NotWindow("b/aaaaaaaa-1111-2222-3333-444444444444".to_string())
+        );
     }
 
     // AYEAYE-43 — a bare pane id names no machine. Refused rather than assumed
@@ -356,7 +377,10 @@ mod tests {
     // delete, and it would come back the first time a spoke's id was mishandled.
     #[test]
     fn a_bare_pane_id_is_refused_rather_than_assumed_local() {
-        assert_eq!(PaneId::parse("%12").unwrap_err(), BadPaneId::NoPane);
+        assert_eq!(
+            PaneId::parse("aaaaaaaa-1111-2222-3333-444444444444").unwrap_err(),
+            BadPaneId::NoPane
+        );
         assert_eq!(PaneId::parse("desktop/").unwrap_err(), BadPaneId::NoPane);
         assert_eq!(PaneId::parse("").unwrap_err(), BadPaneId::NoPane);
         assert_eq!(
@@ -366,6 +390,15 @@ mod tests {
         assert_eq!(
             PaneId::new(host("desktop"), "%1\n2").unwrap_err(),
             BadPaneId::HasControl("%1\n2".to_string())
+        );
+    }
+
+    // An id from before TuiOS (`%7`) is no longer a pane: ids are window uuids.
+    #[test]
+    fn a_percent_pane_id_is_refused() {
+        assert_eq!(
+            PaneId::parse("host/%7").unwrap_err(),
+            BadPaneId::NotWindow("%7".to_string())
         );
     }
 
@@ -443,17 +476,29 @@ mod tests {
         ])
         .expect("a deployment");
 
-        let (peer, id) = registry.route("gpu-box/%3").expect("a registered machine");
+        let (peer, id) = registry
+            .route("gpu-box/bbbbbbbb-1111-2222-3333-444444444444")
+            .expect("a registered machine");
         assert_eq!(peer.name().as_str(), "gpu-box");
-        assert_eq!(id.pane(), "%3");
-        assert!(registry.route("desktop/%12").expect("here too").0.is_here());
+        assert_eq!(id.pane(), "bbbbbbbb-1111-2222-3333-444444444444");
+        assert!(
+            registry
+                .route("desktop/aaaaaaaa-1111-2222-3333-444444444444")
+                .expect("here too")
+                .0
+                .is_here()
+        );
 
         assert_eq!(
-            registry.route("laptop/%1").unwrap_err(),
+            registry
+                .route("laptop/aaaaaaaa-1111-2222-3333-444444444444")
+                .unwrap_err(),
             Unroutable::NoSuchHost("laptop".to_string())
         );
         assert_eq!(
-            registry.route("%12").unwrap_err(),
+            registry
+                .route("aaaaaaaa-1111-2222-3333-444444444444")
+                .unwrap_err(),
             Unroutable::NotAnId(BadPaneId::NoPane)
         );
 
@@ -462,7 +507,7 @@ mod tests {
         // lookup were exact, the collision rule would be refusing lists it then
         // could not route anyway.
         let (shouted, _) = registry
-            .route("GPU-Box/%3")
+            .route("GPU-Box/bbbbbbbb-1111-2222-3333-444444444444")
             .expect("one machine, either case");
         assert_eq!(shouted.name().as_str(), "gpu-box");
         assert_eq!(

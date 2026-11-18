@@ -112,7 +112,7 @@ def pick(rng, pool, lo, hi):
 
 
 def sample_world(pools, rng):
-    """A random board, tmux and homelab, as the router's targets plus what each sounds like."""
+    """A random board, agents and homelab, as the router's targets plus what each sounds like."""
     projects = pick(rng, pools["projects"], 5, 14)
     targets, spoken = {}, {k: [] for k in KINDS if k != "issue_title"}
     issues = []

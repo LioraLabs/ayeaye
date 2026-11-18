@@ -55,19 +55,24 @@ impl Target {
         }
     }
 
-    /// `pane:session:window.N`, with `@host` on a satellite's pane, where `N`
-    /// is tmux's `%id` pane number (not `pane_index`); labelled `what in session session, window W`,
-    /// plus `, on host` for a satellite. `what` is e.g. `claude agent`.
-    pub fn pane(host: Option<&str>, session: &str, window: &str, pane: &str, what: &str) -> Target {
-        let number = pane.trim_start_matches('%');
+    /// `pane:session:window`, with `@host` on a satellite's pane, where `window`
+    /// is the agent's TuiOS window id; labelled `what name in session session`,
+    /// plus `, on host` for a satellite. `what` is e.g. `claude agent`, and
+    /// `name` the agent's TuiOS name (empty when it has none).
+    pub fn pane(host: Option<&str>, session: &str, name: &str, window: &str, what: &str) -> Target {
         let (at, on) = match host {
             Some(host) => (format!("@{host}"), format!(", on {host}")),
             None => (String::new(), String::new()),
         };
+        let name = if name.is_empty() {
+            String::new()
+        } else {
+            format!(" {name}")
+        };
         Target {
-            id: format!("{PANE}:{session}:{window}.{number}{at}"),
+            id: format!("{PANE}:{session}:{window}{at}"),
             kind: PANE.into(),
-            label: format!("{what} in {session} session, window {window}{on}"),
+            label: format!("{what}{name} in {session} session{on}"),
         }
     }
 
@@ -1220,21 +1225,18 @@ mod tests {
         assert_eq!(candidate_names(&issue), ["PROJ-4", "Fix: the pan"]);
         assert_eq!(spoken(&issue), "PROJ-4: Fix: the pan");
 
-        let pane = Target::pane(None, "deadwood", "4", "%12", "codex agent");
-        assert_eq!(pane.id, "pane:deadwood:4.12");
-        assert_eq!(pane.label, "codex agent in deadwood session, window 4");
+        let pane = Target::pane(None, "deadwood", "x", "w12", "codex agent");
+        assert_eq!(pane.id, "pane:deadwood:w12");
+        assert_eq!(pane.label, "codex agent x in deadwood session");
         assert_eq!(candidate_names(&pane)[0], "deadwood");
         let utt = normalise("tell the deadwood codex to rebase");
         assert!(
             score(&utt, &[], &pane) > 0.85,
-            "session, command and window all count"
+            "session and command both count"
         );
-        let remote = Target::pane(Some("workmac"), "loom", "2", "%3", "claude agent");
-        assert_eq!(remote.id, "pane:loom:2.3@workmac");
-        assert_eq!(
-            remote.label,
-            "claude agent in loom session, window 2, on workmac"
-        );
+        let remote = Target::pane(Some("workmac"), "loom", "", "w3", "claude agent");
+        assert_eq!(remote.id, "pane:loom:w3@workmac");
+        assert_eq!(remote.label, "claude agent in loom session, on workmac");
         assert_eq!(candidate_names(&remote)[0], "loom");
 
         let service = Target::service("immich");
@@ -1266,8 +1268,8 @@ mod tests {
 
     fn panes() -> Vec<Target> {
         vec![
-            Target::pane(None, "ayeaye", "1", "%1", "codex agent"),
-            Target::pane(None, "ayeaye", "2", "%1", "claude agent"),
+            Target::pane(None, "ayeaye", "n1", "%1", "codex agent"),
+            Target::pane(None, "ayeaye", "n2", "%2", "claude agent"),
         ]
     }
 

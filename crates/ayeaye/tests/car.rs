@@ -32,7 +32,10 @@ fn shipped_glyph_source() -> String {
             .into_owned();
     let cut = |from: &str, to: &str| {
         let start = page.find(from).expect("anchor present in the shipped page");
-        let end = page[start..].find(to).map(|at| start + at).expect("end anchor present");
+        let end = page[start..]
+            .find(to)
+            .map(|at| start + at)
+            .expect("end anchor present");
         page[start..end].to_string()
     };
     format!(
@@ -47,10 +50,9 @@ fn shipped_glyph_source() -> String {
 // so a change to either in the shipped page fails a test and names the
 // stub that needs to follow it, instead of the hand-copy in `dom_stub`
 // quietly going stale.
-const PANE_LABEL_BODY: &str =
-    "return p.session + ':' + (p.name && p.name !== p.cmd ? p.name : p.window);";
-const STATE_LABEL_LITERAL: &str = "{working:'working', running:'tool running',
-                      waiting:'waiting on you', done:'done', delegating:'agents working',
+const PANE_LABEL_BODY: &str = "return p.session + ':' + (p.name || p.cmd);";
+const STATE_LABEL_LITERAL: &str = "{working:'working',
+                      waiting:'waiting on you', done:'done',
                       blocked:'needs you', gone:'gone'}";
 
 // A drift check for the two hand-copies above: if the page's `paneLabel` or
@@ -367,7 +369,7 @@ fn car_talk_shows_thinking_and_is_disabled_while_busy() {
     run(wrap(
         &setup,
         r#"
-carObserve({panes: [{id: 'p', state: 'working', session: 's', window: '1', name: '', cmd: ''}]});
+carObserve({panes: [{id: 'p', state: 'working', session: 's', name: '', cmd: ''}]});
 busy = true;
 carTalkRender();
 if($('#carTalk').textContent !== 'thinking…') throw new Error('the busy target does not say "thinking"');
@@ -1501,24 +1503,24 @@ fn car_observe_follows_the_top_pane_except_mid_capture() {
         r#"
 sel = 'old';
 rec = {};
-carObserve({panes: [{id: 'new', state: 'blocked', session: 's', window: '1', name: '', cmd: ''}]});
+carObserve({panes: [{id: 'new', state: 'blocked', session: 's', name: 'a', cmd: ''}]});
 if(sel !== 'old') throw new Error('car mode switched panes while a recording was in flight');
 rec = null;
-carObserve({panes: [{id: 'new', state: 'blocked', session: 's', window: '1', name: '', cmd: ''}]});
+carObserve({panes: [{id: 'new', state: 'blocked', session: 's', name: 'a', cmd: ''}]});
 if(sel !== 'new') throw new Error('car mode did not follow the top pane once recording finished');
-if($('#carLabel').textContent !== 's:1') throw new Error('the current pane label was not rendered');
+if($('#carLabel').textContent !== 's:a') throw new Error('the current pane label was not rendered');
 if(!$('#carState').innerHTML.includes('class="glyph blocked"') || !$('#carState').innerHTML.includes('>needs you</span>')) throw new Error('the blocked state was not worded "needs you"');
 // The recorder has already cleared `rec` -- as `MediaRecorder.onstop` does
 // -- but the /api/dictate round trip it kicked off is still in flight, with
 // only `busy` marking that. A poll landing in exactly this gap must neither
 // retarget `sel` nor repaint the frozen label/state out from under it.
 busy = true;
-carObserve({panes: [{id: 'newer', state: 'waiting', session: 't', window: '2', name: '', cmd: ''}]});
+carObserve({panes: [{id: 'newer', state: 'waiting', session: 't', name: 'b', cmd: ''}]});
 if(sel !== 'new') throw new Error('car mode retargeted mid-dictate-round-trip while only busy was set');
-if($('#carLabel').textContent !== 's:1') throw new Error('the frozen pane label changed while busy');
+if($('#carLabel').textContent !== 's:a') throw new Error('the frozen pane label changed while busy');
 if(!$('#carState').innerHTML.includes('>needs you</span>')) throw new Error('the frozen pane state changed while busy');
 busy = false;
-carObserve({panes: [{id: 'newer', state: 'waiting', session: 't', window: '2', name: '', cmd: ''}]});
+carObserve({panes: [{id: 'newer', state: 'waiting', session: 't', name: 'b', cmd: ''}]});
 if(sel !== 'newer') throw new Error('car mode did not follow the top pane once busy cleared');
 carObserve({panes: []});
 if($('#carLabel').textContent !== 'no agents') throw new Error('an empty overview should show the no-agents state');
@@ -1588,7 +1590,7 @@ if(!wakeLockReleased) throw new Error('carLeave did not release the wake lock');
 fn pane_helper_js() -> &'static str {
     r#"
 function P(id, state, extra){
-  return Object.assign({id, session:'s', window:'1', name:'', cmd:'claude', kind:'claude',
+  return Object.assign({id, session:'s', name:id, cmd:'claude', kind:'claude',
     last:'', prompt:null, summary:null, state}, extra || {});
 }
 "#
@@ -1598,7 +1600,7 @@ function P(id, state, extra){
 // check below and this list can never say two different things about what
 // `P()` writes.
 const PANE_HELPER_FIELDS: &[&str] = &[
-    "id", "session", "window", "name", "cmd", "kind", "last", "prompt", "summary", "state",
+    "id", "session", "name", "cmd", "kind", "last", "prompt", "summary", "state",
 ];
 // `prompt`'s own nested shape, which `P()` never spells out itself -- it only
 // ever sets `prompt` to `null` or to whatever a case's `extra` supplies --
@@ -1626,41 +1628,40 @@ fn pane_helper_fields_match_the_real_card_wire_shape() {
     }
 
     use ayeaye_core::overview::{Card, body};
+    use ayeaye_core::pane::Pane;
     use ayeaye_core::peer::{HostName, PaneId};
     use ayeaye_core::prompt::{Choice, Prompt};
     use ayeaye_core::session::Kind;
-    use ayeaye_core::session::status::{State, Status};
-    use ayeaye_core::tmux::Pane;
+    use ayeaye_core::session::status::State;
     use std::collections::BTreeSet;
 
     let host = HostName::new("desktop").expect("a host name");
     let pane = Pane {
         id: PaneId::new(host.clone(), "%1").expect("a pane id"),
         session: "s".to_string(),
-        window: "1".to_string(),
         name: "".to_string(),
         cmd: "claude".to_string(),
         active: false,
     };
-    let mut card = Card::of(
+    let mut card = Card {
         pane,
-        Some((
-            Kind::Claude,
-            "abcd1234".to_string(),
-            Status {
-                state: State::Blocked,
-                age: Some(1),
-                last: String::new(),
-            },
-        )),
-        Some(Prompt {
+        kind: Some(Kind::Claude),
+        agent_id: Some("abcd1234".to_string()),
+        state: Some(State::Blocked),
+        age: Some(1),
+        last: String::new(),
+        prompt: Some(Prompt {
             question: "proceed?".to_string(),
             options: vec![Choice {
                 key: "1".to_string(),
                 label: "Yes".to_string(),
             }],
         }),
-    );
+        risk: None,
+        summary: None,
+        neutral: None,
+        tree: None,
+    };
     card.summary = Some("model wrote the one-liner".to_string());
 
     let rendered = body(
@@ -1794,14 +1795,14 @@ fn car_announce_queues_two_arrivals_in_order_without_cancelling() {
     run(wrap(
         &car_setup(),
         r#"
-carObserve({panes: [P('a', 'working', {window: '1'}), P('b', 'working', {window: '2'})], notify: ['blocked']});
+carObserve({panes: [P('a', 'working'), P('b', 'working')], notify: ['blocked']});
 carObserve({panes: [
-  P('a', 'blocked', {window: '1', prompt: {question: 'qa', options: [], risk: 'voice'}}),
-  P('b', 'blocked', {window: '2', prompt: {question: 'qb', options: [], risk: 'voice'}})
+  P('a', 'blocked', {prompt: {question: 'qa', options: [], risk: 'voice'}}),
+  P('b', 'blocked', {prompt: {question: 'qb', options: [], risk: 'voice'}})
 ], notify: ['blocked']});
 if(spoken.length !== 2) throw new Error('both arrivals should have announced, got ' + JSON.stringify(spoken));
-if(!spoken[0].includes('s:1')) throw new Error('the first arrival should be spoken first, got ' + JSON.stringify(spoken));
-if(!spoken[1].includes('s:2')) throw new Error('the second arrival should be spoken second, got ' + JSON.stringify(spoken));
+if(!spoken[0].includes(' a in s')) throw new Error('the first arrival should be spoken first, got ' + JSON.stringify(spoken));
+if(!spoken[1].includes(' b in s')) throw new Error('the second arrival should be spoken second, got ' + JSON.stringify(spoken));
 "#,
     ));
 }
@@ -1837,7 +1838,7 @@ if(!spoken[spoken.length-1].endsWith('this needs the desk — nothing to answer 
 carObserve({panes: [P('n', 'working')], notify: ['blocked', 'waiting']});
 carObserve({panes: [P('n', 'waiting')], notify: ['blocked', 'waiting']});
 const last = spoken[spoken.length-1];
-if(last !== 'claude in s:1 — is waiting for you')
+if(last !== 'claude n in s — is waiting for you')
   throw new Error('a waiting pane with no prompt must carry no risk phrase, got ' + JSON.stringify(last));
 "#,
     ));
@@ -1973,11 +1974,11 @@ fn car_link_recovery_speaks_connection_back_then_only_the_real_change() {
     run(wrap(
         &car_setup_with_fake_clock(1_000_000),
         r#"
-carObserve({panes: [P('p1','working',{window:'1'}), P('p2','working',{window:'2'}), P('p3','working',{window:'3'})], notify: ['blocked']});
+carObserve({panes: [P('p1','working'), P('p2','working'), P('p3','working')], notify: ['blocked']});
 carObserve({panes: [
-  P('p1','blocked',{window:'1', prompt:{question:'q1', options:[], risk:'voice'}}),
-  P('p2','blocked',{window:'2', prompt:{question:'q2', options:[], risk:'voice'}}),
-  P('p3','blocked',{window:'3', prompt:{question:'q3', options:[], risk:'voice'}})
+  P('p1','blocked',{prompt:{question:'q1', options:[], risk:'voice'}}),
+  P('p2','blocked',{prompt:{question:'q2', options:[], risk:'voice'}}),
+  P('p3','blocked',{prompt:{question:'q3', options:[], risk:'voice'}})
 ], notify: ['blocked']});
 if(spoken.length !== 3) throw new Error('setup: expected 3 announcements before the gap, got ' + JSON.stringify(spoken));
 
@@ -1988,14 +1989,14 @@ if(spoken.length !== 4 || spoken[3] !== 'connection lost.')
   throw new Error('the drop was not announced exactly once, got ' + JSON.stringify(spoken));
 
 carObserve({panes: [
-  P('p1','blocked',{window:'1', prompt:{question:'q1', options:[], risk:'voice'}}),
-  P('p2','blocked',{window:'2', prompt:{question:'q2-changed', options:[], risk:'voice'}}),
-  P('p3','working',{window:'3'})
+  P('p1','blocked',{prompt:{question:'q1', options:[], risk:'voice'}}),
+  P('p2','blocked',{prompt:{question:'q2-changed', options:[], risk:'voice'}}),
+  P('p3','working')
 ], notify: ['blocked']}, __now);
 
 if(spoken.length !== 6) throw new Error('expected reconnection plus exactly one changed-pane announcement, got ' + JSON.stringify(spoken));
 if(spoken[4] !== 'connection back.') throw new Error('reconnection was not announced before the sweep, got ' + JSON.stringify(spoken));
-if(!spoken[5].includes('s:2')) throw new Error('the changed question was not announced, got ' + JSON.stringify(spoken));
+if(!spoken[5].includes(' p2 in s')) throw new Error('the changed question was not announced, got ' + JSON.stringify(spoken));
 "#,
     ));
 }
@@ -2011,19 +2012,19 @@ fn car_observe_ignores_a_stale_response_entirely() {
         &car_setup_with_fake_clock(1_000_000),
         r#"
 const at_seed = __now;
-carObserve({panes: [P('p','working',{window:'1'})], notify: ['blocked']}, at_seed);
-if($('#carLabel').textContent !== 's:1') throw new Error('setup: carLabel not seeded');
+carObserve({panes: [P('p','working')], notify: ['blocked']}, at_seed);
+if($('#carLabel').textContent !== 's:p') throw new Error('setup: carLabel not seeded');
 if(sel !== 'p') throw new Error('setup: sel not seeded');
 
 const at_stale = __now;
 __now += 40000;   // Date.now() - at_stale is now past CAR_STALE_MS
-carObserve({panes: [P('other','blocked',{window:'9', prompt:{question:'q', options:[], risk:'voice'}})], notify: ['blocked']}, at_stale);
+carObserve({panes: [P('other','blocked',{prompt:{question:'q', options:[], risk:'voice'}})], notify: ['blocked']}, at_stale);
 
 if(spoken.length !== 0) throw new Error('a stale response must not announce anything, got ' + JSON.stringify(spoken));
-if($('#carLabel').textContent !== 's:1') throw new Error('a stale response retargeted the current pane label');
+if($('#carLabel').textContent !== 's:p') throw new Error('a stale response retargeted the current pane label');
 if(sel !== 'p') throw new Error('a stale response retargeted sel');
 
-carObserve({panes: [P('p','blocked',{window:'1', prompt:{question:'real', options:[], risk:'voice'}})], notify: ['blocked']}, __now);
+carObserve({panes: [P('p','blocked',{prompt:{question:'real', options:[], risk:'voice'}})], notify: ['blocked']}, __now);
 if(spoken.length !== 1) throw new Error('the real transition after a stale poll should still announce exactly once, got ' + JSON.stringify(spoken));
 "#,
     ));

@@ -24,8 +24,6 @@ const STATES: &[State] = &[
     State::Waiting,
     State::Done,
     State::Working,
-    State::Running,
-    State::Delegating,
     State::Gone,
 ];
 
@@ -44,8 +42,6 @@ pub(crate) fn said(state: Option<State>) -> &'static str {
         Some(State::Blocked) => "stopped on a question for you",
         Some(s) if s.turn_is_yours() => "finished its turn and is waiting for you",
         Some(State::Working) => "is working",
-        Some(State::Running) => "is running a tool",
-        Some(State::Delegating) => "is waiting on background agents of its own",
         Some(State::Gone) => "is gone; its transcript can't be read",
         // Taken by the guard above; named so a new state fails to compile here.
         Some(State::Waiting | State::Done) => unreachable!("turn_is_yours"),
@@ -55,9 +51,9 @@ pub(crate) fn said(state: Option<State>) -> &'static str {
 
 /// One agent pane off the overview.
 pub(crate) struct Agent<'a> {
-    /// The card's pane id, `host/%N`, as the daemon addresses it.
+    /// The card's pane id, `host/<window uuid>`, as the daemon addresses it.
     pub id: String,
-    /// How it is spoken: "the claude in loom, window 2, on workmac".
+    /// How it is spoken: "the claude agent x in loom session, on workmac".
     pub label: String,
     /// The card's state; `None` when it has none Butler knows.
     pub state: Option<State>,
@@ -90,15 +86,10 @@ fn in_scope(target: &Target, card: &Value, scope: Option<&Target>) -> bool {
     }
 }
 
-/// "the claude in loom, window 2, on workmac", from the pane target's
-/// "claude agent in loom session, window 2, on workmac".
+/// "the claude agent x in loom session, on workmac", from the pane target's
+/// label; a nameless agent reads "the claude in loom session".
 fn named(target: &Target) -> String {
-    let label = target.label.replacen(" agent in ", " in ", 1).replacen(
-        " session, window ",
-        ", window ",
-        1,
-    );
-    format!("the {label}")
+    format!("the {}", target.label.replacen(" agent in ", " in ", 1))
 }
 
 /// How one member of a card's `tree` is spoken: its own card's name while the
@@ -240,11 +231,11 @@ mod tests {
     use super::*;
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"archbtw/%12","session":"deadwood","window":"4","name":"x","cmd":"node","kind":"codex","state":"waiting","age":7300},
-        {"id":"archbtw/%3","session":"ayeaye","window":"1","name":"x","cmd":"fish","kind":null,"state":null,"age":null},
-        {"id":"archbtw/%5","session":"ayeaye-butler","window":"2","name":"x","cmd":"node","kind":"claude","state":"working","age":5,"last":"Wiring PROJ-4 in"},
-        {"id":"archbtw/%6","session":"ayeaye","window":"3","name":"x","cmd":"node","kind":"claude","state":"gone","age":null},
-        {"id":"workmac/%7","session":"loom","window":"2","name":"x","cmd":"node","kind":"claude","state":"blocked","age":200}],
+        {"id":"archbtw/%12","session":"deadwood","name":"x","cmd":"node","kind":"codex","state":"waiting","age":7300},
+        {"id":"archbtw/%3","session":"ayeaye","name":"x","cmd":"fish","kind":null,"state":null,"age":null},
+        {"id":"archbtw/%5","session":"ayeaye-butler","name":"x","cmd":"node","kind":"claude","state":"working","age":5,"last":"Wiring PROJ-4 in"},
+        {"id":"archbtw/%6","session":"ayeaye","name":"x","cmd":"node","kind":"claude","state":"gone","age":null},
+        {"id":"workmac/%7","session":"loom","name":"x","cmd":"node","kind":"claude","state":"blocked","age":200}],
         "hosts":[{"host":"archbtw"},{"host":"workmac"},{"host":"mini","error":"timed out"}]}"#;
 
     async fn brief(scope: Option<Target>) -> String {
@@ -281,10 +272,10 @@ mod tests {
             [
                 "4 agents: 1 blocked, 1 waiting, 1 working, 1 gone.",
                 "Couldn't read panes on mini.",
-                "The claude in loom, window 2, on workmac stopped on a question for you, last active 3m ago",
-                "The codex in deadwood, window 4 finished its turn and is waiting for you, last active 2h ago",
-                "The claude in ayeaye-butler, window 2 is working, last active just now, on PROJ-4 (in-progress): Ship the thing",
-                "The claude in ayeaye, window 3 is gone; its transcript can't be read",
+                "The claude agent x in loom session, on workmac stopped on a question for you, last active 3m ago",
+                "The codex agent x in deadwood session finished its turn and is waiting for you, last active 2h ago",
+                "The claude agent x in ayeaye-butler session is working, last active just now, on PROJ-4 (in-progress): Ship the thing",
+                "The claude agent x in ayeaye session is gone; its transcript can't be read",
             ],
             "{out}"
         );
@@ -309,18 +300,18 @@ mod tests {
             "{project}"
         );
 
-        let pane = Target::pane(None, "deadwood", "4", "%12", "codex agent");
+        let pane = Target::pane(None, "deadwood", "x", "%12", "codex agent");
         let one = brief(Some(pane)).await;
         assert!(
-            one.contains("1 agent in codex agent in deadwood session, window 4: 1 waiting."),
+            one.contains("1 agent in codex agent x in deadwood session: 1 waiting."),
             "{one}"
         );
 
-        let shell = Target::pane(None, "ayeaye", "1", "%3", "fish shell");
+        let shell = Target::pane(None, "ayeaye", "x", "%3", "fish shell");
         assert!(
             brief(Some(shell))
                 .await
-                .contains("The fish shell in ayeaye session, window 1 is not an agent.")
+                .contains("The fish shell x in ayeaye session is not an agent.")
         );
         assert!(
             brief(Some(Target::host("nowhere")))

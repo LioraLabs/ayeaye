@@ -2,7 +2,7 @@
 //! worktrees holding them.
 //!
 //! Everything here is conservative on purpose. A branch is removed only when
-//! nothing in its worktree is unsaved, nothing is unpushed, and no tmux pane is
+//! nothing in its worktree is unsaved, nothing is unpushed, and no TuiOS agent is
 //! sitting in it, plus one of: git can prove its commits are in main (deleted
 //! by `git branch -d`, never forced, and not archived: `-d` only deletes a tip
 //! reachable from HEAD or its live upstream), or its ticket is done on the
@@ -28,7 +28,7 @@ use ayeaye_core::route::{CHECKOUT, CLEAN_UP, HOST, Target, normalise, spoken, un
 use super::agents::{idle, normal, said};
 use super::stop_agent::close;
 use super::{App, Ctx, PANES_ON, Writer, field, rows, unread_hosts};
-use crate::tmux::Tmux;
+use crate::tuios::Tuios;
 
 pub const WRITER: Writer = Writer {
     intent: CLEAN_UP,
@@ -365,7 +365,7 @@ async fn unsafe_because(
 
 /// What git says about `repo` (the path of its main checkout): `root` is the
 /// checkouts directory nothing outside of may be touched; `busy` is the working
-/// directories of tmux panes that must not be pulled out from under (None =
+/// directories of TuiOS agents that must not be pulled out from under (None =
 /// could not tell, so every worktree is busy); `done` is the keys of the
 /// tickets the board calls done.
 pub(crate) async fn survey(
@@ -602,21 +602,18 @@ pub(crate) async fn remove(
     done
 }
 
-/// The working directory of every local tmux pane, except the panes whose ids
-/// (tmux `%N`) are in `closing`; None when tmux could not be asked.
+/// The working directory of every local TuiOS agent, except the windows whose
+/// ids are in `closing`; None when TuiOS could not be asked.
 pub(crate) async fn busy_paths(
-    tmux: &crate::tmux::Tmux,
+    tuios: &crate::tuios::Tuios,
     closing: &[String],
 ) -> Option<Vec<PathBuf>> {
-    let out = tmux
-        .ask(&["list-panes", "-a", "-F", "#{pane_id}\t#{pane_current_path}"])
-        .await
-        .ok()?;
+    let agents = tuios.agents().await.ok()?;
     Some(
-        out.lines()
-            .filter_map(|line| line.split_once('\t'))
-            .filter(|(id, _)| !closing.iter().any(|c| c == id))
-            .map(|(_, path)| PathBuf::from(path))
+        agents
+            .into_iter()
+            .filter(|agent| !closing.contains(&agent.window))
+            .map(|agent| PathBuf::from(agent.cwd))
             .collect(),
     )
 }
@@ -779,7 +776,7 @@ async fn plan(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
             .iter()
             .filter_map(|a| a.pane.split_once('/').map(|(_, pane)| pane.to_string()))
             .collect();
-        let busy = busy_paths(&ctx.devices.tmux, &closing).await;
+        let busy = busy_paths(&ctx.devices.tuios, &closing).await;
         let mut kept = Vec::new();
         let done = match done_tickets(ctx).await {
             Some(done) => done,
@@ -930,7 +927,7 @@ pub(crate) async fn execute(
     agents: &[Idle],
     prunes: &[Prune],
     app: Option<&App>,
-    tmux: &Tmux,
+    tuios: &Tuios,
 ) -> String {
     let mut out = Vec::new();
     if !agents.is_empty() {
@@ -979,7 +976,7 @@ pub(crate) async fn execute(
     }
     if !prunes.is_empty() {
         // After the closes, so the panes just closed no longer count as busy.
-        let busy = busy_paths(tmux, &[]).await;
+        let busy = busy_paths(tuios, &[]).await;
         // Counted per repo: (worktrees, merged branches, finished branches).
         let mut counts: std::collections::BTreeMap<&str, [usize; 3]> = Default::default();
         for prune in prunes {
@@ -1413,26 +1410,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn busy_paths_skips_the_panes_being_closed() {
-        let tmux = crate::tmux::Tmux::spelled(
-            &["sh", "-c", "printf '%%1\\t/a\\n%%2\\t/b\\n'", "--"],
+    async fn busy_paths_skips_the_agents_being_closed() {
+        let tuios = Tuios::spelled(
+            &[
+                "sh",
+                "-c",
+                r#"printf '{"success":true,"agents":[{"window_id":"w1","session":"s","cwd":"/a"},{"window_id":"w2","session":"s","cwd":"/b"}]}'"#,
+                "--",
+            ],
             Duration::from_secs(5),
         );
-        let got = busy_paths(&tmux, &["%1".to_string()]).await;
+        let got = busy_paths(&tuios, &["w1".to_string()]).await;
         assert_eq!(got, Some(vec![PathBuf::from("/b")]));
-        let broken = crate::tmux::Tmux::spelled(&["false"], Duration::from_secs(5));
+        let broken = Tuios::spelled(&["false"], Duration::from_secs(5));
         assert_eq!(busy_paths(&broken, &[]).await, None);
     }
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"archbtw/%12","session":"deadwood","window":"4","name":"x","cmd":"node","kind":"codex","state":"waiting","age":200000},
-        {"id":"workmac/%7","session":"loom","window":"2","name":"x","cmd":"node","kind":"claude","state":"waiting","age":200000},
-        {"id":"archbtw/%5","session":"ayeaye","window":"1","name":"x","cmd":"node","kind":"claude","state":"working","age":5}]}"#;
+        {"id":"archbtw/%12","session":"deadwood","name":"x","cmd":"node","kind":"codex","state":"waiting","age":200000},
+        {"id":"workmac/%7","session":"loom","name":"x","cmd":"node","kind":"claude","state":"waiting","age":200000},
+        {"id":"archbtw/%5","session":"ayeaye","name":"x","cmd":"node","kind":"claude","state":"working","age":5}]}"#;
 
     fn codex() -> Idle {
         Idle {
             pane: "archbtw/%12".into(),
-            to: "codex in deadwood, window 4".into(),
+            to: "codex agent x in deadwood session".into(),
             state: Some(State::Waiting),
             age: Some(200_000),
             agent: None,
@@ -1465,7 +1467,7 @@ mod tests {
         assert!(!closed, "{said}");
         assert_eq!(
             said,
-            "Kept the codex in deadwood, window 4: it has been active since I asked."
+            "Kept the codex agent x in deadwood session: it has been active since I asked."
         );
     }
 
@@ -1477,7 +1479,7 @@ mod tests {
         assert!(!closed, "{said}");
         assert_eq!(
             said,
-            "Kept the codex in deadwood, window 4: I can't find it any more."
+            "Kept the codex agent x in deadwood session: I can't find it any more."
         );
     }
 
@@ -1496,7 +1498,7 @@ mod tests {
         assert!(!closed, "{said}");
         assert_eq!(
             said,
-            "Kept the codex in deadwood, window 4: another agent is in that pane now."
+            "Kept the codex agent x in deadwood session: another agent is in that pane now."
         );
     }
 
@@ -1508,7 +1510,7 @@ mod tests {
         assert!(!closed, "{said}");
         assert_eq!(
             said,
-            "Kept the codex in deadwood, window 4: I couldn't re-read the agents on archbtw."
+            "Kept the codex agent x in deadwood session: I couldn't re-read the agents on archbtw."
         );
     }
 
@@ -1532,8 +1534,11 @@ mod tests {
         assert!(closed, "{said}");
     }
 
-    fn no_panes() -> Tmux {
-        Tmux::spelled(&["sh", "-c", "true", "--"], Duration::from_secs(5))
+    fn no_panes() -> Tuios {
+        Tuios::spelled(
+            &["sh", "-c", r#"echo '{"success":true,"agents":[]}'"#, "--"],
+            Duration::from_secs(5),
+        )
     }
 
     const BOARD: &str = r#"case "$*" in "issue ls -p * --all --json") echo '{"key":"DEMO-7","status":"done"}'; echo '{"key":"DEMO-8","status":"todo"}';; *) exit 1;; esac"#;
@@ -1547,7 +1552,7 @@ mod tests {
         let (cliban, _) = crate::verbs::fakes::cliban("clean-up", board);
         let mut ctx = crate::verbs::fakes::ctx(cliban, app, text);
         ctx.checkouts = Some(f.root.clone());
-        ctx.devices.tmux = no_panes();
+        ctx.devices.tuios = no_panes();
         // The fixture repo `r` is the checkout of project DEMO.
         ctx.targets = vec![Target::project("DEMO", "R")];
         ctx
@@ -1611,9 +1616,9 @@ mod tests {
         );
         assert_eq!(
             summary,
-            "Close 1 agent: the codex in deadwood, window 4. \
+            "Close 1 agent: the codex agent x in deadwood session. \
              Remove 2 worktrees and 5 merged branches in r: busy with its worktree, clean-wt with its worktree, gone, merged, pushed; and 1 finished-ticket branch, with work that isn't in main — its tip is archived. \
-             Can't close the claude in loom, window 2, on workmac from here. \
+             Can't close the claude agent x in loom session, on workmac from here. \
              Keeping dirty: its worktree has uncommitted changes. \
              Keeping unpushed: it has commits not pushed to origin/unpushed. \
              Keeping 1 branch in r that git won't delete without forcing, though the work is in main. \
@@ -2212,7 +2217,9 @@ mod tests {
             why.contains("There's nothing to clean up in workmac."),
             "{why}"
         );
-        assert!(why.contains("Can't close the claude in loom, window 2, on workmac from here."));
+        assert!(
+            why.contains("Can't close the claude agent x in loom session, on workmac from here.")
+        );
         assert!(why.contains("Branches on workmac can't be cleaned from here."));
     }
 
@@ -2243,7 +2250,7 @@ mod tests {
         .await;
         assert_eq!(
             said,
-            "Closed the codex in deadwood, window 4. Removed 1 worktree in r. Deleted 1 merged branch in r."
+            "Closed the codex agent x in deadwood session. Removed 1 worktree in r. Deleted 1 merged branch in r."
         );
         assert!(!f.wt("clean-wt").exists());
         assert!(!f.has_branch("clean-wt"));
@@ -2271,7 +2278,7 @@ mod tests {
             codex(),
             Idle {
                 pane: "archbtw/%6".into(),
-                to: "claude in ayeaye, window 1".into(),
+                to: "claude agent x in ayeaye session".into(),
                 state: Some(State::Waiting),
                 age: Some(5),
                 agent: None,
@@ -2287,7 +2294,7 @@ mod tests {
         .await;
         assert_eq!(
             said,
-            "Kept the codex in deadwood, window 4: it is working now. Closed the claude in ayeaye, window 1."
+            "Kept the codex agent x in deadwood session: it is working now. Closed the claude agent x in ayeaye session."
         );
         let down = crate::verbs::fake_daemon(vec![]).await;
         let said = execute(

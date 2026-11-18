@@ -9,5 +9,4 @@
 pub mod json;
 pub mod rank;
 pub mod recents;
-pub mod session;
 pub mod skip;

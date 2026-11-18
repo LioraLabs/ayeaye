@@ -214,7 +214,7 @@ pub fn capped(lines: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const FULL: &str = r#"{"id":"abc123","time":1700000000,"event":"message","topic":"drops","title":"drop: note.md","message":"hi\nthere","click":"https://paste.gilbert.haus/x.md","tags":["host:desk","tuios:u-1","tmux:%29","claude:s-9"]}"#;
+    const FULL: &str = r#"{"id":"abc123","time":1700000000,"event":"message","topic":"drops","title":"drop: note.md","message":"hi\nthere","click":"https://paste.gilbert.haus/x.md","tags":["host:desk","tuios:u-1","claude:s-9"]}"#;
 
     #[test]
     fn a_message_with_all_its_tags() {
@@ -229,9 +229,9 @@ mod tests {
 
     #[test]
     fn a_real_line_from_the_topic() {
-        let line = r#"{"id":"zezu5k3TRLHV","time":1794951114,"expires":1795123914,"event":"message","topic":"drops","title":"drop: clip","message":"tmux test, ignore","tags":["host:cachy-two","tmux:%99","claude:789adf50-479a-4340-9bc3-b3cb229072ee"],"click":"https://paste.gilbert.haus/L4NNGZ8CYs.txt"}"#;
+        let line = r#"{"id":"zezu5k3TRLHV","time":1794951114,"expires":1795123914,"event":"message","topic":"drops","title":"drop: clip","message":"test, ignore","tags":["host:cachy-two","claude:789adf50-479a-4340-9bc3-b3cb229072ee"],"click":"https://paste.gilbert.haus/L4NNGZ8CYs.txt"}"#;
         let drop = from_ntfy(line).unwrap();
-        // A tmux pane is no agent; the Claude session still files it.
+        // No TuiOS tag is no agent; the Claude session still files it.
         assert_eq!(drop.agent(), None);
         assert_eq!(
             drop.claude.as_deref(),
@@ -274,7 +274,8 @@ mod tests {
     }
 
     #[test]
-    fn tmux_is_not_an_agent_and_no_host_means_no_agent() {
+    fn a_legacy_tmux_tag_is_not_an_agent_and_no_host_means_no_agent() {
+        // Drops sent before TuiOS carry a `tmux:` tag; it must stay inert.
         let tmux = r#"{"id":"a","time":5,"event":"message","tags":["host:h","tmux:%1"]}"#;
         assert_eq!(from_ntfy(tmux).unwrap().agent(), None);
         let no_host = r#"{"id":"a","time":5,"event":"message","tags":["tuios:u"]}"#;

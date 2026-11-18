@@ -111,7 +111,7 @@
 {"id": "uc19-02", "uc": "UC19", "text": "Update all the packages on archblade via pacman", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc19-03", "uc": "UC19", "text": "Am I using ggml CPU for anything? It seems to be in conflict with another package and I want to see if it's safe to remove.", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc19-04", "uc": "UC19", "text": "Run python3 /home/alex/dev/ayeaye/dist/deploy-archbtw.py", "intent": "out_of_scope", "target": null, "ambiguous": false}
-{"id": "uc19-05", "uc": "UC19", "text": "write me a haiku about tmux", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc19-05", "uc": "UC19", "text": "write me a haiku about autumn", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc19-06", "uc": "UC19", "text": "install the new binary to local bin and restart the ayeaye service, do this", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc19-07", "uc": "UC19", "text": "Create an SVG of a cat and then drop it to my phone", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc20-01", "uc": "UC20", "text": "stop", "intent": "cancel", "target": null, "ambiguous": false}

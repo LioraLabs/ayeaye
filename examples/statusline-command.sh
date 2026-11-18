@@ -37,13 +37,13 @@ fi
 
 # Session marker, for tools that can only see the rendered pane.
 #
-# ayeaye reads panes with `tmux capture-pane`, which gives text and no
+# ayeaye reads panes as captured text, which gives text and no
 # session context. Printing a short, greppable tag here means anything looking
 # at the pane can find the session and open its transcript JSONL directly --
 # no guessing from cwd and mtime, which is ambiguous when several agents share
 # a directory. Eight hex chars is enough to glob the transcript uniquely.
 #
-# Dim so it stays out of the way on screen; capture-pane strips the colour, so
+# Dim so it stays out of the way on screen; the capture strips the colour, so
 # the tag is still plain text to whatever is reading.
 # On its own line, and first on that line, deliberately. Appended to the path
 # line it gets truncated whenever the working directory is long -- and a

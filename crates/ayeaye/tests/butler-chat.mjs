@@ -14,7 +14,8 @@ const page=await browser.newPage({viewport:{width:375,height:812},reducedMotion:
 page.setDefaultTimeout(4000);
 const errors=[],requests=[];
 page.on('pageerror',e=>errors.push(e.message));
-const panes=[{id:'desk/one',session:'ayeaye',name:'shell',window:'0',cmd:'codex',kind:'codex',state:'waiting',age:12,last:'Choose the next step.'},{id:'desk/two',session:'cook',name:'tests',window:'0',cmd:'claude',kind:'claude',state:'working',age:20},{id:'desk/butler',session:'ayeaye-butler',name:'butler',window:'0',cmd:'pi'}];
+const alone={project:'ayeaye',milestone:null,ticket:null,parent:null,root:null,depth:0,ancestors:[],siblings:[],pr:null,task:null};
+const panes=[{tree:alone,id:'desk/one',session:'ayeaye',name:'shell',cmd:'codex',kind:'codex',state:'waiting',age:12,last:'Choose the next step.'},{tree:alone,id:'desk/two',session:'cook',name:'tests',cmd:'claude',kind:'claude',state:'working',age:20},{id:'desk/butler',session:'ayeaye-butler',name:'butler',cmd:'pi'}];
 let snapshot={version:1,generation:0,connected:false,phase:'closed',model:'local-model',provider:'llama-swap',session:'remote',messages:[],confirmations:[],submissions:[],error:null,notice:null,truncated:false};
 const change=patch=>Object.assign(snapshot,patch,{version:snapshot.version+1});
 let boardFailure=false;let heldPaneSend;const hosts=[{host:'desk'}];
@@ -189,7 +190,7 @@ try{
   pollOffline=false;await page.locator('#chatPhase').getByText('idle',{exact:true}).waitFor();
   // Source hints add exact selected work only on request, never retarget the chat.
   await page.locator('#spacesOpen').click();await page.locator('#spaceInbox').click();
-  await page.locator('#needsMe a').click();await page.getByLabel('Message ayeaye:shell').waitFor();
+  await page.locator('#needsMe .ib-open').click();await page.getByLabel('Message ayeaye:shell').waitFor();
   await page.locator('#draft').fill('pane draft');await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   await page.locator('#chatOptions summary').click();
   assert.match(await page.locator('#chatSource').textContent(),/ayeaye:shell · desk · desk\/one/);
@@ -199,7 +200,7 @@ try{
   await page.getByRole('button',{name:'Dictate to Butler',exact:true}).click();
   await page.getByRole('button',{name:'Stop Butler dictation',exact:true}).waitFor();
   await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();await page.locator('#mOv').click();
-  await page.getByRole('button',{name:'open cook:tests',exact:true}).click();
+  await page.getByRole('button',{name:/^open cook:tests/}).click();
   await page.locator('#draft').fill('second pane draft');await page.locator('#spacesOpen').click();await page.locator('#spaceDrops').click();
   await page.locator('#stopDictation').click();await page.locator('#recordingDock').waitFor({state:'hidden'});
   assert.equal(new URLSearchParams(requests.filter(r=>r.path==='/api/dictate').at(-1).query).get('pane'),'');
@@ -261,7 +262,6 @@ try{
   await page.locator('#spacesOpen').click();await page.locator('#spaceInbox').click();
   await page.locator('#homeRefresh').click();
   await page.locator('#homeSessions [data-pane="laptop/one"]').waitFor();
-  assert.match(await page.locator('#homeSessions [data-pane="laptop/one"]').innerText(),/laptop/);
   await page.getByLabel('Dashboard host',{exact:true}).selectOption('offline');
   await page.getByText('Some hosts unavailable',{exact:true}).waitFor();
   assert.match(await page.locator('#homeAvailability').innerText(),/offline: Peer unreachable/);
@@ -271,7 +271,7 @@ try{
   await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   const briefing=new Promise(resolve=>{heldSendReady=resolve;});
   await page.locator('#briefWork').click();await briefing;
-  // Brief me asks Butler, which reads tmux and the board itself: a short request, never pasted evidence.
+  // Brief me asks Butler, which reads TuiOS and the board itself: a short request, never pasted evidence.
   const brief=JSON.parse(requests.filter(r=>r.path==='/api/butler/chat/send').at(-1).body).text;
   assert.match(brief,/^Brief me: what are my agents doing/);
   change({phase:'settled',messages:[{role:'user',text:brief},{role:'assistant',text:'One waiting on laptop.'}],submissions:[{id:'brief',status:'accepted'}]});

@@ -207,7 +207,7 @@ fn setup_with_nobody_to_ask_writes_its_own_files_and_nothing_else() {
     // The health checks are the last thing it does, and on a machine with
     // nothing running most of them cannot be made — but setup still *finishes*.
     // Health answers pending for everything it can be unhappy about, and a
-    // pending step never stops a run: needing tmux installed is not
+    // pending step never stops a run: needing tuios installed is not
     // setup having failed at its job. `ayeaye check` reports the same thing and
     // exits 1, because that one was asked as a question.
     assert_eq!(

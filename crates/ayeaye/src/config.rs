@@ -12,15 +12,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use ayeaye_core::http::hosts::AllowedHosts;
-use ayeaye_core::pane;
 use ayeaye_core::peer::{BadName, HostName, Peer, Registry, Transport};
 use ayeaye_core::session::status::State;
 
 use crate::dictate::Voice;
-use crate::fit::{Fits, STATE_FILE};
 use crate::overview::SummaryCache;
 use crate::session::Agents;
-use crate::tmux::Tmux;
 use crate::tuios::Tuios;
 
 use crate::cliban::Cliban;
@@ -51,28 +48,16 @@ pub struct Settings {
     pub token: String,
     /// The local machine and configured HTTP peers this deployment can see.
     pub peers: Registry,
-    /// The tmux the panes are read from. A field rather than a constant so the
-    /// suite can point a whole server at its own private tmux server instead of
-    /// at the one holding somebody's work.
-    pub tmux: Tmux,
     /// The tuios its agents are read from; a field for the same reason.
     pub tuios: Tuios,
     /// Where the agents keep what they leave behind. A field for the same
-    /// reason `tmux` is one: without it the suite reads whatever is in the
+    /// reason `tuios` is one: without it the suite reads whatever is in the
     /// home directory of whoever is running it.
     pub agents: Agents,
     /// The cliban the board endpoints ask. Resolved once, at startup, because
     /// that is when the daemon resolves it and because a PATH search per
     /// request is a directory walk per request.
     pub cliban: Cliban,
-    /// The history windows the terminal view has recently served, so a poll can
-    /// be answered with what changed. Shared across requests because that is
-    /// what makes it a cache; keyed on what the *client* says it holds, which is
-    /// what keeps it from being per-client state.
-    pub pane_cache: Arc<Mutex<pane::Cache>>,
-    /// The windows held at somebody's phone's size, and the file that outlives
-    /// this process.
-    pub fits: Arc<Fits>,
     /// The models a dictation runs through, and their lifetime. Shared because
     /// there is one of each per machine and inference is this process's own
     /// arithmetic: two requests must take turns rather than each load a model.
@@ -81,10 +66,9 @@ pub struct Settings {
     ///
     /// The same file `projects::Settings::from_env` points the picker at —
     /// both derive it from [`state_dir`], which is what keeps the write where
-    /// the read looks. `None` where there is no state directory, exactly as
-    /// `fits` has no path there: a machine with no home loses ranking history,
+    /// the read looks. `None` where there is no state directory: a machine with no home loses ranking history,
     /// and nothing else. A field rather than a call inside spawn for the same
-    /// reason `tmux` is one — without it, the suite writes into the state
+    /// reason `tuios` is one — without it, the suite writes into the state
     /// directory of whoever is running it.
     pub store: Option<PathBuf>,
     /// Push subscriptions and the VAPID key, shared by the API and watcher.
@@ -95,8 +79,8 @@ pub struct Settings {
     pub paste_token_file: Option<PathBuf>,
     /// Where the drops store lives; a field so test servers never read the real one.
     pub drops_dir: Option<PathBuf>,
-    /// Each announceable pane's cached spoken summary. One cache per process,
-    /// like `pane_cache`: the overview poll is the only writer, keyed the way
+    /// Each announceable pane's cached spoken summary. One cache per process:
+    /// the overview poll is the only writer, keyed the way
     /// the notification watcher's own dedup is — a pane plus its state, and
     /// the question too while blocked; a waiting pane's last words play no
     /// part in the key, so its cached sentence survives a last-words change
@@ -240,15 +224,12 @@ impl Settings {
             port,
             token,
             peers,
-            tmux: Tmux::new(),
             tuios: Tuios::new(),
-            // A location rather than a decision, exactly as `Tmux::new()`
+            // A location rather than a decision, as `Tuios::new()`
             // above is: it is where this user's home is, and a test that cares
             // replaces the field.
             agents: Agents::here(),
             cliban,
-            pane_cache: Arc::new(Mutex::new(pane::Cache::default())),
-            fits: Arc::new(Fits::new(ayeaye_core::fit::DEFAULT_TTL_MS, fits_path())),
             voice,
             store: state
                 .as_ref()
@@ -324,12 +305,8 @@ fn resolve_peers(
 /// at least be routed by, because every pane id on this machine is qualified
 /// with this and there is no "unnamed".
 ///
-/// **Public, and shared, because two programs have to agree about it.** The
-/// daemon qualifies every pane id it issues with this name, and `ayeaye dictate`
-/// compares the id in its state file against the pane list under the same name —
-/// so a second spelling of this rule anywhere is a toggle that cannot find the
-/// panes the daemon named. It was written out twice once; this is that mistake
-/// removed rather than commented on.
+/// Public so the one rule has one home: every pane id the daemon issues is
+/// qualified with this name.
 pub fn machine_name(env: impl Fn(&str) -> Option<String>, nodename: Option<String>) -> String {
     env("NAME")
         .or(nodename)
@@ -534,18 +511,6 @@ pub fn load_token() -> Result<String, ConfigError> {
         path.map(|path| path.display().to_string())
             .unwrap_or_else(|| "the state file".to_string())
     )))
-}
-
-/// Where the fit leases are written between runs.
-///
-/// `None` where there is no state directory to write to: a daemon that cannot
-/// survive its own restart is better than one that will not start. Nothing is
-/// written until a lease is actually taken, so resolving settings on a machine
-/// with no leases touches no file.
-///
-/// Deliberately **not** `bin/ayeaye`'s `fits.json` — see `crate::fit`.
-fn fits_path() -> Option<PathBuf> {
-    Some(state_dir()?.join(STATE_FILE))
 }
 
 /// Where the daemon keeps its state, or `None` if there is no home to look in.
@@ -1000,14 +965,9 @@ mod tests {
         );
     }
 
-    // AYEAYE-58 — the daemon qualifies every pane id it issues with this name,
-    // and `ayeaye dictate` compares the ids in its state file against the pane
-    // list under the same name. Two spellings of this rule is a toggle that
-    // cannot find any pane the daemon named, and the symptom is a dictation that
-    // records, transcribes, runs the cleanup model and then throws the words
-    // away — so it is one function, and this is the test that says so.
+    // The order of the name's sources is one function, and this pins it.
     #[test]
-    fn the_daemon_and_the_toggle_name_this_machine_the_same_way() {
+    fn this_machine_is_named_by_config_then_nodename_then_default() {
         let configured = |name: &str| (name == "NAME").then(|| "desktop".to_string());
 
         // The configured name first, so a screenshot need not show a hostname.

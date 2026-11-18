@@ -497,13 +497,13 @@ mod tests {
 *) exit 0;; esac"#;
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"archbtw/%1","session":"kite","window":"1","cmd":"node","kind":"claude","state":"working","age":30,"last":"Editing KITE-82 and OTHER-3 docs"},
-        {"id":"archbtw/%2","session":"kite-extras","window":"1","cmd":"node","kind":"claude","state":"waiting","age":120},
-        {"id":"archbtw/%3","session":"KITE","window":"2","cmd":"node","kind":"codex","state":"blocked","age":60,"prompt":{"question":"Run it?"}},
-        {"id":"archbtw/%4","session":"kite","window":"3","cmd":"fish","kind":null,"state":null},
-        {"id":"archbtw/%5","session":"kitesurf","window":"1","cmd":"node","kind":"claude","state":"working","age":5},
-        {"id":"archbtw/%6","session":"toy-box","window":"1","cmd":"node","kind":"codex","state":"working","age":5},
-        {"id":"archbtw/%7","session":"dev","window":"1","cmd":"node","kind":"claude","state":"working","age":5}],
+        {"id":"archbtw/%1","session":"kite","cmd":"node","kind":"claude","state":"working","age":30,"last":"Editing KITE-82 and OTHER-3 docs"},
+        {"id":"archbtw/%2","session":"kite-extras","cmd":"node","kind":"claude","state":"waiting","age":120},
+        {"id":"archbtw/%3","session":"KITE","cmd":"node","kind":"codex","state":"blocked","age":60,"prompt":{"question":"Run it?"}},
+        {"id":"archbtw/%4","session":"kite","cmd":"fish","kind":null,"state":null},
+        {"id":"archbtw/%5","session":"kitesurf","cmd":"node","kind":"claude","state":"working","age":5},
+        {"id":"archbtw/%6","session":"toy-box","cmd":"node","kind":"codex","state":"working","age":5},
+        {"id":"archbtw/%7","session":"dev","cmd":"node","kind":"claude","state":"working","age":5}],
         "hosts":[{"host":"archbtw"},{"host":"mini","error":"timed out"}]}"#;
 
     async fn ctx(name: &str, overview: Option<&str>) -> Ctx {
@@ -535,7 +535,7 @@ mod tests {
         assert!(at("Couldn't read panes on mini.") < at("In review: KITE-5"));
         assert!(at("In review") < at("Blocked:"));
         assert!(
-            at("Blocked: the codex in KITE, window 2, 1m ago, asking: Run it?")
+            at("Blocked: the codex in KITE session, 1m ago, asking: Run it?")
                 < at("Waiting for you")
         );
         assert!(at("Waiting for you") < at("In progress: KITE-82"));
@@ -552,7 +552,7 @@ mod tests {
     async fn agents_name_their_ticket_and_exclude_other_projects_and_shells() {
         let ctx = ctx("st-agents", Some(OVERVIEW)).await;
         let out = (VERB.run)(&ctx, Some(&ctx.targets[0])).await.unwrap();
-        assert!(out.contains("the claude in kite, window 1, working, just now, on KITE-82, last said: Editing KITE-82 and OTHER-3 docs"), "{out}");
+        assert!(out.contains("the claude in kite session, working, just now, on KITE-82, last said: Editing KITE-82 and OTHER-3 docs"), "{out}");
         assert!(
             !out.contains("kitesurf") && !out.contains("toy-box") && !out.contains("in dev"),
             "{out}"
@@ -586,7 +586,7 @@ mod tests {
         let out = (VERB.run)(&ctx, Some(&issue)).await.unwrap();
         assert!(out.starts_with("KITE-82 Docs, in progress.\n"), "{out}");
         assert!(out.contains("Couldn't read panes on mini."), "{out}");
-        assert!(out.contains("the claude in kite, window 1"), "{out}");
+        assert!(out.contains("the claude in kite session"), "{out}");
         assert!(
             !out.contains("session:") && !out.contains("kite-extras"),
             "{out}"
@@ -650,8 +650,8 @@ mod tests {
         let (ctx, m) = only(
             "st-keys",
             r#"{"host":"h","panes":[
-            {"id":"h/%1","session":"kite-more","window":"1","cmd":"node","kind":"claude","state":"working","age":5,"last":"Fixing KITE-90"},
-            {"id":"h/%2","session":"kite-more","window":"2","cmd":"node","kind":"claude","state":"working","age":5,"last":"Fixing KITE-91"}]}"#,
+            {"id":"h/%1","session":"kite-more","cmd":"node","kind":"claude","state":"working","age":5,"last":"Fixing KITE-90"},
+            {"id":"h/%2","session":"kite-more","cmd":"node","kind":"claude","state":"working","age":5,"last":"Fixing KITE-91"}]}"#,
         )
         .await;
         let out = (VERB.run)(&ctx, Some(&m)).await.unwrap();
@@ -667,12 +667,12 @@ mod tests {
         let (ctx, _) = only(
             "st-ticket",
             r#"{"host":"h","panes":[
-            {"id":"h/%1","session":"kite","window":"1","cmd":"node","kind":"claude","state":null,"last":"Doing OTHER-1"}]}"#,
+            {"id":"h/%1","session":"kite","cmd":"node","kind":"claude","state":null,"last":"Doing OTHER-1"}]}"#,
         )
         .await;
         let out = (VERB.run)(&ctx, Some(&ctx.targets[0])).await.unwrap();
         assert!(
-            out.contains("window 1, unknown, last said: Doing OTHER-1"),
+            out.contains("kite session, unknown, last said: Doing OTHER-1"),
             "{out}"
         );
         assert!(!out.contains(", on "), "{out}");
@@ -682,7 +682,7 @@ mod tests {
     async fn agents_waiting_on_you_come_blocked_first_then_most_recent_and_are_capped() {
         let card = |i: u32, state: &str, age: u32| {
             format!(
-                r#"{{"id":"h/%{i}","session":"kite","window":"{i}","cmd":"node","kind":"claude","state":"{state}","age":{age},"prompt":{{"question":"Q{i}?"}}}}"#
+                r#"{{"id":"h/%{i}","session":"kite","name":"w{i}","cmd":"node","kind":"claude","state":"{state}","age":{age},"prompt":{{"question":"Q{i}?"}}}}"#
             )
         };
         let mut cards: Vec<String> = (1..=7).map(|i| card(i, "waiting", 700 - i * 10)).collect();
@@ -695,14 +695,11 @@ mod tests {
             .filter(|l| l.starts_with("Waiting for you:") || l.starts_with("Blocked:"))
             .collect();
         assert!(
-            waits[0].starts_with("Blocked: the claude in kite, window 8")
+            waits[0].starts_with("Blocked: the claude agent w8 in kite session")
                 && waits[0].ends_with("asking: Q8?"),
             "{out}"
         );
-        assert!(
-            waits[1].contains("window 7") && waits[2].contains("window 6"),
-            "{out}"
-        );
+        assert!(waits[1].contains("w7") && waits[2].contains("w6"), "{out}");
         assert_eq!(waits.len(), 5, "{out}");
         assert!(out.contains("plus 3 more waiting."), "{out}");
     }
@@ -762,7 +759,7 @@ case "$*" in
         assert!(out.contains(&format!("the claude agent verifier in probe session, started by the claude agent implementer-a in probe session, under {planner}, working, just now")), "{out}");
         assert!(out.contains(&format!("Blocked: the claude agent implementer-b in probe session, started by {planner}, just now, asking: Run cargo test?")), "{out}");
         assert!(
-            out.contains("the claude agent planner in probe session, delegating, just now"),
+            out.contains("the claude agent planner in probe session, working, just now"),
             "{out}"
         );
     }

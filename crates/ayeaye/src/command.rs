@@ -54,7 +54,7 @@ impl fmt::Display for Failed {
 /// Both streams come back decoded **lossily**. That is not laziness about
 /// encodings: a process whose name or output is not valid UTF-8 must cost that
 /// one process, and the daemon this replaces answered an undecodable byte
-/// anywhere in `list-panes` output by returning nothing at all — one pane with
+/// anywhere in its pane listing by returning nothing at all — one pane with
 /// an odd name emptied the panel for every pane.
 ///
 /// stdin is `/dev/null`. A program run from inside a request has no business
@@ -127,7 +127,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     // AYEAYE-43 — both streams and the exit status come back, and a program
-    // that fails is an answer rather than an error: what tmux says when it
+    // that fails is an answer rather than an error: what the program says when it
     // refuses is the part worth passing on.
     #[tokio::test]
     async fn a_program_answers_with_both_its_streams_and_its_status() {

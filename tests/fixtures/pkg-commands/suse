@@ -1,1 +1,0 @@
-sudo zypper --non-interactive install tmux python3 ffmpeg curl git

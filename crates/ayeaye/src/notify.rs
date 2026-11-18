@@ -285,10 +285,10 @@ mod tests {
     use super::{Config, deliver, sweep};
     use ayeaye_core::notify;
     use ayeaye_core::overview::{Card, Host};
+    use ayeaye_core::pane::Pane;
     use ayeaye_core::peer::{HostName, PaneId};
     use ayeaye_core::prompt::Prompt;
     use ayeaye_core::session::status::State;
-    use ayeaye_core::tmux::Pane;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
     use std::time::Duration;
@@ -305,9 +305,12 @@ mod tests {
     fn card(host: &str, question: &str) -> Card {
         Card {
             pane: Pane {
-                id: PaneId::new(HostName::new(host).unwrap(), "%1").unwrap(),
+                id: PaneId::new(
+                    HostName::new(host).unwrap(),
+                    "00000001-0000-0000-0000-000000000000",
+                )
+                .unwrap(),
                 session: "work".into(),
-                window: "1".into(),
                 name: "work".into(),
                 cmd: "codex".into(),
                 active: true,
@@ -363,7 +366,7 @@ mod tests {
             &wanted,
         );
         assert!(fresh.is_empty(), "the first observation only seeds");
-        assert_eq!(seen.len(), 2, "qualified pane ids keep both %1 panes");
+        assert_eq!(seen.len(), 2, "qualified pane ids keep both panes");
 
         let (fresh, disconnected) = sweep(
             std::slice::from_ref(&local),
@@ -396,7 +399,10 @@ mod tests {
             &wanted,
         );
         assert_eq!(fresh.len(), 1, "a prompt changed during the gap fires once");
-        assert_eq!(fresh[0].pane.id.qualified(), "spoke/%1");
+        assert_eq!(
+            fresh[0].pane.id.qualified(),
+            "spoke/00000001-0000-0000-0000-000000000000"
+        );
         assert_eq!(fresh[0].prompt.as_ref().unwrap().question, "Second?");
     }
 

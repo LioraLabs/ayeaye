@@ -7,20 +7,15 @@
 //! that resolves correctly and a server that never binds would pass a unit
 //! test and fail a phone.
 
-mod common;
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ayeaye::config::Settings;
-use ayeaye::fit::Fits;
 use ayeaye_core::http::hosts::AllowedHosts;
 use ayeaye_core::peer::{HostName, Peer, Registry};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-
-use common::Private;
 
 /// The token every test logs in with.
 const TOKEN: &str = "test-token-not-a-real-secret";
@@ -213,7 +208,7 @@ impl Server {
 
 /// One value, percent-encoded the way `encodeURIComponent` encodes it.
 ///
-/// Every tmux pane id starts with `%`, so an id in a query string is always
+/// A qualified id carries `/` and `:`, so an id in a query string is always
 /// encoded on the way here — and a server that compared the raw text would be
 /// looking at different text than the panel sent.
 fn encoded(value: &str) -> String {
@@ -227,11 +222,6 @@ fn encoded(value: &str) -> String {
         }
     }
     out
-}
-
-/// One JSON string literal, for building a body in a test.
-fn quoted(value: &str) -> String {
-    ayeaye_core::json::string(value)
 }
 
 fn settings_on_port(port: u16) -> Settings {
@@ -250,22 +240,16 @@ fn settings_with(port: u16, cliban: &str) -> Settings {
         // Pointed at a socket no server is on, so a test that does not care
         // about panes still cannot read the panes of whoever is running the
         // suite. The cases that do care point it at a server of their own.
-        tmux: common::nowhere("serve-nobody"),
         tuios: ayeaye::tuios::Tuios::spelled(
             &["/nonexistent/tuios"],
             std::time::Duration::from_secs(1),
         ),
-        // Pointed at a home nobody has, for the same reason the tmux above
-        // points at a socket nobody is on: a test that does not care about
+        // Pointed at a home nobody has, for the same reason the tuios above
+        // points at a path nobody has: a test that does not care about
         // sessions must not read the ones belonging to whoever is running the
         // suite.
         agents: ayeaye::session::Agents::under("/nonexistent/home"),
         cliban: ayeaye::cliban::Cliban::new(cliban.to_string()),
-        pane_cache: Arc::new(Mutex::new(ayeaye_core::pane::Cache::default())),
-        // No path: a test must never write into the state directory of whoever
-        // is running the suite. Recovery across a restart is proved in
-        // `tests/fit.rs`, where the file is the test's own.
-        fits: Arc::new(Fits::new(ayeaye_core::fit::DEFAULT_TTL_MS, None)),
         // No models and a converter that is not there, so nothing here can load
         // a model or start a process by accident. The cases that care about
         // voice say so.
@@ -276,7 +260,7 @@ fn settings_with(port: u16, cliban: &str) -> Settings {
             "ayeaye-58-no-such-converter".to_string(),
             ayeaye::swap::Swap::at("127.0.0.1:1").expect("an address nothing listens on"),
         )),
-        // No path, for the reason `fits` has none: a test must never write
+        // No path: a test must never write
         // into the pick history of whoever is running the suite. The case
         // that proves spawn teaches the picker points this at its own file.
         store: None,
@@ -674,38 +658,6 @@ async fn the_api_needs_a_token_by_header_or_by_cookie() {
     );
 }
 
-// AYEAYE-49 — the overview at the browser's seam: a real private tmux pane
-// arrives as a stateless shell card, beside the host and the voice capability.
-#[tokio::test]
-async fn the_overview_answers_with_the_real_pane_and_voice() {
-    let Some(tmux) = Private::named("serve-overview") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    let answer = server.api("/api/overview").await;
-    assert_eq!(answer.status, 200);
-    assert_eq!(answer.header("content-type"), Some("application/json"));
-    let body = answer.body_text();
-    assert!(
-        body.starts_with(r#"{"host":"desktop","panes":[{"id":"desktop/%"#),
-        "{body}"
-    );
-    assert!(
-        body.contains(r#""kind":null,"agent_id":null,"state":null"#),
-        "{body}"
-    );
-    assert!(body.contains(r#"],"voice":"#), "{body}");
-    // The states a fresh sweep of the notification watcher would fire on,
-    // defaulting to what `ayeaye::notify::Config::resolve` does when nothing
-    // configures `NOTIFY_STATES`: the phone has no other way to learn what it
-    // should announce on.
-    assert!(body.contains(r#""notify":["blocked","waiting"]"#), "{body}");
-}
-
 // AYEAYE-42 — anything that could write is gated whatever it names, which is
 // what the daemon's do_POST does before it looks at the path.
 #[tokio::test]
@@ -974,55 +926,20 @@ async fn the_login_handshake_is_not_reachable_by_post() {
     assert_eq!(answer.header("set-cookie"), None);
 }
 
-// AYEAYE-43 — the whole of it, from the seam a phone reads: a real socket, a
-// real tmux, and a pane list whose ids are already federation-shaped. The unit
-// tests prove the parse and the body; only this proves they are wired to the
-// route, with this machine's name on them.
+// A TuiOS that cannot be asked answers an empty list carrying the reason
+// rather than an error: the panel polls this and has to keep rendering.
 #[tokio::test]
-async fn the_pane_list_comes_back_over_a_socket_with_every_id_qualified() {
-    let Some(tmux) = common::Private::named("serve-live") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    tmux.tmux(&["new-window", "-t", "work", "-n", "cook", "-d", "/bin/sh"]);
-
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    let answer = server
-        .request("GET", "/api/panes", &[("X-Voice-Token", TOKEN)])
-        .await;
-    assert_eq!(answer.status, 200);
-    assert_eq!(answer.header("content-type"), Some("application/json"));
-    // Live state, so never cached — the same rule every other answer follows.
-    assert_eq!(answer.header("cache-control"), Some("no-store"));
-
-    let body = answer.body_text();
-    assert!(
-        body.starts_with(r#"{"host":"desktop","panes":[{"id":"desktop/%"#),
-        "the panel needs the host and qualified ids: {body}"
-    );
-    assert_eq!(body.matches(r#""session":"work""#).count(), 2, "{body}");
-    assert!(body.contains(r#""name":"cook""#), "{body}");
-    assert!(!body.contains("error"), "nothing failed: {body}");
-}
-
-// AYEAYE-43 — a machine with no tmux server answers an empty list rather than
-// an error. Most machines are in that state most of the time, and the panel has
-// to render on all of them.
-#[tokio::test]
-async fn a_machine_with_no_tmux_server_answers_an_empty_list() {
-    if !common::have_tmux() {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    }
+async fn a_tuios_that_cannot_be_asked_answers_an_empty_list_with_the_reason() {
     let server = Server::started().await;
     let answer = server
         .request("GET", "/api/panes", &[("X-Voice-Token", TOKEN)])
         .await;
     assert_eq!(answer.status, 200);
-    assert_eq!(answer.body_text(), r#"{"host":"desktop","panes":[]}"#);
+    let body = answer.body_text();
+    assert!(
+        body.starts_with(r#"{"host":"desktop","panes":[],"error":"#),
+        "{body}"
+    );
 }
 
 // AYEAYE-51 — the agent is an allowlist and the directory has to exist. Both
@@ -1030,12 +947,7 @@ async fn a_machine_with_no_tmux_server_answers_an_empty_list() {
 // by a page this ticket does not touch.
 #[tokio::test]
 async fn a_spawn_is_refused_for_an_unknown_agent_or_a_directory_that_is_not_there() {
-    let Some(tmux) = common::Private::named("serve-spawn-refusals") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
+    let settings = settings_on_port(0);
     let server = Server::start(settings).await;
 
     for (body, expected) in [
@@ -1079,12 +991,7 @@ async fn a_spawn_is_refused_for_an_unknown_agent_or_a_directory_that_is_not_ther
 // rather than quietly started here.
 #[tokio::test]
 async fn the_host_field_defaults_to_this_machine_and_is_resolved_rather_than_ignored() {
-    let Some(tmux) = common::Private::named("serve-spawn-host") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
+    let settings = settings_on_port(0);
     let server = Server::start(settings).await;
 
     // Naming this machine is the same request as naming nothing: both get as
@@ -1153,210 +1060,6 @@ async fn spawning_needs_a_token_and_is_refused_from_another_site() {
             .status,
         404
     );
-}
-
-/// The panes `/api/panes` is currently reporting, as `(id, session)`.
-///
-/// Read through the endpoint rather than off the tmux server, because that is
-/// what the panel reads: "the panel reflects it" is a claim about this list.
-async fn listed_panes(server: &Server) -> Vec<(String, String)> {
-    let body = server
-        .request("GET", "/api/panes", &[("X-Voice-Token", TOKEN)])
-        .await
-        .body_text();
-    assert!(
-        !body.contains(r#""error""#),
-        "the pane list could not be read: {body}"
-    );
-    body.split(r#"{"id":""#)
-        .skip(1)
-        .map(|card| {
-            let id = card.split('"').next().expect("an id").to_string();
-            let session = card
-                .split(r#""session":""#)
-                .nth(1)
-                .and_then(|rest| rest.split('"').next())
-                .expect("a session")
-                .to_string();
-            (id, session)
-        })
-        .collect()
-}
-
-// AYEAYE-51 — a kill, end to end: a window this test made disappears from the
-// pane list the panel reads. Asserted by reading that list again rather than by
-// trusting the 200 — "the panel reflects it" is a fact about tmux, and only the
-// list can say it happened.
-#[tokio::test]
-async fn killing_a_pane_removes_it_from_the_list_the_panel_reads() {
-    let Some(tmux) = common::Private::named("serve-kill") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    tmux.tmux(&[
-        "new-window",
-        "-t",
-        "=work",
-        "-n",
-        "ayeaye-51-doomed",
-        "-d",
-        "/bin/sh",
-    ]);
-
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    // The safety property of this test, asserted before anything is signalled:
-    // the pane about to be killed is one *this test* made, on a tmux server
-    // this test started. A test pointed at the wrong tmux fails here, with
-    // nothing killed, rather than after.
-    let before = listed_panes(&server).await;
-    let doomed = before
-        .iter()
-        .find(|(_, session)| session == "work")
-        .map(|(id, _)| id.clone())
-        .expect("the private server's own pane");
-    assert_eq!(before.len(), 2, "this test made two panes: {before:?}");
-    assert!(doomed.starts_with("desktop/%"), "{doomed}");
-
-    let answer = server
-        .post_as_us("/api/kill", &format!(r#"{{"pane":"{doomed}"}}"#))
-        .await;
-    assert_eq!(answer.status, 200, "{}", answer.body_text());
-    assert_eq!(answer.body_text(), r#"{"ok":true}"#);
-
-    let after = listed_panes(&server).await;
-    assert!(
-        !after.iter().any(|(id, _)| *id == doomed),
-        "{doomed} is still listed: {after:?}"
-    );
-    assert_eq!(after.len(), 1, "only the one pane went: {after:?}");
-
-    // And the host half is matched the way the registry matches it. `route`
-    // folds case because DNS does — AYEAYE-43 has a test insisting on it — so a
-    // membership check that compared whole ids would route `DESKTOP/%1` to this
-    // machine and then answer "no such pane" about it, with the two layers
-    // disagreeing about how many machines there are.
-    let (survivor, _) = after.first().expect("one pane left").clone();
-    let shouted = survivor.replace("desktop/", "DESKTOP/");
-    assert_ne!(
-        shouted, survivor,
-        "this asserts nothing unless the case moved"
-    );
-    let answer = server
-        .post_as_us("/api/kill", &format!(r#"{{"pane":"{shouted}"}}"#))
-        .await;
-    assert_eq!(answer.status, 200, "{}", answer.body_text());
-    assert!(listed_panes(&server).await.is_empty());
-}
-
-// AYEAYE-51 — the membership check, and the reason it is membership rather than
-// syntax. A pane in a `_`-prefixed session is a real, live, perfectly killable
-// tmux target that `list-panes` deliberately hides — somebody's floating
-// scratch pane. It is exactly what a caller would name to reach a pane the
-// panel never offered, and it has to be refused *and survive*.
-//
-// Without this case the whole check could be deleted and every other test here
-// would stay green.
-#[tokio::test]
-async fn a_pane_the_list_hides_is_refused_and_is_still_there_afterwards() {
-    let Some(tmux) = common::Private::named("serve-kill-hidden") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    // A floating scratch session, of the kind a tmux configuration makes and
-    // the pane list drops. Its pane id is a real target on this server.
-    tmux.tmux(&["new-session", "-d", "-s", "_scratch", "/bin/sh"]);
-
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    let listed = listed_panes(&server).await;
-    assert_eq!(
-        listed.len(),
-        1,
-        "the scratch session must be hidden from the list: {listed:?}"
-    );
-
-    // The hidden pane's real id, asked of the tmux server rather than of the
-    // endpoint — the endpoint is precisely the thing that will not reveal it,
-    // and it is the thing on trial.
-    let hidden = tmux
-        .output(&["list-panes", "-t", "=_scratch", "-F", "#{pane_id}"])
-        .expect("the scratch session's pane")
-        .trim()
-        .to_string();
-    assert!(hidden.starts_with('%'), "{hidden:?} is not a pane id");
-
-    let answer = server
-        .post_as_us("/api/kill", &format!(r#"{{"pane":"desktop/{hidden}"}}"#))
-        .await;
-    assert_eq!(answer.status, 400);
-    assert_eq!(answer.body_text(), r#"{"error":"no such pane"}"#);
-
-    // And it is still running. This is the assertion that makes the test about
-    // the check rather than about the status code: a server that answered 400
-    // and killed it anyway would pass everything above.
-    let survivors = tmux.sessions();
-    assert!(
-        survivors.iter().any(|name| name == "_scratch"),
-        "the hidden session was killed: {survivors:?}"
-    );
-}
-
-// AYEAYE-51 — the other ways a target can fail to be one of ours. A bare id
-// names no machine, a machine nobody registered is not ours, and a pane id that
-// is well-formed but was never listed is the ordinary case of a stale panel.
-#[tokio::test]
-async fn a_target_that_is_not_one_of_ours_is_refused_before_anything_is_signalled() {
-    let Some(tmux) = common::Private::named("serve-kill-refusals") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    for body in [
-        // Bare: names no machine at all. "Bare means here" is the assumption
-        // qualified ids exist to delete.
-        r#"{"pane":"%0"}"#,
-        // A machine this deployment has never heard of.
-        r#"{"pane":"gpu-box/%0"}"#,
-        // Well-formed, ours, and never listed.
-        r#"{"pane":"desktop/%99"}"#,
-        // Shapes tmux itself would take as a target.
-        r#"{"pane":"desktop/work"}"#,
-        r#"{"pane":"desktop/=work"}"#,
-    ] {
-        let answer = server.post_as_us("/api/kill", body).await;
-        assert_eq!(answer.status, 400, "for {body}");
-        assert_eq!(
-            answer.body_text(),
-            r#"{"error":"no such pane"}"#,
-            "for {body}"
-        );
-    }
-
-    // A request that named no pane, and one that is not a request.
-    for (body, expected) in [
-        (r#"{}"#, "no pane"),
-        (r#"{"pane":""}"#, "no pane"),
-        ("[1,2,3]", "bad json"),
-    ] {
-        let answer = server.post_as_us("/api/kill", body).await;
-        assert_eq!(answer.status, 400, "for {body}");
-        assert_eq!(
-            answer.body_text(),
-            format!(r#"{{"error":"{expected}"}}"#),
-            "for {body}"
-        );
-    }
-
-    // Everything this server had is still there.
-    assert_eq!(listed_panes(&server).await.len(), 1);
 }
 
 // AYEAYE-51 — a kill is a write, so it is behind both gates, and it is a POST
@@ -1631,122 +1334,12 @@ async fn none_of_the_board_endpoints_answer_without_a_token() {
     );
 }
 
-/// The first pane id out of an `/api/panes` body, qualified as the server sent
-/// it.
-///
-/// Read back off the wire rather than built by the test, because the id the
-/// client hands to `/api/pane` is exactly the id `/api/panes` gave it — and an
-/// endpoint that answered about *bare* ids would make `share/app.html`'s
-/// `reconcileOv` wipe the overview every two seconds. A test that assembled the
-/// id itself could not notice that.
-fn first_pane_id(panes_body: &str) -> String {
-    let after = panes_body
-        .split_once(r#""id":""#)
-        .unwrap_or_else(|| panic!("no pane in {panes_body}"))
-        .1;
-    after
-        .split_once('"')
-        .expect("an id ends its string")
-        .0
-        .to_string()
-}
-
-/// A field out of a small flat JSON body, without a parser.
-fn field(body: &str, name: &str) -> String {
-    let after = body
-        .split_once(&format!("\"{name}\":"))
-        .unwrap_or_else(|| panic!("no {name} in {body}"))
-        .1;
-    let value = after
-        .split_once([',', '}'])
-        .map_or(after, |(value, _)| value);
-    value.trim_matches('"').to_string()
-}
-
-// AYEAYE-47 — the terminal view, from the seam a phone reads: a real socket, a
-// real tmux, and the id the pane list just handed out. Both shapes, because a
-// client that does not send `df=1` is a page cached from before the protocol
-// existed and still has to render.
-#[tokio::test]
-async fn the_terminal_view_answers_about_the_id_the_pane_list_gave() {
-    let Some(tmux) = common::Private::named("serve-pane") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    let id = first_pane_id(&server.api("/api/panes").await.body_text());
-    assert!(id.starts_with("desktop/%"), "{id} is not qualified");
-    let asked = format!("/api/pane?id={}", id.replace('/', "%2F"));
-
-    // No `df`: the whole-text shape, with the grid beside it.
-    let whole = server.api(&asked).await;
-    assert_eq!(whole.status, 200);
-    assert_eq!(whole.header("content-type"), Some("application/json"));
-    assert_eq!(whole.header("cache-control"), Some("no-store"));
-    let body = whole.body_text();
-    assert!(body.starts_with(r#"{"text":"#), "{body}");
-    assert!(
-        field(&body, "cols").parse::<u16>().expect("a width") > 0,
-        "the client renders at the width tmux wrapped for: {body}"
-    );
-
-    // `df=1`: the diff shape, with the two tokens.
-    let first = server.api(&format!("{asked}&df=1")).await;
-    assert_eq!(first.status, 200);
-    let first_body = first.body_text();
-    assert!(first_body.contains(r#""hh":"#), "{first_body}");
-    let (hh, sh) = (field(&first_body, "hh"), field(&first_body, "sh"));
-    assert_eq!(hh.len(), 12, "{first_body}");
-
-    // Echo the tokens back, as the poll does. An **idle** pane costs a header.
-    //
-    // Polled until it settles rather than exactly twice, because the shell in
-    // this pane is still drawing its prompt when the first request lands: a
-    // single second poll asserts "same" against a pane that genuinely changed
-    // between the two, and fails for the one reason that is not the claim. The
-    // property under test is about a pane that is not changing, so waiting for
-    // one is part of stating it — and a server that never answered `same` still
-    // fails, because the loop runs out.
-    let (mut hh, mut sh) = (hh, sh);
-    let mut last = String::new();
-    for _ in 0..40 {
-        last = server
-            .api(&format!("{asked}&df=1&hh={hh}&sh={sh}"))
-            .await
-            .body_text();
-        if last.contains(r#""same":1"#) {
-            break;
-        }
-        hh = field(&last, "hh");
-        sh = field(&last, "sh");
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    assert!(
-        last.contains(r#""same":1"#),
-        "an unchanged pane should cost nothing: {last}"
-    );
-    // And `same` really is all of it: no lines, no screen, nothing to render.
-    assert!(
-        !last.contains(r#""screen":"#) && !last.contains(r#""hist":"#),
-        "a matching poll must carry no text at all: {last}"
-    );
-}
-
 // AYEAYE-47 — the defence against a forged target is **membership, not
-// syntax**. `%0` is a perfectly well-formed tmux pane id and `desktop/%99` is a
-// perfectly well-formed qualified one; neither is in the list this machine just
-// reported, and neither may reach `capture-pane`.
+// syntax**. A well-formed window uuid is still refused when it is not in the
+// list this machine just reported, and may not reach `capture-pane`.
 #[tokio::test]
 async fn only_a_pane_this_machine_actually_lists_can_be_read() {
-    let Some(tmux) = common::Private::named("serve-forged") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
+    let settings = settings_on_port(0);
     let server = Server::start(settings).await;
 
     for asked in [
@@ -1755,10 +1348,9 @@ async fn only_a_pane_this_machine_actually_lists_can_be_read() {
         "/api/pane?id=%250",
         // A machine this deployment has never heard of.
         "/api/pane?id=gpu-box%2F%250",
-        // This machine, and a pane it does not have.
+        // This machine, and an old-style id that is no window id.
         "/api/pane?id=desktop%2F%2599",
-        // A tmux target that is not a pane id: `work:0.0` resolves to a real
-        // pane for tmux and to nothing for the pane list.
+        // Shaped like a target and not a window id.
         "/api/pane?id=desktop%2Fwork:0.0",
     ] {
         let answer = server.api(asked).await;
@@ -1770,1211 +1362,30 @@ async fn only_a_pane_this_machine_actually_lists_can_be_read() {
         );
         assert_eq!(answer.body_text(), r#"{"error":"no such pane"}"#);
     }
+    // Well-formed, on this machine, and not in the fake tuios's list: only
+    // membership can refuse it.
+    let (listed, log) = server_on_fake_tuios("membership").await;
+    let absent = listed
+        .api("/api/pane?id=desktop%2F00000000-0000-4000-8000-000000000000")
+        .await;
+    assert_eq!(absent.status, 404, "{}", absent.body_text());
+    assert_eq!(absent.body_text(), r#"{"error":"no such pane"}"#);
+    assert!(!tuios_ran(&log, "capture-pane"), "a non-member was captured");
     // And no id at all is a different mistake, told apart from a wrong one.
     let empty = server.api("/api/pane").await;
     assert_eq!(empty.status, 400);
     assert_eq!(empty.body_text(), r#"{"error":"no pane"}"#);
 }
 
-// AYEAYE-47 — both endpoints are gated, and the resize is gated as a POST: it
-// resizes somebody's actual terminal, so it is refused without a token whatever
-// it names.
+// AYEAYE-47 — the terminal view is gated, and a POST of it is not the view:
+// the method is half of what a route means.
 #[tokio::test]
-async fn the_terminal_view_and_the_resize_need_a_token() {
+async fn the_terminal_view_needs_a_token() {
     let server = Server::started().await;
     assert_eq!(server.get("/api/pane?id=desktop%2F%250").await.status, 401);
-    assert_eq!(
-        server
-            .request("POST", "/api/resize", &[("Content-Length", "0")])
-            .await
-            .status,
-        401
-    );
-    // A GET of the resize is not the resize, and a POST of the view is not the
-    // view: the method is half of what a route means.
-    assert_eq!(server.api("/api/resize").await.status, 404);
     assert_eq!(server.post_as_us("/api/pane", "{}").await.status, 404);
-}
-
-// AYEAYE-47 — the whole lease, over the wire: the phone asks for its width, the
-// window takes it, and releasing gives the desktop its window back. The size is
-// read from tmux rather than from the answer, because an endpoint that reported
-// a resize it never performed would pass a test that only read its own reply.
-#[tokio::test]
-async fn a_resize_takes_the_lease_and_a_release_gives_the_window_back() {
-    let Some(tmux) = common::Private::named("serve-resize") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let layer = tmux.layer();
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-
-    let id = first_pane_id(&server.api("/api/panes").await.body_text());
-    let pane = id.split_once('/').expect("a qualified id").1.to_string();
-
-    // Somebody had already sized this window by hand.
-    ayeaye::fit::resize(&layer, &pane, 100, 40).await;
-
-    let fitted = server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"{id}","auto":true,"cols":40,"rows":10}}"#),
-        )
-        .await;
-    assert_eq!(fitted.status, 200);
-    assert_eq!(fitted.body_text(), r#"{"ok":true,"cols":40,"rows":10}"#);
-    assert_eq!(window_size(&layer, &pane).await, (40, 10));
-
-    let released = server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"{id}","release":true}}"#),
-        )
-        .await;
-    assert_eq!(released.body_text(), r#"{"ok":true,"restored":true}"#);
-    assert_eq!(
-        window_size(&layer, &pane).await,
-        (100, 40),
-        "the desktop should have its own window back"
-    );
-    // Releasing again restores nothing: there is no lease left to end.
-    let twice = server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"{id}","release":true}}"#),
-        )
-        .await;
-    assert_eq!(twice.body_text(), r#"{"ok":true,"restored":false}"#);
-}
-
-// AYEAYE-47 — a size nobody typed cannot make a window nobody can use, and a
-// body that is not a resize is refused before it acts on anything.
-#[tokio::test]
-async fn a_preposterous_size_is_clamped_and_a_bad_body_is_refused() {
-    let Some(tmux) = common::Private::named("serve-clamp") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-    let id = first_pane_id(&server.api("/api/panes").await.body_text());
-
-    let tiny = server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"{id}","cols":1,"rows":1}}"#),
-        )
-        .await;
-    assert_eq!(tiny.body_text(), r#"{"ok":true,"cols":20,"rows":5}"#);
-
-    let huge = server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"{id}","cols":99999,"rows":99999}}"#),
-        )
-        .await;
-    assert_eq!(huge.body_text(), r#"{"ok":true,"cols":400,"rows":200}"#);
-
-    for (body, refused) in [
-        ("not json at all", r#"{"error":"bad json"}"#),
-        ("{}", r#"{"error":"no pane"}"#),
-    ] {
-        let answer = server.post_as_us("/api/resize", body).await;
-        assert_eq!(answer.status, 400, "{body}");
-        assert_eq!(answer.body_text(), refused);
-    }
-    let bad_size = server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"{id}","cols":"wide","rows":10}}"#),
-        )
-        .await;
-    assert_eq!(bad_size.status, 400);
-    assert_eq!(bad_size.body_text(), r#"{"error":"bad size"}"#);
-}
-
-/// The window this pane is in, as tmux reports it.
-async fn window_size(tmux: &ayeaye::tmux::Tmux, pane: &str) -> (u16, u16) {
-    let said = tmux
-        .ask(&[
-            "display-message",
-            "-p",
-            "-t",
-            pane,
-            "#{window_width}\t#{window_height}",
-        ])
-        .await
-        .expect("tmux should describe a window it has");
-    ayeaye_core::fit::size(&said).unwrap_or_else(|| panic!("not a size: {said:?}"))
-}
-
-// AYEAYE-47 — "the pane poll renews the lease as a side effect of watching",
-// and the sweeper is what ends it when the watching stops. Both halves at once,
-// through the running server: the lease outlives several TTLs while the terminal
-// is being polled, and dies on its own once the polling stops. Nothing here
-// calls `Fits::sweep` — the sweeper `server::serve` spawned is what has to
-// notice, or the claim is about a function nobody runs in production.
-#[tokio::test]
-async fn watching_the_terminal_holds_the_fit_and_stopping_lets_it_go() {
-    let Some(tmux) = common::Private::named("serve-lease") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let layer = tmux.layer();
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    // A lease that runs out in a third of a second, so this proves expiry in
-    // real time without waiting out the production twelve.
-    settings.fits = Arc::new(Fits::new(300, None));
-    let fits = Arc::clone(&settings.fits);
-    let server = Server::start(settings).await;
-
-    let id = first_pane_id(&server.api("/api/panes").await.body_text());
-    let pane = id.split_once('/').expect("a qualified id").1.to_string();
-    let asked = format!("/api/pane?id={}", id.replace('/', "%2F"));
-    ayeaye::fit::resize(&layer, &pane, 100, 40).await;
-
-    server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"{id}","auto":true,"cols":40,"rows":10}}"#),
-        )
-        .await;
-    let held = ayeaye_core::peer::PaneId::parse(&id).expect("a qualified id");
-    assert!(fits.holds(&held), "the resize should have taken a lease");
-
-    // Watched for well over three lease lifetimes. The sweeper is running the
-    // whole time and must not take a window somebody is looking at.
-    for _ in 0..10 {
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        assert_eq!(server.api(&asked).await.status, 200);
-    }
-    assert!(
-        fits.holds(&held),
-        "watching the pane is what holds the fit, and it did not"
-    );
-    assert_eq!(window_size(&layer, &pane).await, (40, 10));
-
-    // Then the phone goes into a pocket. Nobody releases anything.
-    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
-    assert!(
-        !fits.holds(&held),
-        "an unwatched lease has to expire on its own"
-    );
-    assert_eq!(
-        window_size(&layer, &pane).await,
-        (100, 40),
-        "the sweeper should have given the desktop its window back"
-    );
-}
-
-// AYEAYE-47 — the resize acts on a pane, so membership matters there at least as
-// much as on the read. Every id here is well-formed and none of them is a pane
-// this machine listed.
-#[tokio::test]
-async fn only_a_pane_this_machine_lists_can_be_resized() {
-    let Some(tmux) = common::Private::named("serve-resize-forged") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let layer = tmux.layer();
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    let server = Server::start(settings).await;
-    let id = first_pane_id(&server.api("/api/panes").await.body_text());
-    let pane = id.split_once('/').expect("a qualified id").1.to_string();
-    ayeaye::fit::resize(&layer, &pane, 100, 40).await;
-
-    for forged in ["%0", "gpu-box/%0", "desktop/%99", "desktop/work:0.0"] {
-        for shape in [
-            format!(r#"{{"pane":"{forged}","auto":true,"cols":40,"rows":10}}"#),
-            format!(r#"{{"pane":"{forged}","release":true}}"#),
-            format!(r#"{{"pane":"{forged}","restore":true}}"#),
-        ] {
-            let answer = server.post_as_us("/api/resize", &shape).await;
-            assert_eq!(answer.status, 404, "{shape} was not refused");
-            assert_eq!(answer.body_text(), r#"{"error":"no such pane"}"#);
-        }
-    }
-    // And nothing reached tmux: the one real window is the size it was.
-    assert_eq!(window_size(&layer, &pane).await, (100, 40));
-}
-
-// AYEAYE-47 — the manual escape hatch. `restore` hands sizing back to tmux
-// outright, whatever the window was before, and drops the lease — because a
-// lease still holding the old state would undo the user's choice the moment it
-// expired. It is the one branch that ignores the recorded state, so it is the
-// one most able to lose somebody's manual sizing by accident.
-#[tokio::test]
-async fn restore_hands_sizing_back_to_tmux_and_leaves_no_lease() {
-    let Some(tmux) = common::Private::named("serve-restore") else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let layer = tmux.layer();
-    let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    settings.fits = Arc::new(Fits::new(300, None));
-    let fits = Arc::clone(&settings.fits);
-    let server = Server::start(settings).await;
-
-    let id = first_pane_id(&server.api("/api/panes").await.body_text());
-    let pane = id.split_once('/').expect("a qualified id").1.to_string();
-    let held = ayeaye_core::peer::PaneId::parse(&id).expect("a qualified id");
-
-    ayeaye::fit::resize(&layer, &pane, 100, 40).await;
-    server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"{id}","auto":true,"cols":40,"rows":10}}"#),
-        )
-        .await;
-    assert!(fits.holds(&held));
-
-    let restored = server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"{id}","restore":true}}"#),
-        )
-        .await;
-    assert_eq!(restored.status, 200);
-    assert_eq!(restored.body_text(), r#"{"ok":true,"restored":true}"#);
-    assert!(!fits.holds(&held), "the lease has to go with the sizing");
-    assert!(
-        !window_is_manual(&layer, &pane).await,
-        "sizing should be tmux's again, not pinned to the recorded size"
-    );
-
-    // And it stays that way: an expired lease that had survived would put the
-    // window back to 100x40 a third of a second from now.
-    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
-    assert!(!window_is_manual(&layer, &pane).await);
-}
-
-/// Whether tmux says this window is sized by hand.
-async fn window_is_manual(tmux: &ayeaye::tmux::Tmux, pane: &str) -> bool {
-    let shown = tmux
-        .ask(&["show-options", "-w", "-t", pane, "window-size"])
-        .await
-        .unwrap_or_default();
-    ayeaye_core::fit::manual(&shown)
-}
-
-/// A server whose tmux is a private one of the test's own, and the pane it is
-/// pointed at.
-///
-/// **The safety check every case below leans on.** Nothing here may reach the
-/// tmux the person running the suite keeps their work in, and the very next
-/// thing these tests do is press keys. So the pane is taken out of the pane list
-/// the server itself answers with — over the socket, through the route under
-/// test — and that list is refused unless it is exactly the private server's.
-/// A `Tmux` whose `-L` had not taken effect would answer with somebody's real
-/// sessions here, and the test would stop rather than type into one.
-async fn server_on_its_own_tmux(what: &str, program: &str) -> Option<(Private, Server, String)> {
-    let server = Private::named(what)?;
-    server.tmux(&["new-window", "-t", "work", "-n", "answering", "-d", program]);
-
-    let mut settings = settings_on_port(0);
-    // Submitting immediately: the 400ms gap exists so a TUI does not read the
-    // Enter as part of the same burst, and `cat` is not a TUI.
-    settings.tmux = server.layer().submitting_after(Duration::from_millis(1));
-    let serving = Server::start(settings).await;
-
-    let listed = serving
-        .request("GET", "/api/panes", &[("X-Voice-Token", TOKEN)])
-        .await
-        .body_text();
-    assert!(
-        listed.contains(r#""name":"answering""#) && listed.contains(r#""session":"work""#),
-        "this is not the suite's own tmux server: {listed}"
-    );
-    assert!(
-        !listed.contains(r#""session":"_"#),
-        "this is not the suite's own tmux server: {listed}"
-    );
-    let pane = id_of(&listed, "answering");
-    Some((server, serving, pane))
-}
-
-/// The qualified id of the pane with this window name, out of a `/api/panes`
-/// body. Read out of the answer rather than built, so what is targeted below is
-/// what the panel would have been given.
-fn id_of(body: &str, window: &str) -> String {
-    let card = body
-        .split("{\"id\":\"")
-        .find(|card| card.contains(&format!(r#""name":"{window}""#)))
-        .unwrap_or_else(|| panic!("no card for {window} in {body}"));
-    card.split('"')
-        .next()
-        .expect("the id ends at its closing quote")
-        .to_string()
-}
-
-/// What the pane says, once it says it — or what it last said, at the deadline.
-async fn settles(tmux: &Private, pane: &str, until: impl Fn(&str) -> bool) -> String {
-    let bare = pane.split_once('/').expect("a qualified id").1.to_string();
-    for _ in 0..100 {
-        let said = tmux.captured(&bare);
-        if until(&said) {
-            return said;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    tmux.captured(&bare)
-}
-
-// AYEAYE-48 — the whole ticket, from the seam a phone reads: a real socket, a
-// real tmux, a real screen with a question drawn on it, and the options coming
-// back as JSON. The parser tests prove the reading and the tmux tests prove the
-// capture; only this proves they are wired to a route.
-#[tokio::test]
-async fn a_pane_at_a_prompt_shows_its_options_and_can_be_answered() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("prompt", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let bare = pane.split_once('/').expect("a qualified id").1;
-    tmux.tmux(&[
-        "send-keys",
-        "-t",
-        bare,
-        "-l",
-        "--",
-        "Pick one?\n 1. First\n 2. Second\n Enter to select . Esc to cancel\n",
-    ]);
-    settles(&tmux, &pane, |said| said.contains("Esc to cancel")).await;
-
-    let asked = server
-        .request(
-            "GET",
-            &format!("/api/prompt?pane={}", encoded(&pane)),
-            &[("X-Voice-Token", TOKEN)],
-        )
-        .await;
-    assert_eq!(asked.status, 200);
-    assert_eq!(asked.header("content-type"), Some("application/json"));
-    assert_eq!(asked.header("cache-control"), Some("no-store"));
-    let body = asked.body_text();
-    assert!(body.contains(r#""question":"Pick one?""#), "{body}");
-    assert!(body.contains(r#"{"key":"1","label":"First"}"#), "{body}");
-    assert!(body.contains(r#"{"key":"2","label":"Second"}"#), "{body}");
-
-    // And answering it presses that key in that pane, which the pane itself is
-    // the witness for.
-    let answered = server
-        .write("/api/answer", &format!(r#"{{"pane":"{pane}","key":"2"}}"#))
-        .await;
-    assert_eq!(answered.status, 200, "{}", answered.body_text());
-    assert_eq!(answered.body_text(), r#"{"ok":true,"sent":"2"}"#);
-    let screen = settles(&tmux, &pane, |said| said.contains("Esc to cancel\n2")).await;
-    assert!(
-        screen.contains("Esc to cancel\n2"),
-        "the key never reached the pane: {screen:?}"
-    );
-}
-
-// AYEAYE-48 — a pane with no question on it answers a null prompt, which is not
-// an error and is not silence. The page clears its card on a null and keeps the
-// last one on a failure, and those are opposite instructions.
-#[tokio::test]
-async fn a_pane_with_no_question_on_it_answers_a_null_prompt() {
-    let Some((_tmux, server, pane)) = server_on_its_own_tmux("quiet", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let asked = server
-        .request(
-            "GET",
-            &format!("/api/prompt?pane={}", encoded(&pane)),
-            &[("X-Voice-Token", TOKEN)],
-        )
-        .await;
-    assert_eq!(asked.status, 200);
-    assert_eq!(asked.body_text(), r#"{"prompt":null}"#);
-}
-
-// AYEAYE-48 — a pane that is not there has no question on it, and that is an
-// answer rather than a refusal. `share/app.html`'s pollPrompt keeps its last
-// card on a failed request, so refusing here would leave a dead pane's question
-// on screen for as long as the transcript view stayed open. Naming no pane at
-// all is still a refusal, because that is a caller mistake and not a fact about
-// a pane — which is exactly the daemon's split too.
-#[tokio::test]
-async fn a_pane_that_is_not_there_has_no_question_on_it() {
-    let Some((_tmux, server, pane)) = server_on_its_own_tmux("gone", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let bare = pane.split_once('/').expect("a qualified id").1.to_string();
-    for missing in [
-        "desktop/%9999".to_string(),
-        bare.clone(),
-        format!("gpu-box/{bare}"),
-        format!("desktop/{bare} ; kill-server"),
-    ] {
-        let asked = server
-            .request(
-                "GET",
-                &format!("/api/prompt?pane={}", encoded(&missing)),
-                &[("X-Voice-Token", TOKEN)],
-            )
-            .await;
-        assert_eq!(asked.status, 200, "for {missing:?}");
-        assert_eq!(asked.body_text(), r#"{"prompt":null}"#, "for {missing:?}");
-    }
-    for blank in ["", "%20%20"] {
-        let asked = server
-            .request(
-                "GET",
-                &format!("/api/prompt?pane={blank}"),
-                &[("X-Voice-Token", TOKEN)],
-            )
-            .await;
-        assert_eq!(asked.status, 400, "for {blank:?}");
-        assert_eq!(asked.body_text(), r#"{"error":"no pane"}"#);
-    }
-}
-
-// AYEAYE-48 — **the check between a request and somebody's terminal.** A pane id
-// that parses is not a pane. Every id here is refused, and the pane that really
-// exists is untouched afterwards — which is the assertion that matters, since a
-// 400 with the key already sent would look exactly like a pass.
-#[tokio::test]
-async fn a_pane_id_that_is_not_a_live_pane_sends_no_key_at_all() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("forged", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let bare = pane.split_once('/').expect("a qualified id").1.to_string();
-
-    for forged in [
-        // Well formed, and not there. This is what a forged id looks like.
-        "desktop/%9999".to_string(),
-        // The real pane, un-qualified. Ids go out qualified and come back
-        // qualified; a bare one is not an id this deployment issued.
-        bare.clone(),
-        // The real pane, on a machine that is not this one.
-        format!("gpu-box/{bare}"),
-        // The real pane, with something after it. tmux would take `%0` out of
-        // `%0 ; kill-server` as a target; membership never gets that far.
-        format!("desktop/{bare} ; kill-server"),
-        format!("desktop/{bare}\t"),
-        // A tmux target that is not a pane id at all: `-a` is every pane there
-        // is, and `.+` is the last pane of a window.
-        "desktop/-a".to_string(),
-        "desktop/.+".to_string(),
-        "desktop/%".to_string(),
-        // Not an id at all.
-        "desktop/".to_string(),
-        "/".to_string(),
-        String::new(),
-    ] {
-        let refusal = server
-            .write(
-                "/api/answer",
-                &format!(r#"{{"pane":{},"key":"1"}}"#, quoted(&forged)),
-            )
-            .await;
-        assert_eq!(refusal.status, 400, "{forged:?} was not refused");
-        assert!(
-            refusal.body_text().contains("pane"),
-            "{forged:?}: {}",
-            refusal.body_text()
-        );
-
-        let typing = server
-            .write(
-                "/api/send",
-                &format!(r#"{{"pane":{},"text":"whoops"}}"#, quoted(&forged)),
-            )
-            .await;
-        assert_eq!(
-            typing.status, 400,
-            "{forged:?} was not refused for /api/send"
-        );
-    }
-
-    // Nothing arrived anywhere. The pane that exists is still blank, and the
-    // server that would have been killed is still answering.
-    let screen = tmux.captured(&bare);
-    assert!(
-        screen.trim().is_empty(),
-        "a refused request still reached the pane: {screen:?}"
-    );
-    let still_there = server
-        .request("GET", "/api/panes", &[("X-Voice-Token", TOKEN)])
-        .await;
-    assert_eq!(still_there.status, 200);
-    assert!(still_there.body_text().contains(r#""name":"answering""#));
-}
-
-// AYEAYE-48 — "typing sends text without submitting it". The pane is the witness
-// worth having: `cat` repeats a line the moment a newline ends it, so one copy
-// on the screen is the proof that nothing was submitted and two is the proof
-// that the separate Enter arrived.
-#[tokio::test]
-async fn typing_sends_the_text_and_only_submits_when_asked() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("typing", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-
-    let typed = server
-        .write(
-            "/api/send",
-            &format!(r#"{{"pane":"{pane}","text":"ship it"}}"#),
-        )
-        .await;
-    assert_eq!(typed.status, 200, "{}", typed.body_text());
-    assert_eq!(typed.body_text(), r#"{"ok":true}"#);
-    let screen = settles(&tmux, &pane, |said| said.contains("ship it")).await;
-    assert_eq!(
-        screen.matches("ship it").count(),
-        1,
-        "typing submitted the text: {screen:?}"
-    );
-
-    let submitted = server
-        .write(
-            "/api/send",
-            &format!(r#"{{"pane":"{pane}","text":"!","enter":true}}"#),
-        )
-        .await;
-    assert_eq!(submitted.status, 200);
-    let screen = settles(&tmux, &pane, |said| said.contains("ship it!\nship it!")).await;
-    assert!(
-        screen.contains("ship it!\nship it!"),
-        "the Enter never arrived: {screen:?}"
-    );
-}
-
-// AYEAYE-48, AYEAYE-122 — controls are forbidden, and newlines and tabs need
-// bracketed paste support. Plain cat has none: nothing may reach this pane.
-#[tokio::test]
-async fn text_that_would_submit_itself_never_reaches_the_pane() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("control", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let bare = pane.split_once('/').expect("a qualified id").1.to_string();
-
-    for hostile in [
-        r"rm -rf ~\n",
-        r"a\rb",
-        r"a\u001b[2Jb",
-        r"a\u0000b",
-        r"\t",
-        "",
-    ] {
-        let refusal = server
-            .write(
-                "/api/send",
-                &format!(r#"{{"pane":"{pane}","text":"{hostile}"}}"#),
-            )
-            .await;
-        assert_eq!(refusal.status, 400, "{hostile:?} was typed into a pane");
-    }
-    assert!(
-        tmux.captured(&bare).trim().is_empty(),
-        "something reached the pane: {:?}",
-        tmux.captured(&bare)
-    );
-}
-
-// AYEAYE-122 — a raw reader makes terminal input visible as hex, without the
-// tty translating LF to CR, echoing text, or interpreting escape sequences.
-fn raw_paste_reader(enabled: bool) -> String {
-    let mode = if enabled { "h" } else { "l" };
-    format!(
-        "python3 -u -c 'import os, tty\ntty.setraw(0)\nos.write(1, b\"\\x1b[?2004{mode}READY\")\nwhile True:\n print(os.read(0, 4096).hex(), end=\"\", flush=True)'"
-    )
-}
-
-fn received_hex(screen: &str) -> String {
-    screen.replace("READY", "").split_whitespace().collect()
-}
-
-#[tokio::test]
-async fn send_pastes_paragraphs_and_tabs_verbatim_and_enters_only_when_asked() {
-    let Some((tmux, server, pane)) =
-        server_on_its_own_tmux("send-paste", &raw_paste_reader(true)).await
-    else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    assert!(
-        settles(&tmux, &pane, |s| s.contains("READY"))
-            .await
-            .contains("READY")
-    );
-
-    // LF stays LF, blank paragraphs survive, tabs are text, CRLF becomes LF.
-    let mut expected = String::new();
-    for (text, enter, bytes) in [
-        (
-            "first\n\n\tsecond",
-            false,
-            b"\x1b[200~first\n\n\tsecond\x1b[201~".as_slice(),
-        ),
-        (
-            "third\r\nfourth",
-            true,
-            b"\x1b[200~third\nfourth\x1b[201~\r".as_slice(),
-        ),
-        (
-            "-- café\t$(id)",
-            false,
-            "\x1b[200~-- café\t$(id)\x1b[201~".as_bytes(),
-        ),
-    ] {
-        let answer = server
-            .write(
-                "/api/send",
-                &format!(
-                    r#"{{"pane":"{pane}","text":{},"enter":{enter}}}"#,
-                    quoted(text)
-                ),
-            )
-            .await;
-        assert_eq!(answer.status, 200, "{}", answer.body_text());
-        expected.extend(bytes.iter().map(|byte| format!("{byte:02x}")));
-        let screen = settles(&tmux, &pane, |s| received_hex(s).len() >= expected.len()).await;
-        // Also wait beyond the HTTP helper's submit delay: an unwanted extra
-        // Enter must not escape the assertion by arriving just after the paste.
-        tokio::time::sleep(Duration::from_millis(30)).await;
-        assert_eq!(received_hex(&screen), expected);
-        assert_eq!(
-            received_hex(&tmux.captured(pane.split_once('/').unwrap().1)),
-            expected
-        );
-    }
-    assert!(tmux.output(&["list-buffers"]).unwrap().trim().is_empty());
-}
-
-#[tokio::test]
-async fn send_refuses_unsafe_pastes_before_any_bytes_arrive() {
-    for enabled in [false, true] {
-        let name = if enabled {
-            "paste-controls"
-        } else {
-            "paste-unsupported"
-        };
-        let Some((tmux, server, pane)) =
-            server_on_its_own_tmux(name, &raw_paste_reader(enabled)).await
-        else {
-            eprintln!("skipped: no tmux on this machine");
-            return;
-        };
-        assert!(
-            settles(&tmux, &pane, |s| s.contains("READY"))
-                .await
-                .contains("READY")
-        );
-        let refused_texts: &[&str] = if enabled {
-            &[
-                "one\n\x1b[201~two",
-                "one\n\0two",
-                "one\n\x7ftwo",
-                "one\n\u{9b}two",
-                "one\rtwo",
-                "one\n\x03two",
-            ]
-        } else {
-            &["one\ntwo", "one\r\ntwo", "one\ttwo"]
-        };
-        for text in refused_texts {
-            let answer = server
-                .write(
-                    "/api/send",
-                    &format!(
-                        r#"{{"pane":"{pane}","text":{},"enter":true}}"#,
-                        quoted(text)
-                    ),
-                )
-                .await;
-            assert_eq!(answer.status, 400, "{text:?}: {}", answer.body_text());
-            if !enabled {
-                assert!(
-                    answer.body_text().contains("bracketed paste"),
-                    "{}",
-                    answer.body_text()
-                );
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(30)).await;
-        assert_eq!(
-            received_hex(&tmux.captured(pane.split_once('/').unwrap().1)),
-            ""
-        );
-        assert!(tmux.output(&["list-buffers"]).unwrap().trim().is_empty());
-    }
-}
-
-#[tokio::test]
-async fn answer_sends_literal_characters_and_explicit_chords_without_enter() {
-    let Some((tmux, server, pane)) =
-        server_on_its_own_tmux("direct-keys", &raw_paste_reader(false)).await
-    else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    assert!(
-        settles(&tmux, &pane, |s| s.contains("READY"))
-            .await
-            .contains("READY")
-    );
-    let mut expected = String::new();
-    for (key, bytes) in [
-        ("a", b"a".as_slice()),
-        ("A", b"A"),
-        ("0", b"0"),
-        ("-", b"-"),
-        (";", b";"),
-        ("\\", b"\\"),
-        ("'", b"'"),
-        (" ", b" "),
-        ("ctrl-c", b"\x03"),
-        ("alt-x", b"\x1bx"),
-        ("alt-;", b"\x1b;"),
-        ("alt-\\", b"\x1b\\"),
-        ("ctrl-alt-a", b"\x1b\x01"),
-        ("backspace", b"\x7f"),
-        ("delete", b"\x1b[3~"),
-        ("tab", b"\t"),
-        ("left", b"\x1b[D"),
-        ("home", b"\x1b[1~"),
-        ("end", b"\x1b[4~"),
-        ("pageup", b"\x1b[5~"),
-        ("pagedown", b"\x1b[6~"),
-        ("insert", b"\x1b[2~"),
-        ("enter", b"\r"),
-    ] {
-        let answer = server
-            .write(
-                "/api/answer",
-                &format!(r#"{{"pane":"{pane}","key":{}}}"#, quoted(key)),
-            )
-            .await;
-        assert_eq!(answer.status, 200, "{key:?}: {}", answer.body_text());
-        expected.extend(bytes.iter().map(|byte| format!("{byte:02x}")));
-        let screen = settles(&tmux, &pane, |s| received_hex(s).len() >= expected.len()).await;
-        assert_eq!(received_hex(&screen), expected, "{key:?}");
-    }
-    tokio::time::sleep(Duration::from_millis(30)).await;
-    assert_eq!(
-        received_hex(&tmux.captured(pane.split_once('/').unwrap().1)),
-        expected
-    );
-}
-
-// AYEAYE-48 — the key allow-list, at the seam it protects. This endpoint is
-// reachable over the network and must not become a general send-keys hole, so
-// what is refused is refused here and not only in the table.
-#[tokio::test]
-async fn only_a_key_from_the_allow_list_can_be_pressed() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("keys", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let bare = pane.split_once('/').expect("a qualified id").1.to_string();
-
-    for hostile in [
-        r#""C-c""#,
-        r#""C-d""#,
-        r#""Enter""#,
-        r#""Escape""#,
-        r#""ctrl-1""#,
-        r#""alt-Enter""#,
-        r#""\u001b[A""#,
-        r#""10""#,
-        r#""05""#,
-        r#""kill-server""#,
-        r#""""#,
-        "1",
-        "null",
-        "true",
-        "[]",
-    ] {
-        let refusal = server
-            .write(
-                "/api/answer",
-                &format!(r#"{{"pane":"{pane}","key":{hostile}}}"#),
-            )
-            .await;
-        assert_eq!(refusal.status, 400, "key {hostile} was pressed");
-        assert_eq!(refusal.body_text(), r#"{"error":"bad key"}"#, "{hostile}");
-    }
-    assert!(
-        tmux.captured(&bare).trim().is_empty(),
-        "a refused key still reached the pane: {:?}",
-        tmux.captured(&bare)
-    );
-}
-
-/// A permission prompt whose text `ayeaye_core::risk::classify` puts in the
-/// `desk` bin: `rm` is one of its destructive markers.
-const DESK_PROMPT: &str = "Bash command rm -rf build/ Do you want to proceed?\n 1. Yes\n 2. No\n Enter to select . Esc to cancel\n";
-
-/// A permission prompt classified `voice`: `test` is one of the confidently
-/// read-only markers, and nothing here is destructive.
-const VOICE_PROMPT: &str = "Bash command cargo test -p ayeaye Do you want to proceed?\n 1. Yes\n 2. No\n Enter to select . Esc to cancel\n";
-
-/// A permission prompt classified `confirm`: an ordinary working-tree write
-/// (`git commit`) that `ayeaye_core::risk::classify` puts in its confirm
-/// bin, same table entry as its own unit tests.
-const CONFIRM_PROMPT: &str = "Bash command git commit -m \"update readme\" Do you want to proceed?\n 1. Yes\n 2. No\n Enter to select . Esc to cancel\n";
-
-/// Paint a permission prompt into a pane and wait for it to settle: numbered
-/// options and a confirm/escape hint, the shape `prompt::read` needs to see
-/// anything there at all.
-async fn painted(tmux: &Private, pane: &str, prompt: &str) {
-    let bare = pane.split_once('/').expect("a qualified id").1;
-    tmux.tmux(&["send-keys", "-t", bare, "-l", "--", prompt]);
-    settles(tmux, pane, |said| said.contains("Esc to cancel")).await;
-}
-
-// A voice-originated answer to a desk-class prompt is refused before
-// anything is pressed. The verdict comes from a fresh capture this endpoint
-// takes for itself, not from anything the request said — a request cannot
-// upgrade its own risk by simply not asking.
-#[tokio::test]
-async fn a_voice_answer_to_a_desk_prompt_is_refused_and_presses_nothing() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("voice-desk", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    painted(&tmux, &pane, DESK_PROMPT).await;
-
-    let refusal = server
-        .write(
-            "/api/answer",
-            &format!(r#"{{"pane":"{pane}","key":"1","origin":"voice"}}"#),
-        )
-        .await;
-    assert_eq!(refusal.status, 403, "{}", refusal.body_text());
-    assert!(
-        refusal.body_text().contains("desk-only"),
-        "{}",
-        refusal.body_text()
-    );
-
-    let bare = pane.split_once('/').expect("a qualified id").1;
-    let screen = tmux.captured(bare);
-    assert!(
-        !screen.contains("Esc to cancel\n1"),
-        "the key reached the pane anyway: {screen:?}"
-    );
-}
-
-// The other side of the same gate: a voice answer to a prompt classified
-// `voice` proceeds exactly as a desk answer would. Also proves `/api/prompt`
-// carries the `risk` field this endpoint's gate is built on.
-#[tokio::test]
-async fn a_voice_answer_to_a_voice_prompt_presses_the_key() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("voice-voice", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    painted(&tmux, &pane, VOICE_PROMPT).await;
-
-    let asked = server
-        .request(
-            "GET",
-            &format!("/api/prompt?pane={}", encoded(&pane)),
-            &[("X-Voice-Token", TOKEN)],
-        )
-        .await;
-    assert_eq!(asked.status, 200);
-    assert!(
-        asked.body_text().contains(r#""risk":"voice""#),
-        "{}",
-        asked.body_text()
-    );
-
-    let answered = server
-        .write(
-            "/api/answer",
-            &format!(r#"{{"pane":"{pane}","key":"1","origin":"voice"}}"#),
-        )
-        .await;
-    assert_eq!(answered.status, 200, "{}", answered.body_text());
-    let screen = settles(&tmux, &pane, |said| said.contains("Esc to cancel\n1")).await;
-    assert!(
-        screen.contains("Esc to cancel\n1"),
-        "the key never reached the pane: {screen:?}"
-    );
-}
-
-// A request that never declared `origin: voice` is unaffected by any of
-// this: the same desk-class prompt, answered exactly as it always has been.
-#[tokio::test]
-async fn a_non_voice_answer_to_a_desk_prompt_is_unchanged() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("desk-desk", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    painted(&tmux, &pane, DESK_PROMPT).await;
-
-    let answered = server
-        .write("/api/answer", &format!(r#"{{"pane":"{pane}","key":"1"}}"#))
-        .await;
-    assert_eq!(answered.status, 200, "{}", answered.body_text());
-    let screen = settles(&tmux, &pane, |said| said.contains("Esc to cancel\n1")).await;
-    assert!(
-        screen.contains("Esc to cancel\n1"),
-        "the key never reached the pane: {screen:?}"
-    );
-}
-
-// The risk verdict is computed from the question and options `asked` already
-// has in hand — proof of that, rather than an assertion about it: a `tmux`
-// stand-in that logs every argv it is called with, in front of the real
-// binary, so a second `capture-pane` sneaking onto this path would show up in
-// the log instead of only costing a slower poll nobody was watching.
-#[tokio::test]
-async fn a_prompt_request_costs_exactly_one_capture_pane() {
-    if !common::have_tmux() {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    }
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-
-    let socket = format!("ayeaye-capture-count-{}", std::process::id());
-    let real = |args: &[&str]| -> std::process::Output {
-        std::process::Command::new("tmux")
-            .args(["-f", "/dev/null", "-L", &socket])
-            .args(args)
-            .output()
-            .expect("the test's own tmux should run")
-    };
-
-    let started = real(&["new-session", "-d", "-s", "work", "-n", "answering", "cat"]);
-    assert!(
-        started.status.success(),
-        "the test's own tmux refused to start: {}",
-        String::from_utf8_lossy(&started.stderr)
-    );
-    // Killed on the way out whether the assertions below pass or not, for the
-    // same reason `common::Private` kills its server in `Drop`.
-    struct KillOnDrop(String);
-    impl Drop for KillOnDrop {
-        fn drop(&mut self) {
-            let _ = std::process::Command::new("tmux")
-                .args(["-f", "/dev/null", "-L", &self.0, "kill-server"])
-                .output();
-        }
-    }
-    let _guard = KillOnDrop(socket.clone());
-
-    real(&[
-        "send-keys",
-        "-t",
-        "work:answering",
-        "-l",
-        "--",
-        VOICE_PROMPT,
-    ]);
-    for _ in 0..100 {
-        let captured = real(&["capture-pane", "-p", "-t", "work:answering"]);
-        if String::from_utf8_lossy(&captured.stdout).contains("Esc to cancel") {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-
-    let listed = real(&["list-panes", "-t", "work:answering", "-F", "#{pane_id}"]);
-    let pane_id = String::from_utf8_lossy(&listed.stdout).trim().to_string();
-    assert!(pane_id.starts_with('%'), "not a pane id: {pane_id:?}");
-
-    // The shim: it logs the argv it is called with, then hands it straight
-    // to the real binary, so the server behind it runs exactly as it would
-    // against genuine tmux — the log is the only difference an observer can
-    // see.
-    let directory = scratch();
-    std::fs::create_dir_all(&directory).expect("a writable temporary directory");
-    let log = directory.join(format!("tmux-shim-{}.argv", std::process::id()));
-    let _ = std::fs::remove_file(&log);
-    let shim = directory.join(format!("tmux-shim-{}", std::process::id()));
-    let mut file = std::fs::File::create(&shim).expect("a written shim");
-    write!(
-        file,
-        "#!/bin/sh\necho \"$@\" >> {}\nexec tmux \"$@\"\n",
-        log.to_string_lossy()
-    )
-    .expect("a written shim");
-    drop(file);
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))
-        .expect("a runnable shim");
-
-    let mut settings = settings_on_port(0);
-    settings.tmux = ayeaye::tmux::Tmux::spelled(
-        &[
-            shim.to_str().expect("a utf8 path"),
-            "-f",
-            "/dev/null",
-            "-L",
-            &socket,
-        ],
-        Duration::from_secs(10),
-    );
-    let server = Server::start(settings).await;
-
-    let qualified = format!("desktop/{pane_id}");
-    let asked = server
-        .request(
-            "GET",
-            &format!("/api/prompt?pane={}", encoded(&qualified)),
-            &[("X-Voice-Token", TOKEN)],
-        )
-        .await;
-    assert_eq!(asked.status, 200, "{}", asked.body_text());
-    assert!(
-        asked.body_text().contains(r#""risk":"voice""#),
-        "{}",
-        asked.body_text()
-    );
-
-    let lines: Vec<String> = std::fs::read_to_string(&log)
-        .unwrap_or_default()
-        .lines()
-        .map(str::to_string)
-        .collect();
-    let captures = lines
-        .iter()
-        .filter(|line| line.contains("capture-pane"))
-        .count();
-    assert_eq!(
-        captures, 1,
-        "expected exactly one capture-pane for one /api/prompt request, got: {lines:?}"
-    );
-}
-
-// The refusal bias, at the route: a voice answer to a pane with no prompt on
-// it at all cannot be pressed, because there is nothing here to have said
-// yes to.
-#[tokio::test]
-async fn a_voice_answer_with_no_prompt_on_screen_is_refused() {
-    let Some((_tmux, server, pane)) = server_on_its_own_tmux("voice-quiet", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-
-    let refusal = server
-        .write(
-            "/api/answer",
-            &format!(r#"{{"pane":"{pane}","key":"1","origin":"voice"}}"#),
-        )
-        .await;
-    assert_eq!(refusal.status, 403, "{}", refusal.body_text());
-    assert!(
-        refusal.body_text().contains("desk-only"),
-        "{}",
-        refusal.body_text()
-    );
-}
-
-// The same gate on `/api/send`: a voice-originated send to a desk-class
-// prompt types nothing.
-#[tokio::test]
-async fn a_voice_send_to_a_desk_prompt_is_refused_and_types_nothing() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("voice-send-desk", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    painted(&tmux, &pane, DESK_PROMPT).await;
-
-    for text in ["hello", "hello\n\tthere"] {
-        let refusal = server
-            .write(
-                "/api/send",
-                &format!(
-                    r#"{{"pane":"{pane}","text":{},"origin":"voice"}}"#,
-                    quoted(text)
-                ),
-            )
-            .await;
-        assert_eq!(refusal.status, 403, "{}", refusal.body_text());
-        assert!(
-            refusal.body_text().contains("desk-only"),
-            "{}",
-            refusal.body_text()
-        );
-    }
-
-    let bare = pane.split_once('/').expect("a qualified id").1;
-    assert!(
-        !tmux.captured(bare).contains("hello"),
-        "text reached the pane anyway: {:?}",
-        tmux.captured(bare)
-    );
-}
-
-// The staleness window this closes: the client's own poll snapshot can
-// predate a confirm prompt appearing, so it routes the utterance to
-// `/api/send` instead of the answer grammar. The server's own fresh capture
-// is the backstop — it refuses before typing rather than trusting a snapshot
-// that may already be stale.
-#[tokio::test]
-async fn a_voice_send_to_a_confirm_prompt_is_refused_and_types_nothing() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("voice-send-confirm", "cat").await
-    else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    painted(&tmux, &pane, CONFIRM_PROMPT).await;
-
-    for text in ["hello", "hello\n\tthere"] {
-        let refusal = server
-            .write(
-                "/api/send",
-                &format!(
-                    r#"{{"pane":"{pane}","text":{},"origin":"voice"}}"#,
-                    quoted(text)
-                ),
-            )
-            .await;
-        assert_eq!(refusal.status, 403, "{}", refusal.body_text());
-        assert!(
-            refusal.body_text().contains("confirm-first"),
-            "{}",
-            refusal.body_text()
-        );
-    }
-
-    let bare = pane.split_once('/').expect("a qualified id").1;
-    assert!(
-        !tmux.captured(bare).contains("hello"),
-        "text reached the pane anyway: {:?}",
-        tmux.captured(bare)
-    );
-}
-
-// The deliberate asymmetry: a voice send to a pane with no prompt on it is
-// composing, not answering, and stays possible. Pressing keys by voice only
-// makes sense at a prompt; typing by voice is the chat path.
-#[tokio::test]
-async fn a_voice_send_with_no_prompt_on_screen_still_types() {
-    let Some((tmux, server, pane)) = server_on_its_own_tmux("voice-send-quiet", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-
-    let typed = server
-        .write(
-            "/api/send",
-            &format!(r#"{{"pane":"{pane}","text":"hello","origin":"voice"}}"#),
-        )
-        .await;
-    assert_eq!(typed.status, 200, "{}", typed.body_text());
-    let screen = settles(&tmux, &pane, |said| said.contains("hello")).await;
-    assert!(
-        screen.contains("hello"),
-        "the text never reached the pane: {screen:?}"
-    );
+    // The resize endpoint is gone: it is an unknown path now.
+    assert_eq!(server.api("/api/resize").await.status, 404);
 }
 
 // AYEAYE-48 — a body off a socket is whatever somebody wrote. Every way it can
@@ -3057,30 +1468,6 @@ async fn the_prompt_routes_need_a_token_and_refuse_a_cross_site_write() {
     );
 }
 
-// AYEAYE-48 — the query is percent-decoded before the id is compared, because
-// that is the id the panel encoded. Every tmux pane id starts with `%`, so the
-// encoded form and the raw form are never the same text — a server comparing
-// the raw text would be looking at something the panel never sent, and this
-// request would be refused.
-#[tokio::test]
-async fn a_pane_id_in_the_query_is_decoded_before_it_is_matched() {
-    let Some((_tmux, server, pane)) = server_on_its_own_tmux("encoded", "cat").await else {
-        eprintln!("skipped: no tmux on this machine");
-        return;
-    };
-    let sent = encoded(&pane);
-    assert!(sent.contains("%25") && sent != pane, "{sent}");
-    let asked = server
-        .request(
-            "GET",
-            &format!("/api/prompt?pane={sent}"),
-            &[("X-Voice-Token", TOKEN)],
-        )
-        .await;
-    assert_eq!(asked.status, 200, "{}", asked.body_text());
-    assert_eq!(asked.body_text(), r#"{"prompt":null}"#);
-}
-
 // AYEAYE-45 — a request naming no pane at all. `kind` is always there and is
 // null, so the page can tell "not an agent" from "something went wrong"
 // without reading a status code.
@@ -3094,13 +1481,13 @@ async fn the_session_endpoint_answers_a_request_that_names_no_pane() {
     assert_eq!(answer.body_text(), r#"{"kind":null}"#);
 }
 
-// AYEAYE-45 — an id shaped like a tmux target, or like nothing at all, is
+// AYEAYE-45 — an id shaped like an old pane target, or like nothing at all, is
 // *answered* rather than refused: the panel asks about whatever is selected,
 // and a pane that has just closed is a race rather than a caller doing
 // something wrong. This says nothing about membership on its own — the server
 // here has no panes at all — and the test that does is
 // `a_pane_the_list_excludes_is_never_a_target` in `tests/session.rs`, which
-// needs a real tmux to have a real pane to exclude.
+// needs a real TuiOS to have a real pane to exclude.
 #[tokio::test]
 async fn an_odd_pane_id_is_answered_rather_than_refused() {
     let server = Server::started().await;
@@ -3457,56 +1844,40 @@ async fn a_cross_site_clip_is_refused_before_it_is_read() {
 
 // AYEAYE-58
 //
-// The names come off the pane the request named, through the same membership
-// check every other pane-shaped endpoint makes. A pane this machine does not
-// list contributes nothing rather than refusing the dictation: the hint is an
-// improvement to the spelling, and losing it must not cost somebody their words.
+// The names come off the TuiOS agent the request named. An agent this machine
+// does not list contributes nothing rather than refusing the dictation: the
+// hint is an improvement to the spelling, and losing it must not cost somebody
+// their words.
 #[tokio::test]
-async fn the_names_are_read_off_the_pane_the_request_named() {
-    if !common::have_tmux() {
-        return;
-    }
-    let Some(server) = Private::named("serve-vocabulary") else {
-        return;
-    };
-    server
-        .tmux(&["send-keys", "-t", "work", "-l", "--", "ls parse_config.py"])
-        .expect("the test's own tmux should take the text");
-    server
-        .tmux(&["send-keys", "-t", "work", "Enter"])
-        .expect("and submit it");
+async fn the_names_are_read_off_the_agent_the_request_named() {
+    let mut captured = None;
+    let (_server, _) = server_on_fake_tuios_with("vocabulary", |settings| {
+        captured = Some(settings.clone());
+    })
+    .await;
+    let settings = captured.expect("the settings the server started with");
 
-    let settings = Settings {
-        tmux: server.layer(),
-        ..settings_on_port(0)
-    };
-    let running = Server::start(settings.clone()).await;
-    let panes = running.api("/api/panes").await.body_text();
-    let pane = first_pane_id(&panes);
-
-    let names = ayeaye::server::pane_vocabulary(&settings, &pane).await;
+    let names =
+        ayeaye::server::pane_vocabulary(&settings, &format!("desktop/{TUIOS_PARENT}")).await;
     assert!(
-        names.contains("parse_config.py"),
+        names.contains("cf206ec-841c"),
         "the identifier on the screen is missing from {names:?}"
     );
-
-    // A pane on another machine, and a pane that is not there at all: no names,
-    // and no refusal.
-    assert_eq!(
-        ayeaye::server::pane_vocabulary(&settings, "elsewhere/%0").await,
-        ""
-    );
-    assert_eq!(
-        ayeaye::server::pane_vocabulary(&settings, "desktop/%99").await,
-        ""
-    );
-    assert_eq!(ayeaye::server::pane_vocabulary(&settings, "").await, "");
+    // Another machine, an agent that is not listed, and nothing at all.
+    for asked in [
+        "elsewhere/9cf206ec-841c-4920-a020-a4c7305d5bd0",
+        "desktop/00000000-0000-4000-8000-000000000000",
+        "desktop/%99",
+        "",
+    ] {
+        assert_eq!(ayeaye::server::pane_vocabulary(&settings, asked).await, "");
+    }
 }
 
 // AYEAYE-122: public route behavior, isolated with the existing Settings resolver.
 #[tokio::test]
 async fn drop_route_requires_auth_origin_safe_name_and_bounded_body() {
-    let mut settings = Settings::resolve(
+    let settings = Settings::resolve(
         &[],
         |key| match key {
             "BIND" => Some("127.0.0.1".into()),
@@ -3521,7 +1892,6 @@ async fn drop_route_requires_auth_origin_safe_name_and_bounded_body() {
         ayeaye_core::notify::wanted(ayeaye_core::notify::DEFAULT_STATES),
     )
     .unwrap();
-    settings.tmux = common::nowhere("drop-test");
     let server = Server::start(settings).await;
     assert_eq!(
         server
@@ -3600,8 +1970,7 @@ async fn drop_route_requires_auth_origin_safe_name_and_bounded_body() {
 
 #[tokio::test]
 async fn work_evidence_is_authenticated_timestamped_and_reports_unknown_sources() {
-    let mut settings = settings_on_port(0);
-    settings.tmux = ayeaye::tmux::Tmux::spelled(&["false"], Duration::from_secs(1));
+    let settings = settings_on_port(0);
     let server = Server::start(settings).await;
     assert_eq!(server.get("/api/work/context").await.status, 401);
     let answer = server
@@ -3619,28 +1988,24 @@ async fn work_evidence_is_authenticated_timestamped_and_reports_unknown_sources(
 }
 
 #[tokio::test]
-async fn crew_does_not_invent_identity_for_a_shell_or_accept_an_unowned_pane() {
-    let Some((_tmux, server, pane)) = server_on_its_own_tmux("crew-source", "cat").await else {
-        return;
-    };
-    let path = format!("/api/crew?pane={}", encoded(&pane));
-    assert_eq!(server.get(&path).await.status, 401);
-    let answer = server
-        .request("GET", &path, &[("X-Voice-Token", TOKEN)])
-        .await;
-    assert_eq!(answer.status, 200);
-    let data: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
-    assert_eq!(data["children"], serde_json::json!([]));
-    assert_eq!(data["parent"], serde_json::Value::Null);
-    assert_eq!(data["error"], "Session identity unknown");
-    let answer = server
-        .request(
-            "GET",
-            "/api/crew?pane=desktop/%99999",
-            &[("X-Voice-Token", TOKEN)],
-        )
-        .await;
-    assert_ne!(answer.status, 200);
+async fn crew_does_not_invent_identity_for_an_agent_without_a_session_or_an_unowned_pane() {
+    let (server, _) = server_on_fake_tuios("crew").await;
+    // The listed agent has no session id yet, and the other id is no window at all.
+    for pane in [
+        format!("desktop/{TUIOS_PARENT}"),
+        "desktop/%99999".to_string(),
+    ] {
+        let path = format!("/api/crew?pane={}", encoded(&pane));
+        assert_eq!(server.get(&path).await.status, 401);
+        let answer = server
+            .request("GET", &path, &[("X-Voice-Token", TOKEN)])
+            .await;
+        assert_eq!(answer.status, 200);
+        let data: serde_json::Value = serde_json::from_slice(&answer.body).unwrap();
+        assert_eq!(data["children"], serde_json::json!([]));
+        assert_eq!(data["parent"], serde_json::Value::Null);
+        assert_eq!(data["error"], "Session identity unknown");
+    }
 }
 
 // TuiOS agents are first-class: they are on the overview, their
@@ -3734,31 +2099,6 @@ async fn tuios_agents_are_on_the_overview_and_their_screen_reads() {
     assert!(
         screen.contains(&format!("screen of {TUIOS_PARENT}")),
         "{screen}"
-    );
-}
-
-#[tokio::test]
-async fn fitting_a_tuios_agent_is_a_quiet_no_op() {
-    let (server, log) = server_on_fake_tuios("fit").await;
-    let fit = server
-        .post_as_us(
-            "/api/resize",
-            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","auto":true,"cols":40,"rows":20}}"#),
-        )
-        .await;
-    assert_eq!(fit.status, 200, "{}", fit.body_text());
-    assert!(!fit.body_text().contains("error"), "{}", fit.body_text());
-    assert!(!tuios_ran(&log, "resize"));
-    let ghost = server
-        .post_as_us(
-            "/api/resize",
-            r#"{"pane":"desktop/00000000-1111-2222-3333-444444444444","auto":true,"cols":40,"rows":20}"#,
-        )
-        .await;
-    assert!(
-        ghost.body_text().contains("no such pane"),
-        "{}",
-        ghost.body_text()
     );
 }
 

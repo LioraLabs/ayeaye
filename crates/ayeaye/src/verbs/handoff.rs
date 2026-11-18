@@ -1,5 +1,5 @@
 //! Handing off what Butler cannot do itself: a composed prompt, and an offer to
-//! type it into the agent already running in the related tmux session or to
+//! type it into the agent already running in the related session or to
 //! start a new one there. The prompt comes from the user's words and the named
 //! issue's spec alone (the same vetting as a spawn), and an existing agent is
 //! only ever reached through the agent-only rule `tell` uses.
@@ -170,8 +170,7 @@ async fn hand_off(
 /// how it reads aloud. The active one is preferred; a shell is never offered.
 async fn related_agent(ctx: &Ctx, dir: &str) -> Option<(String, String)> {
     let overview = ctx.app.as_ref()?.get(OVERVIEW).await.ok()?;
-    let session =
-        ayeaye_core::agent::session_name(dir, crate::agent::tmux_yaml(dir).await.as_deref());
+    let session = ayeaye_core::agent::session_name(dir);
     let here = overview["host"].as_str()?;
     let mut found: Vec<_> = panes(&overview)
         .into_iter()
@@ -289,10 +288,10 @@ mod tests {
     const SAID: &str = "restart the work service and check the logs";
     const PROMPT: &str = "Restart the work service and check the logs.";
 
-    const AGENT: &str = r#"{"id":"archbtw/%3","session":"work","window":"1","name":"x","cmd":"node","active":true,"kind":"claude","state":null}"#;
-    const SHELL: &str = r#"{"id":"archbtw/%4","session":"work","window":"2","name":"x","cmd":"fish","active":true,"kind":null,"state":null}"#;
-    const ELSEWHERE: &str = r#"{"id":"archbtw/%5","session":"other","window":"1","name":"x","cmd":"node","active":true,"kind":"codex","state":null}"#;
-    const REMOTE: &str = r#"{"id":"mini/%6","session":"work","window":"1","name":"x","cmd":"node","active":true,"kind":"codex","state":null}"#;
+    const AGENT: &str = r#"{"id":"archbtw/%3","session":"work","name":"x","cmd":"node","active":true,"kind":"claude","state":null}"#;
+    const SHELL: &str = r#"{"id":"archbtw/%4","session":"work","name":"x","cmd":"fish","active":true,"kind":null,"state":null}"#;
+    const ELSEWHERE: &str = r#"{"id":"archbtw/%5","session":"other","name":"x","cmd":"node","active":true,"kind":"codex","state":null}"#;
+    const REMOTE: &str = r#"{"id":"mini/%6","session":"work","name":"x","cmd":"node","active":true,"kind":"codex","state":null}"#;
 
     async fn ctx(cards: &[&str]) -> Ctx {
         let overview = format!(r#"{{"host":"archbtw","panes":[{}]}}"#, cards.join(","));
@@ -367,7 +366,7 @@ mod tests {
     async fn chat_is_never_handed_off() {
         let mut c = ctx(&[AGENT]).await;
         let t = Target::checkout("work");
-        c.text = "write me a haiku about tmux".into();
+        c.text = "write me a haiku about autumn".into();
         assert_eq!(
             (OUT_OF_SCOPE.propose)(&c, Some(&t)).await,
             Err(CHAT.to_string())

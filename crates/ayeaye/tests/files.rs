@@ -1,13 +1,8 @@
 //! File references and previews, observed the way a phone observes them: over
-//! a socket, against a real tmux whose pane sits in a real git repository.
+//! a socket, against a fake tuios whose agent sits in a real git repository.
 //!
-//! Every test here skips cleanly on a machine with no tmux or no git, in one
-//! place, so a missing program is one message rather than a scatter of
-//! failures. The repository is the test's own, under `CARGO_TARGET_TMPDIR`,
-//! and the tmux is a private server on its own socket — nothing reads the
-//! panes or repositories of whoever is running the suite.
-
-mod common;
+//! Every test here skips cleanly on a machine with no git. The repository is
+//! the test's own, under `CARGO_TARGET_TMPDIR`.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,7 +10,6 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use ayeaye::config::Settings;
-use ayeaye::fit::Fits;
 use ayeaye_core::http::hosts::AllowedHosts;
 use ayeaye_core::peer::{HostName, Peer, Registry};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -210,46 +204,46 @@ fn repository(what: &str) -> PathBuf {
     repo
 }
 
-/// A server whose tmux holds one pane working inside the repository, and that
-/// pane's id as the server hands it out.
+/// The one TuiOS window the fake lists, working inside the repository.
+const WINDOW: &str = "9cf206ec-841c-4920-a020-a4c7305d5bd0";
+
+/// A server whose fake tuios lists one agent working inside the repository,
+/// and that agent's id as the server hands it out.
 ///
-/// `None` is a skip: no tmux or no git on this machine.
-/// `None` is a skip, and the message is printed here so a missing program is
-/// named once, correctly, rather than guessed at by every caller.
-async fn harness(what: &str) -> Option<(common::Private, Server, String)> {
+/// `None` is a skip: no git on this machine.
+async fn harness(what: &str) -> Option<(Server, String)> {
+    use std::os::unix::fs::PermissionsExt;
     if !have_git() {
         eprintln!("skipped: no git on this machine");
         return None;
     }
-    let Some(tmux) = common::Private::named(&format!("files-{what}")) else {
-        eprintln!("skipped: no tmux on this machine");
-        return None;
-    };
     let repo = repository(what);
-    // A second window working in the repository. `-P -F` prints the new
-    // pane's id, so the test does not have to guess which pane is where.
-    let pane = tmux
-        .output(&[
-            "new-window",
-            "-t",
-            "work",
-            "-c",
-            repo.to_str().expect("a UTF-8 repo path"),
-            "-P",
-            "-F",
-            "#{pane_id}",
-            "/bin/sh",
-        ])?
-        .trim()
-        .to_string();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/tuios/list-agents.json");
+    let mut listed: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fixture).expect("the fixture")).expect("json");
+    listed["agents"] = serde_json::json!([listed["agents"][0].clone()]);
+    listed["agents"][0]["cwd"] = repo.to_str().expect("a UTF-8 repo path").into();
+    listed["agents"][0]["window_id"] = WINDOW.into();
+    let list = repo.with_file_name(format!("files-{what}-list.json"));
+    std::fs::write(&list, listed.to_string()).expect("a listing");
+    let script = repo.with_file_name(format!("files-{what}-tuios"));
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncase \"$1\" in\n  list-agents) cat '{}' ;;\n  list-attention) echo '{{\"items\":[]}}' ;;\nesac\n",
+            list.display()
+        ),
+    )
+    .expect("a fake tuios");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("executable");
     let mut settings = settings_on_port(0);
-    settings.tmux = tmux.layer();
-    settings.tuios =
-        ayeaye::tuios::Tuios::spelled(&["/nonexistent/tuios"], std::time::Duration::from_secs(1));
+    settings.tuios = ayeaye::tuios::Tuios::spelled(
+        &[script.to_str().expect("a path")],
+        std::time::Duration::from_secs(5),
+    );
     let server = Server::start(settings).await;
-    // Qualified as the pane list qualifies it, which is what every request
-    // carries back.
-    Some((tmux, server, format!("desktop/{pane}")))
+    Some((server, format!("desktop/{WINDOW}")))
 }
 
 fn settings_on_port(port: u16) -> Settings {
@@ -262,15 +256,12 @@ fn settings_on_port(port: u16) -> Settings {
             HostName::new("desktop").expect("a host name"),
         )])
         .expect("one peer, and it is this machine"),
-        tmux: common::nowhere("files-nobody"),
         tuios: ayeaye::tuios::Tuios::spelled(
             &["/nonexistent/tuios"],
             std::time::Duration::from_secs(1),
         ),
         agents: ayeaye::session::Agents::under("/nonexistent/home"),
         cliban: ayeaye::cliban::Cliban::new("/nonexistent/cliban".to_string()),
-        pane_cache: Arc::new(Mutex::new(ayeaye_core::pane::Cache::default())),
-        fits: Arc::new(Fits::new(ayeaye_core::fit::DEFAULT_TTL_MS, None)),
         voice: Arc::new(ayeaye::dictate::Voice::new(
             ayeaye_core::model::settings::ModelSettings::resolve(|_| None, "")
                 .expect("the defaults resolve"),
@@ -325,8 +316,8 @@ fn preview_url(pane: &str, path: &str, line: Option<usize>) -> String {
 // file nearest the pane first, carrying the line for the preview to use.
 #[tokio::test]
 async fn a_reference_resolves_ranked_against_the_panes_repository() {
-    let Some((_tmux, server, pane)) = harness("resolve").await else {
-        eprintln!("skipped: no tmux on this machine");
+    let Some((server, pane)) = harness("resolve").await else {
+        eprintln!("skipped: no git on this machine");
         return;
     };
 
@@ -370,8 +361,8 @@ async fn a_reference_resolves_ranked_against_the_panes_repository() {
 // requested line inside it.
 #[tokio::test]
 async fn a_text_preview_carries_the_region_around_the_line() {
-    let Some((_tmux, server, pane)) = harness("text").await else {
-        eprintln!("skipped: no tmux on this machine");
+    let Some((server, pane)) = harness("text").await else {
+        eprintln!("skipped: no git on this machine");
         return;
     };
 
@@ -414,8 +405,8 @@ async fn a_text_preview_carries_the_region_around_the_line() {
 // themselves, labelled by extension, inline and nosniffed, never cached.
 #[tokio::test]
 async fn an_image_preview_is_the_bytes_with_the_right_type() {
-    let Some((_tmux, server, pane)) = harness("image").await else {
-        eprintln!("skipped: no tmux on this machine");
+    let Some((server, pane)) = harness("image").await else {
+        eprintln!("skipped: no git on this machine");
         return;
     };
 
@@ -436,8 +427,8 @@ async fn an_image_preview_is_the_bytes_with_the_right_type() {
 // two refusals have different mechanisms and the same 404.
 #[tokio::test]
 async fn only_plain_tracked_files_preview() {
-    let Some((_tmux, server, pane)) = harness("tracked").await else {
-        eprintln!("skipped: no tmux on this machine");
+    let Some((server, pane)) = harness("tracked").await else {
+        eprintln!("skipped: no git on this machine");
         return;
     };
 
@@ -465,8 +456,8 @@ async fn only_plain_tracked_files_preview() {
 // scan. Both are 400: the caller did something wrong, not the repository.
 #[tokio::test]
 async fn escapes_and_nonsense_are_bad_requests() {
-    let Some((_tmux, server, pane)) = harness("refusals").await else {
-        eprintln!("skipped: no tmux on this machine");
+    let Some((server, pane)) = harness("refusals").await else {
+        eprintln!("skipped: no git on this machine");
         return;
     };
 
@@ -492,12 +483,16 @@ async fn escapes_and_nonsense_are_bad_requests() {
     // says anything about what exists.
     let forged = server
         .get(
-            &preview_url("desktop/%9999", "src/main.rs", None),
+            &preview_url(
+                "desktop/00000000-0000-4000-8000-000000000000",
+                "src/main.rs",
+                None,
+            ),
             Some(TOKEN),
         )
         .await;
     assert_eq!(forged.status, 404);
-    let body = r#"{"pane":"desktop/%9999","reference":"notes.md"}"#;
+    let body = r#"{"pane":"desktop/00000000-0000-4000-8000-000000000000","reference":"notes.md"}"#;
     let empty = server.post("/api/files/resolve", body, Some(TOKEN)).await;
     assert_eq!(empty.status, 200);
     assert_eq!(empty.body_text(), r#"{"candidates":[],"line":null}"#);
@@ -507,7 +502,7 @@ async fn escapes_and_nonsense_are_bad_requests() {
 // request names. The route table promises this; a socket proves it.
 #[tokio::test]
 async fn without_a_token_both_endpoints_refuse() {
-    // No tmux and no repository needed: the gate sits above everything.
+    // No repository needed: the gate sits above everything.
     let server = Server::start(settings_on_port(0)).await;
 
     let preview = server

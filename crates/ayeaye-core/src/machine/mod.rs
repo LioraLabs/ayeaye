@@ -22,7 +22,6 @@
 //! hardware half, and is held to the same corpus those two are tested against.
 
 pub mod network;
-pub mod packages;
 pub mod platform;
 
 // The rule for this list: the *types* a consumer names, and nothing else. The
@@ -30,7 +29,6 @@ pub mod platform;
 // because `network` is in front of it. A flat list of verbs here would have to
 // rename half of them to stay unambiguous.
 pub use network::Network;
-pub use packages::Privilege;
 pub use platform::{Family, Homebrew, Os, PackageManager, Packaging, Platform, ServiceManager};
 
 /// The captured probe output the shell suite reads, reaching a pure crate the

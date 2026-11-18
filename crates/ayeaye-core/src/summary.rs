@@ -51,7 +51,7 @@ pub const SYSTEM_PROMPT: &str =
 AI coding agent in one pane wants or just finished.
 
 Name the agent and the pane first -- that is what the listener needs to pick the right pane \
-out of several -- the way \"claude in cook:1 is asking...\" or \"codex in build:2 finished its \
+out of several -- the way \"claude tests in cook is asking...\" or \"codex build in build finished its \
 turn...\" does. Then say in a few words what it wants or what it did.
 
 Never read a file path, a shell command, or a chunk of code aloud -- describe what it does \
@@ -79,29 +79,28 @@ pub fn announceable(card: &Card) -> bool {
 /// also what keeps a path, a backtick, or an option list out of the template
 /// itself.
 pub fn template(card: &Card) -> String {
-    let agent = agent_name(card);
-    let pane = pane_label(card);
+    let subject = card.pane.subject(agent_name(card));
     match card.state {
         Some(State::Blocked) => {
             let question = card.prompt.as_ref().map_or("", |prompt| &prompt.question);
             let clause = hearable_clause(question, CLAUSE_BUDGET);
             if clause.is_empty() {
-                format!("{agent} in {pane} needs an answer.")
+                format!("{subject} needs an answer.")
             } else {
-                format!("{agent} in {pane} is asking: {clause}.")
+                format!("{subject} is asking: {clause}.")
             }
         }
         Some(s) if s.turn_is_yours() => {
             let clause = hearable_clause(&card.last, CLAUSE_BUDGET);
             if clause.is_empty() {
-                format!("{agent} in {pane} finished its turn.")
+                format!("{subject} finished its turn.")
             } else {
-                format!("{agent} in {pane} finished its turn: {clause}.")
+                format!("{subject} finished its turn: {clause}.")
             }
         }
         // Not a state `announceable` would have let through, but `template`
         // is total: `settle` never has to check before falling back to it.
-        _ => format!("{agent} in {pane} needs you."),
+        _ => format!("{subject} needs you."),
     }
 }
 
@@ -135,39 +134,31 @@ pub fn settle(card: &Card, candidate: Option<&str>) -> String {
 /// the one thing about a prompt this deliberately withholds, because reading
 /// them back is exactly the unlistenable list [`SYSTEM_PROMPT`] forbids.
 pub fn briefing(card: &Card) -> String {
-    let agent = agent_name(card);
-    let pane = pane_label(card);
+    let subject = card.pane.subject(agent_name(card));
     match card.state {
         Some(State::Blocked) => {
             let question = card.prompt.as_ref().map_or("", |prompt| &prompt.question);
             format!(
-                "{agent} in pane {pane} is stopped at a prompt and needs an answer. It asked: {}",
+                "{subject} is stopped at a prompt and needs an answer. It asked: {}",
                 bounded(question, BRIEFING_LIMIT)
             )
         }
         _ => format!(
-            "{agent} in pane {pane} has finished its turn and is waiting for you. Its last words: {}",
+            "{subject} has finished its turn and is waiting for you. Its last words: {}",
             bounded(&card.last, BRIEFING_LIMIT)
         ),
     }
 }
 
-/// The agent's name, or the pane's command, or "agent" — the same naming rule
-/// [`crate::notify::message`] uses, so the same pane reads the same way
-/// whichever channel is announcing it.
-fn agent_name(card: &Card) -> &str {
+/// The agent's name, or the pane's command, or "agent": the one naming rule
+/// every channel announcing a pane uses, so the same pane reads the same way
+/// whichever it is.
+pub(crate) fn agent_name(card: &Card) -> &str {
     match card.kind {
         Some(kind) => kind.as_str(),
         None if !card.pane.cmd.is_empty() => &card.pane.cmd,
         None => "agent",
     }
-}
-
-/// `session:window`, which is how a listener who cannot see the screen tells
-/// one pane from another — named first in every sentence this module writes,
-/// because that is the fact the listener needs before any other.
-fn pane_label(card: &Card) -> String {
-    format!("{}:{}", card.pane.session, card.pane.window)
 }
 
 /// Cut `text` to at most `budget` characters, ending at a clause boundary
@@ -236,18 +227,17 @@ fn bounded(text: &str, limit: usize) -> String {
 mod tests {
     use super::{BREATH, announceable, briefing, settle, template};
     use crate::overview::Card;
+    use crate::pane::Pane;
     use crate::peer::{HostName, PaneId};
     use crate::prompt::{Choice, Prompt};
     use crate::session::Kind;
-    use crate::session::status::{State, Status};
-    use crate::tmux::Pane;
+    use crate::session::status::State;
 
-    fn pane(session: &str, window: &str, cmd: &str) -> Pane {
+    fn pane(session: &str, name: &str, cmd: &str) -> Pane {
         Pane {
             id: PaneId::new(HostName::new("desktop").expect("a host"), "%1").expect("a pane id"),
             session: session.to_string(),
-            window: window.to_string(),
-            name: session.to_string(),
+            name: name.to_string(),
             cmd: cmd.to_string(),
             active: false,
         }
@@ -263,29 +253,40 @@ mod tests {
         }
     }
 
-    fn status(state: State) -> Status {
-        Status {
+    /// A card the way `tuios::card` builds one, in the given state.
+    fn card(pane: Pane, kind: Option<Kind>, state: Option<State>, prompt: Option<Prompt>) -> Card {
+        Card {
+            pane,
+            kind,
+            agent_id: kind.map(|_| "abcd1234".to_string()),
             state,
             age: Some(1),
             last: String::new(),
+            prompt,
+            risk: None,
+            summary: None,
+            neutral: None,
+            tree: None,
         }
     }
 
     /// A pane stopped on a question, with `kind` resolved through a session
     /// rather than guessed from `pane.cmd`.
-    fn blocked(kind: Kind, session: &str, window: &str, asked: &str) -> Card {
-        Card::of(
-            pane(session, window, kind.as_str()),
-            Some((kind, "abcd1234".to_string(), status(State::Working))),
+    fn blocked(kind: Kind, session: &str, name: &str, asked: &str) -> Card {
+        card(
+            pane(session, name, kind.as_str()),
+            Some(kind),
+            Some(State::Blocked),
             Some(question(asked)),
         )
     }
 
     /// A pane that has handed the turn back, with the given last words.
-    fn waiting(kind: Kind, session: &str, window: &str, last: &str) -> Card {
-        let mut card = Card::of(
-            pane(session, window, kind.as_str()),
-            Some((kind, "abcd1234".to_string(), status(State::Waiting))),
+    fn waiting(kind: Kind, session: &str, name: &str, last: &str) -> Card {
+        let mut card = card(
+            pane(session, name, kind.as_str()),
+            Some(kind),
+            Some(State::Waiting),
             None,
         );
         card.last = last.to_string();
@@ -296,25 +297,25 @@ mod tests {
 
     #[test]
     fn only_blocked_and_waiting_panes_are_announceable() {
-        assert!(announceable(&blocked(Kind::Claude, "cook", "1", "Q?")));
-        assert!(announceable(&waiting(Kind::Claude, "cook", "1", "")));
+        assert!(announceable(&blocked(Kind::Claude, "cook", "tests", "Q?")));
+        assert!(announceable(&waiting(Kind::Claude, "cook", "tests", "")));
 
         for state in [
             State::Working,
-            State::Running,
-            State::Delegating,
             State::Gone,
         ] {
-            let card = Card::of(
-                pane("cook", "1", "claude"),
-                Some((Kind::Claude, "abcd1234".to_string(), status(state))),
+            let card = card(
+                pane("cook", "tests", "claude"),
+                Some(Kind::Claude),
+                Some(state),
                 None,
             );
             assert!(!announceable(&card), "{state:?} is not announceable");
         }
 
-        assert!(!announceable(&Card::of(
-            pane("cook", "1", "sh"),
+        assert!(!announceable(&card(
+            pane("cook", "tests", "sh"),
+            None,
             None,
             None
         )));
@@ -324,23 +325,28 @@ mod tests {
 
     #[test]
     fn a_blocked_claude_pane_names_the_agent_and_pane_first_and_asks_the_question() {
-        let card = blocked(Kind::Claude, "cook", "1", "Should I use tabs or spaces?");
+        let card = blocked(
+            Kind::Claude,
+            "cook",
+            "tests",
+            "Should I use tabs or spaces?",
+        );
         assert_eq!(
             template(&card),
-            "claude in cook:1 is asking: Should I use tabs or spaces."
+            "claude tests in cook is asking: Should I use tabs or spaces."
         );
     }
 
     #[test]
     fn a_blocked_codex_pane_with_no_question_text_needs_an_answer() {
-        let card = blocked(Kind::Codex, "build", "2", "");
-        assert_eq!(template(&card), "codex in build:2 needs an answer.");
+        let card = blocked(Kind::Codex, "build", "build", "");
+        assert_eq!(template(&card), "codex build in build needs an answer.");
     }
 
     #[test]
     fn a_waiting_claude_pane_with_no_last_words_just_finished_its_turn() {
-        let card = waiting(Kind::Claude, "cook", "1", "");
-        assert_eq!(template(&card), "claude in cook:1 finished its turn.");
+        let card = waiting(Kind::Claude, "cook", "tests", "");
+        assert_eq!(template(&card), "claude tests in cook finished its turn.");
     }
 
     #[test]
@@ -348,26 +354,33 @@ mod tests {
         let card = waiting(
             Kind::Codex,
             "build",
-            "2",
+            "build",
             "done — two bugs, both in the lexer",
         );
         assert_eq!(
             template(&card),
-            "codex in build:2 finished its turn: done — two bugs, both in the lexer."
+            "codex build in build finished its turn: done — two bugs, both in the lexer."
         );
     }
 
     #[test]
     fn a_pane_is_named_by_its_command_then_agent_when_kind_is_unknown() {
-        let shell = Card::of(
-            pane("work", "3", "sh"),
-            None,
-            Some(question("Overwrite it?")),
+        let asked = |cmd| {
+            card(
+                pane("work", "editor", cmd),
+                None,
+                Some(State::Blocked),
+                Some(question("Overwrite it?")),
+            )
+        };
+        assert_eq!(
+            template(&asked("sh")),
+            "sh editor in work is asking: Overwrite it."
         );
-        assert_eq!(template(&shell), "sh in work:3 is asking: Overwrite it.");
-
-        let bare = Card::of(pane("work", "3", ""), None, Some(question("Overwrite it?")));
-        assert_eq!(template(&bare), "agent in work:3 is asking: Overwrite it.");
+        assert_eq!(
+            template(&asked("")),
+            "agent editor in work is asking: Overwrite it."
+        );
     }
 
     #[test]
@@ -375,12 +388,12 @@ mod tests {
         let card = blocked(
             Kind::Codex,
             "cook",
-            "1",
+            "tests",
             "Run git restore on src/main.rs, keeping the tests?",
         );
         assert_eq!(
             template(&card),
-            "codex in cook:1 is asking: Run git restore on."
+            "codex tests in cook is asking: Run git restore on."
         );
     }
 
@@ -399,85 +412,85 @@ mod tests {
 
     #[test]
     fn a_hearable_candidate_is_accepted_as_is() {
-        let card = waiting(Kind::Claude, "cook", "1", "shipped it");
+        let card = waiting(Kind::Claude, "cook", "tests", "shipped it");
         let candidate = "Wants you to pick tabs or spaces for indentation.";
         assert_eq!(settle(&card, Some(candidate)), candidate);
     }
 
     #[test]
     fn no_candidate_falls_back_to_the_template() {
-        let card = waiting(Kind::Claude, "cook", "1", "shipped it");
+        let card = waiting(Kind::Claude, "cook", "tests", "shipped it");
         assert_eq!(
             settle(&card, None),
-            "claude in cook:1 finished its turn: shipped it."
+            "claude tests in cook finished its turn: shipped it."
         );
     }
 
     #[test]
     fn a_blank_candidate_falls_back_to_the_template() {
-        let card = waiting(Kind::Claude, "cook", "1", "shipped it");
+        let card = waiting(Kind::Claude, "cook", "tests", "shipped it");
         assert_eq!(
             settle(&card, Some("   ")),
-            "claude in cook:1 finished its turn: shipped it."
+            "claude tests in cook finished its turn: shipped it."
         );
     }
 
     #[test]
     fn a_multi_line_candidate_falls_back_to_the_template() {
-        let card = waiting(Kind::Claude, "cook", "1", "shipped it");
+        let card = waiting(Kind::Claude, "cook", "tests", "shipped it");
         assert_eq!(
             settle(&card, Some("Sure.\nHere you go.")),
-            "claude in cook:1 finished its turn: shipped it."
+            "claude tests in cook finished its turn: shipped it."
         );
     }
 
     #[test]
     fn a_candidate_carrying_a_path_falls_back_to_the_template() {
-        let card = waiting(Kind::Codex, "cook", "1", "shipped it");
+        let card = waiting(Kind::Codex, "cook", "tests", "shipped it");
         let candidate = "Wants you to review src/main.rs before it merges.";
         assert_eq!(
             settle(&card, Some(candidate)),
-            "codex in cook:1 finished its turn: shipped it."
+            "codex tests in cook finished its turn: shipped it."
         );
     }
 
     #[test]
     fn a_candidate_carrying_a_backtick_falls_back_to_the_template() {
-        let card = waiting(Kind::Claude, "cook", "1", "shipped it");
+        let card = waiting(Kind::Claude, "cook", "tests", "shipped it");
         let candidate = "Wants you to review `main.rs` before it merges.";
         assert_eq!(
             settle(&card, Some(candidate)),
-            "claude in cook:1 finished its turn: shipped it."
+            "claude tests in cook finished its turn: shipped it."
         );
     }
 
     #[test]
     fn a_candidate_carrying_a_quote_falls_back_to_the_template() {
-        let card = waiting(Kind::Claude, "cook", "1", "shipped it");
+        let card = waiting(Kind::Claude, "cook", "tests", "shipped it");
         let candidate = "Wants you to confirm the \"merge\" before it lands.";
         assert_eq!(
             settle(&card, Some(candidate)),
-            "claude in cook:1 finished its turn: shipped it."
+            "claude tests in cook finished its turn: shipped it."
         );
     }
 
     #[test]
     fn a_candidate_reading_out_an_option_list_falls_back_to_the_template() {
-        let card = waiting(Kind::Claude, "cook", "1", "shipped it");
+        let card = waiting(Kind::Claude, "cook", "tests", "shipped it");
         let candidate = "Pick one: 1. Restart it 2. Skip it";
         assert_eq!(
             settle(&card, Some(candidate)),
-            "claude in cook:1 finished its turn: shipped it."
+            "claude tests in cook finished its turn: shipped it."
         );
     }
 
     #[test]
     fn a_candidate_longer_than_one_breath_falls_back_to_the_template() {
-        let card = waiting(Kind::Claude, "cook", "1", "shipped it");
+        let card = waiting(Kind::Claude, "cook", "tests", "shipped it");
         let long = "x ".repeat(BREATH);
         assert_eq!(
             settle(&card, Some(&long)),
-            "claude in cook:1 finished its turn: shipped it."
+            "claude tests in cook finished its turn: shipped it."
         );
     }
 
@@ -485,16 +498,16 @@ mod tests {
 
     #[test]
     fn a_blocked_briefing_names_the_agent_pane_and_question() {
-        let card = blocked(Kind::Claude, "cook", "1", "Hook range?");
+        let card = blocked(Kind::Claude, "cook", "tests", "Hook range?");
         assert_eq!(
             briefing(&card),
-            "claude in pane cook:1 is stopped at a prompt and needs an answer. It asked: Hook range?"
+            "claude tests in cook is stopped at a prompt and needs an answer. It asked: Hook range?"
         );
     }
 
     #[test]
     fn a_blocked_briefing_never_carries_the_options() {
-        let card = blocked(Kind::Claude, "cook", "1", "Hook range?");
+        let card = blocked(Kind::Claude, "cook", "tests", "Hook range?");
         assert!(!briefing(&card).contains("Yes"), "{}", briefing(&card));
     }
 
@@ -503,19 +516,19 @@ mod tests {
         let card = waiting(
             Kind::Codex,
             "build",
-            "2",
+            "build",
             "done — two bugs, both in the lexer",
         );
         assert_eq!(
             briefing(&card),
-            "codex in pane build:2 has finished its turn and is waiting for you. Its last words: done — two bugs, both in the lexer"
+            "codex build in build has finished its turn and is waiting for you. Its last words: done — two bugs, both in the lexer"
         );
     }
 
     #[test]
     fn a_runaway_question_is_bounded_before_it_reaches_the_model() {
         let long = "a".repeat(1_000);
-        let card = blocked(Kind::Claude, "cook", "1", &long);
+        let card = blocked(Kind::Claude, "cook", "tests", &long);
         assert!(
             briefing(&card).len() < 500,
             "a bounded briefing must not carry a runaway transcript whole"

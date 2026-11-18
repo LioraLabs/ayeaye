@@ -143,7 +143,7 @@ fn unwanted(one: &str) -> String {
 /// authorise one.
 pub fn vetted(draft: &str, said: &str, target: &str, spec: &str) -> Result<String, String> {
     let one = draft.split_whitespace().collect::<Vec<_>>().join(" ");
-    // tmux's send-keys reads a trailing `;` as a command separator.
+    // A trailing `;` may be read as a command separator by the terminal.
     let one = one.trim_end_matches(';').trim_end();
     let unwrapped = unwanted(one);
     let one = unwrapped.as_str();

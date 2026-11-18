@@ -139,13 +139,13 @@ mod tests {
     use super::*;
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"archbtw/%12","session":"deadwood","window":"4","cmd":"node","kind":"codex","state":"blocked","age":180,
+        {"id":"archbtw/%12","session":"deadwood","cmd":"node","kind":"codex","state":"blocked","age":180,
          "last":"Wiring PROJ-4 into the router","prompt":{"question":"Run the migration?","options":["y","n"]}},
-        {"id":"mini/%7","session":"loom","window":"2","cmd":"node","kind":"claude","state":"working","age":5}],
+        {"id":"mini/%7","session":"loom","cmd":"node","kind":"claude","state":"working","age":5}],
         "hosts":[{"host":"archbtw"},{"host":"mini","error":"timed out"}]}"#;
 
     fn pane() -> Target {
-        Target::pane(None, "deadwood", "4", "%12", "codex agent")
+        Target::pane(None, "deadwood", "", "%12", "codex agent")
     }
 
     fn capture() -> String {
@@ -173,7 +173,7 @@ mod tests {
     async fn recaps_a_blocked_pane_from_a_bounded_clean_tail() {
         let ctx = ctx(&capture()).await;
         let out = (VERB.run)(&ctx, Some(&pane())).await.unwrap();
-        assert!(out.contains("codex agent in deadwood session, window 4"));
+        assert!(out.contains("codex agent in deadwood session"));
         assert!(
             out.contains("It stopped on a question for you, last active 3m ago."),
             "{out}"
@@ -209,10 +209,10 @@ mod tests {
     #[tokio::test]
     async fn names_the_host_that_could_not_be_read_and_the_missing_target() {
         let ctx = ctx("x").await;
-        let gone = Target::pane(Some("mini"), "loom", "2", "%8", "claude agent");
+        let gone = Target::pane(Some("mini"), "loom", "", "%8", "claude agent");
         let err = (VERB.run)(&ctx, Some(&gone)).await.unwrap_err();
         assert!(err.contains("mini could not be read"), "{err}");
-        let closed = Target::pane(None, "nope", "1", "%99", "claude agent");
+        let closed = Target::pane(None, "nope", "", "%99", "claude agent");
         assert!(
             (VERB.run)(&ctx, Some(&closed))
                 .await

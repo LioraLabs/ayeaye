@@ -15,7 +15,7 @@
 /// Empty for a path that ends in a separator, which is a real answer: `/a/b/`
 /// names a directory and has no file at the end of it. Callers that mean "the
 /// directory's own name" trim the separator first — see
-/// [`crate::tmux::session_name`], where trimming it is the difference between
+/// [`crate::agent::session_name`], where trimming it is the difference between
 /// naming a session after the project and naming it after nothing.
 pub fn file_name(path: &str) -> &str {
     match path.rsplit_once('/') {

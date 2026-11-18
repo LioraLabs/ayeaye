@@ -730,10 +730,10 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
             },
             _,
         ) => {
-            let parent = pane.as_ref().map(|(id, _)| id.as_str()).filter(|id| {
-                ayeaye_core::peer::PaneId::parse(id)
-                    .is_ok_and(|id| ayeaye_core::tuios::is_window_id(id.pane()))
-            });
+            let parent = pane
+                .as_ref()
+                .map(|(id, _)| id.as_str())
+                .filter(|id| ayeaye_core::peer::PaneId::parse(id).is_ok());
             crate::verbs::spawn::execute(dir, agent, place, prompt, parent, app.as_ref()).await
         }
         (Write::Move { key, to, note, .. }, Yes) => {
@@ -803,7 +803,7 @@ async fn execute(confirmed: Confirmed, pipeline: Arc<Pipeline>) -> Answer {
             },
             Yes,
         ) => {
-            crate::verbs::clean_up::execute(root, agents, prunes, app.as_ref(), &pipeline.tmux())
+            crate::verbs::clean_up::execute(root, agents, prunes, app.as_ref(), &pipeline.tuios())
                 .await
         }
         (Write::Answer { to, .. }, NewAgent) => {
@@ -1369,7 +1369,7 @@ mod tests {
                 id: "c1".into(),
                 write: Write::StopAgent {
                     pane: "archbtw/%5".into(),
-                    to: "codex agent in cook session, window 2".into(),
+                    to: "codex agent x in cook session".into(),
                     state: "waiting".into(),
                     last: String::new(),
                 },
@@ -1378,10 +1378,7 @@ mod tests {
         );
         let confirmed = slot.confirm("c1", 0, confirm::Reply::Yes).unwrap();
         let answer = execute(confirmed, pipeline).await;
-        assert_eq!(
-            answer.reply,
-            "Closed the codex agent in cook session, window 2."
-        );
+        assert_eq!(answer.reply, "Closed the codex agent x in cook session.");
     }
 
     #[tokio::test]

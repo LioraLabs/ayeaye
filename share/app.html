@@ -115,9 +115,8 @@
   #live.on{color:var(--green)}
 
   /* ---- terminal view ----------------------------------------------------- */
-  /* pre, not pre-wrap: the pane is a grid tmux already wrapped at its own
-     width, and re-wrapping it a second time is what shreds TUIs. The fit
-     below keeps the grid exactly the width of this box anyway. */
+  /* pre, not pre-wrap: the pane is a grid the terminal already wrapped at its own
+     width, and re-wrapping it a second time is what shreds TUIs. */
   #out{
     flex:1;overflow:auto;padding:12px 14px 24px;margin:0;white-space:pre;
     font:12px/1.35 var(--mono);color:var(--fg);
@@ -268,32 +267,18 @@
      colour only repeats it (stateGlyph below draws them). */
   .glyph{width:12px;height:12px;flex:none;vertical-align:-1px}
   .glyph.working{color:var(--green)}
-  .glyph.running{color:var(--yellow)}
   .glyph.waiting,.glyph.done{color:var(--blue)}
   .glyph.blocked{color:var(--orange)}
-  .glyph.delegating{color:var(--mauve)}
   .glyph.gone{color:var(--faint)}
   .st.working{color:var(--green);border-color:rgba(135,169,135,.25);
               background:rgba(135,169,135,.07)}
   .st.working .glyph{animation:breathe 1.8s var(--ease) infinite}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.35}}
-  /* Yellow, which is already what a tool row is in the transcript below --
-     the same thing in both places. Breathing like `working`, slower: a call
-     that is out is one thing happening, not a stream of them. */
-  .st.running{color:var(--yellow);border-color:rgba(196,178,138,.28);
-              background:rgba(196,178,138,.08)}
-  .st.running .glyph{animation:breathe 2.4s var(--ease) infinite}
   .st.waiting,.st.done{color:var(--blue);border-color:rgba(139,164,176,.28);
               background:rgba(139,164,176,.08)}
   .st.blocked{color:var(--orange);border-color:rgba(182,146,123,.35);
               background:rgba(182,146,123,.1)}
   .st.blocked .glyph{animation:breathe 1.4s var(--ease) infinite}
-  /* Breathing like `working`, because work is happening -- just not here.
-     Its own colour rather than a shade of the orange that means "needs you",
-     which is the one thing delegating never means. */
-  .st.delegating{color:var(--mauve);border-color:rgba(198,160,246,.28);
-                 background:rgba(198,160,246,.08)}
-  .st.delegating .glyph{animation:breathe 2.4s var(--ease) infinite}
   .st.gone{color:var(--faint)}
   .card.stale .st:not(.blocked){opacity:.72}
 
@@ -359,17 +344,6 @@
   }
   .ask>button.yes .k{color:var(--green);
     border-color:rgba(135,169,135,.4)}
-  .nav{display:flex;gap:6px;margin-top:10px}
-  .nav button{
-    flex:1;min-height:44px;padding:8px 4px;text-align:center;font-size:13px;
-    border:1px solid var(--line2);border-radius:var(--r-m);
-    background:var(--panel);color:var(--muted);
-  }
-  .nav button:active{background:var(--line)}
-  .nav button.go{border-color:rgba(135,169,135,.45);color:var(--green);
-                 flex:2;font-weight:600}
-  .nav button.cancel{color:var(--faint)}
-  .hint{color:var(--muted);font-size:10.5px;margin-top:8px;text-align:center}
 
   /* the same prompt card, docked under the transcript */
   #txask{display:none;flex:none;padding:0 14px 10px;max-height:45vh;
@@ -1164,8 +1138,8 @@ function showSection(next, push=true){
   if(next==='inbox') readyAt = 0;
   if(next==='inbox' || next==='butler' || (next==='work' && mode==='ov')) loadOverview();
   if(next==='butler') loadChat();
-  if(next!=='work'){releaseFit();stopStream();}
-  else if(mode==='term'){autoFit();loadOut();}
+  if(next!=='work') stopStream();
+  else if(mode==='term') loadOut();
   else if(mode==='tx'){startStream();pollPrompt();}
   const heading = next==='inbox' ? $('#inboxHome h1') : next==='butler' ? $('#butlerHome h1') : next==='drops' ? $('#dropsPage h1') : $('#workHeading h1');
   if(push) heading.focus({preventScroll:true});
@@ -1215,22 +1189,11 @@ function ibCrumbHtml(t){
   if(t.ticket && !t.ancestors.length) parts.push(`<span class="tk">${esc(t.ticket)}</span>`);
   return parts.join(' <span class="sep">›</span> ') + ' <span class="sep">›</span>';
 }
-function ibPlainRow(p, attention){
-  const a = ibEl('a', 'attention-row'); a.dataset.pane = p.id; a.dataset.f = p.id+'|row';
-  a.href = '/?pane='+encodeURIComponent(p.id)+'#work';
-  const state = ibEl('span', 'source-state', STATE_LABEL[p.state]||p.state||''); state.setAttribute('aria-hidden','true');
-  const meta = ibEl('span', 'source-meta', [p.kind||p.cmd||'shell', paneHost(p), ago(p.age)].filter(Boolean).join(' · '));
-  a.append(state, ibEl('strong', '', paneLabel(p)), meta);
-  a.insertAdjacentHTML('afterbegin', stateGlyph(p.state));
-  if(attention && (p.prompt?.question || p.last)) a.append(ibEl('span', 'source-excerpt', p.prompt?.question || p.last));
-  a.onclick = event=>{ if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){ event.preventDefault(); openSource(p.id); } };
-  return a;
-}
 // One tap, one answer: the card's buttons go dead while answer() is in flight.
 function ibAnswer(card, p, prompt, o){
   const btns = [...card.querySelectorAll('.ib-btns button')];
   btns.forEach(b=>b.disabled = true);
-  answer(Object.assign({}, p, {promptId: prompt.id}), o, prompt.kind).finally(()=>btns.forEach(b=>b.disabled = false));
+  answer(Object.assign({}, p, {promptId: prompt.id}), o).finally(()=>btns.forEach(b=>b.disabled = false));
 }
 // An effect the card does not know (or a choice prompt) shows the option's own label.
 function ibButtons(card, p){
@@ -1294,7 +1257,7 @@ function ibRunRow(p){
   const hit = ibEl('button', 'ib-hit'); hit.type = 'button'; hit.dataset.f = p.id+'|hit';
   hit.setAttribute('aria-label', 'open '+(t ? agentName(p)+(t.ticket?' '+t.ticket:'') : paneLabel(p))+(p.state?', '+(STATE_LABEL[p.state]||p.state):''));
   hit.onclick = ()=>openSource(p.id);
-  const txt = ibEl('div', 't'), name = ibEl('b', '', t ? agentName(p) : p.session+':'+p.window);
+  const txt = ibEl('div', 't'), name = ibEl('b', '', t ? agentName(p) : paneLabel(p));
   if(t?.ticket) name.insertAdjacentHTML('beforeend', ` <span class="tk">${esc(t.ticket)}</span>`);
   txt.append(name, ibEl('span', 'sub', t ? ibRunningSub(p) : (p.kind||p.cmd||'shell')));
   row.append(hit); row.insertAdjacentHTML('beforeend', stateGlyph(p.state)); row.append(txt);
@@ -1305,7 +1268,7 @@ function ibRunRow(p){
 function renderRunning(agents, into){
   const groups = new Map();
   agents.forEach(p=>{
-    const k = p.tree ? ibWhere(p.tree) || 'agents' : 'tmux';
+    const k = ibWhere(p.tree) || 'agents';
     if(!groups.has(k)) groups.set(k, []);
     groups.get(k).push(p);
   });
@@ -1439,7 +1402,7 @@ function renderHome(d, error=''){
   const focusKey=document.activeElement?.dataset?.f;
   box.replaceChildren();sessions.replaceChildren();
   if(!waiting.length) box.textContent=hostErrors.length?'Some hosts unavailable':'Nothing waiting';
-  waiting.forEach(p=>box.append(p.tree?inboxCard(p):ibPlainRow(p,true)));
+  waiting.forEach(p=>box.append(inboxCard(p)));
   if(!agents.length) sessions.textContent='No sessions';
   renderRunning(agents,sessions);
   if(focusKey) [...document.querySelectorAll('#inboxHome [data-f]')].find(e=>e.dataset.f===focusKey)?.focus({preventScroll:true});
@@ -1837,7 +1800,7 @@ async function workEvidence(){
   const response=await fetch('/api/work/context',{signal:AbortSignal.timeout(55000)});
   const data=await response.json();if(!response.ok || data.error) throw new Error(data.error||'Work unavailable');return data;
 }
-// Butler builds the briefing itself from tmux and the board, under its own cap.
+// Butler builds the briefing itself from TuiOS and the board, under its own cap.
 $('#briefWork').onclick=()=>{
   if(chatBusy() || chatWriting || chatPending || $('#chatDraft').value.trim()) return;
   unlockSpeech();if(!voiceActive) startVoice(); // the briefing is spoken
@@ -1986,7 +1949,7 @@ function linkify(s){
 }
 
 // ---- ansi -----------------------------------------------------------------
-// capture-pane -e reproduces the pane's styling as SGR sequences and nothing
+// A capture reproduces the pane's styling as SGR sequences and nothing
 // else, so a full terminal emulator is overkill: track colour and attribute
 // state through one pass and wrap each run in a styled span. The 16-colour
 // palette is the app's own, so the terminal sits in the theme instead of
@@ -2093,7 +2056,7 @@ async function loadPanes(){
     $('#host').textContent = d.host; connUI(true, 'live');
     panes = d.panes;
     // A selection that outlived its pane must not keep aiming the footer at
-    // a target tmux no longer has; fall through to the active pane instead.
+    // a target TuiOS no longer has; fall through to the active pane instead.
     if(sel && !panes.some(p=>p.id===sel)){ sel = null; msg('selected pane closed'); }
     if(!sel && panes.length){
       const candidates = panes.filter(p=>p.session!==BUTLER_SESSION);
@@ -2106,11 +2069,9 @@ async function loadPanes(){
   }
 }
 
-// "session:window-name" when tmux has a real name for the window; the bare
-// index only when the name is just the running command (tmux's default),
-// where it would duplicate the cmd already shown beside it.
+// "session:name": the agent's TuiOS name, or its harness when it has none.
 function paneLabel(p){
-  return p.session + ':' + (p.name && p.name !== p.cmd ? p.name : p.window);
+  return p.session + ':' + (p.name || p.cmd);
 }
 
 // Sending needs a target; stopping an active recording never does.
@@ -2624,17 +2585,9 @@ function setVoice(v){
   if(!rec && !busy) $('#talklbl').textContent = v ? 'Dictate' : 'Voice off';
 }
 
-// The answered-but-unconfirmed option, so the card can show what you picked
-// between the digit press and the ⏎ that submits it.
+// The option just tapped, so the prompt dock marks what you picked until the
+// prompt changes.
 let lastPick = null;                   // {pane, key, t}
-
-const YES_RE = /^\s*(yes|allow|approve|proceed|run|ok)\b/i;
-
-// One prompt card for anywhere a prompt appears: the overview and the
-// transcript dock render the exact same thing.
-function buildAsk(p, prompt){
-  return prompt.kind ? buildAskKind(p, prompt) : buildAskLegacy(p, prompt);
-}
 
 // True while a note / Other field in `root` has focus, so a re-render must not
 // replace it. Focus only: a field abandoned with text in it must not freeze the
@@ -2749,7 +2702,7 @@ function buildAskKind(p, prompt){
           b.classList.add('armed'); s.textContent = 'tap again to always allow';
           arm.timer = setTimeout(disarm, 4000); return;
         }
-        disarm(); answer(p, o, prompt.kind);
+        disarm(); answer(p, o);
       };
     }else if(deny){
       let held = false, timer = 0, note = null;
@@ -2768,10 +2721,10 @@ function buildAskKind(p, prompt){
       b.onclick = ev=>{
         ev.stopPropagation();
         if(held){ held = false; return; }   // the hold opened the note; no send
-        answer(p, o, prompt.kind);
+        answer(p, o);
       };
     }else{
-      b.onclick = ev=>{ ev.stopPropagation(); answer(p, o, prompt.kind); };
+      b.onclick = ev=>{ ev.stopPropagation(); answer(p, o); };
     }
     ask.appendChild(b);
   });
@@ -2784,55 +2737,6 @@ function buildAskKind(p, prompt){
   return ask;
 }
 
-function buildAskLegacy(p, prompt){
-  const ask = document.createElement('div');
-  ask.className = 'ask';
-  const q = document.createElement('div');
-  q.className = 'q'; q.innerHTML = linkify(prompt.question);
-  ask.appendChild(q);
-  let greened = false;
-  (prompt.options || []).forEach(o=>{
-    const b = document.createElement('button');
-    b.type = 'button';
-    // Green marks the plain approval. Only the first yes-option gets it:
-    // "Yes, and don't ask again" is a broader grant and should not look
-    // equally endorsed — and a destructive first option gets nothing.
-    if(!greened && YES_RE.test(o.label)){ b.classList.add('yes'); greened = true; }
-    if(lastPick && lastPick.pane===p.id && lastPick.key===o.key &&
-       Date.now()-lastPick.t < 60000) b.classList.add('picked');
-    b.innerHTML = `<span class="k">${o.key}</span>`;
-    b.appendChild(document.createTextNode(o.label));
-    // stopPropagation: the whole card is clickable, and answering must
-    // not also navigate you away from the list.
-    b.onclick = ev=>{ ev.stopPropagation(); answer(p, o); };
-    ask.appendChild(b);
-  });
-
-  // A digit only moves or toggles; confirming is a separate press. Some
-  // prompts are multi-select, where pairing the two would submit after
-  // the first checkbox.
-  const nav = document.createElement('div');
-  nav.className = 'nav';
-  [['↑','up','','move selection up'],['↓','down','','move selection down'],
-   ['⏎ enter','enter','go','confirm with enter'],
-   ['esc','esc','cancel','cancel with escape']]
-    .forEach(([txt,key,cls,label])=>{
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = txt;
-      b.setAttribute('aria-label', label);
-      if(cls) b.classList.add(cls);
-      b.onclick = ev=>{ ev.stopPropagation(); press(p, key); };
-      nav.appendChild(b);
-    });
-  ask.appendChild(nav);
-  const hint = document.createElement('div');
-  hint.className = 'hint';
-  hint.textContent = 'numbers select or toggle · ⏎ enter above submits';
-  ask.appendChild(hint);
-  return ask;
-}
-
 // Seconds of quiet after which a card recedes. Purely how it looks: the
 // server has no such state, and a session that has been waiting on you all
 // afternoon still says so. This only stops a long board from shouting every
@@ -2842,21 +2746,19 @@ const STALE_AFTER = 300;
 // One state's word for both the card grid and car mode's single line --
 // declared once, ahead of both, rather than as two copies that could drift
 // apart on the day somebody renames one of them.
-const STATE_LABEL = {working:'working', running:'tool running',
-                      waiting:'waiting on you', done:'done', delegating:'agents working',
+const STATE_LABEL = {working:'working',
+                      waiting:'waiting on you', done:'done',
                       blocked:'needs you', gone:'gone'};
 
 // The one place a state becomes a shape: triangle needs you, half disc is
-// working, ring is idle (the turn is yours), ring with a dot is delegating,
+// working, ring is idle (the turn is yours),
 // filled disc is done, a cross is gone (unreadable). Colour comes from CSS and only repeats the shape.
 const STATE_SHAPE = {
   blocked:'<path d="M6 1.2 11.2 10.5H.8z" fill="currentColor"/>',
   working:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1.4a4.6 4.6 0 0 0 0 9.2z" fill="currentColor"/>',
   waiting:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
-  delegating:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="6" r="2" fill="currentColor"/>',
   done:'<circle cx="6" cy="6" r="5" fill="currentColor"/>',
   gone:'<path d="M2.5 2.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'};
-STATE_SHAPE.running = STATE_SHAPE.working;
 // /api/panes carries no state; the overview poll does, so the session header
 // reads it from here.
 const paneStates = new Map();
@@ -2881,7 +2783,7 @@ function sameHost(left, right){
 // ---- agent panel ------------------------------------------------------------
 // A TuiOS agent's place, from its overview card's `tree`: the ancestry rail,
 // a strip of everyone under the same root, its PR, and the whole tree as a
-// second tab. Cards without a tree (tmux) get no panel.
+// second tab. Cards without a tree get no panel.
 let overviewCards = new Map(), agentTab = 'agent', agentPanelSig = '', stripCentred = null;
 const PR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4"/></svg>';
 function agentName(c, kin){ return c?.name || (kin ? kin.window.slice(0,8) : '?'); }
@@ -2988,7 +2890,7 @@ const DROP_ICON = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3C9 
 const PLAY_ICON = '<svg class="play" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11"/><path d="M10 8v8l6-4z"/></svg>';
 function dropOwner(d){
   const tuios = String(d.tuios||''), claude = String(d.claude||'');
-  // Window id first, then session; only TuiOS cards (with a tree), so a forged tag cannot claim a tmux %N pane.
+  // Window id first, then session; only TuiOS cards (with a tree), so a forged tag cannot claim a pane that is not a TuiOS agent.
   const cards = [...overviewCards.values()].filter(c=>c.tree);
   return (tuios && cards.find(c=>tuios===c.id.split('/').pop()))
     || (claude && cards.find(c=>c.agent_id && claude.startsWith(c.agent_id))) || null;
@@ -3194,7 +3096,7 @@ async function loadOverview(){
       (p.last && !p.prompt ? `<div class="snip"></div>` : '');
     if(p.last && !p.prompt) el.querySelector('.snip').innerHTML = linkify(p.last);
 
-    if(p.prompt) el.appendChild(buildAsk(p, p.prompt));
+    if(p.prompt) el.appendChild(buildAskKind(p, p.prompt));
 
     // A ticket link inside the card should open the board, not also select
     // the pane underneath it.
@@ -3320,7 +3222,7 @@ async function killPane(id, label){
 
 // A dead card is the one thing the sessions page must not show. The full
 // overview costs a transcript tail per agent pane, so it keeps its slow
-// cadence -- but list-panes is a single tmux call, cheap enough to poll
+// cadence -- but the pane list is a single call, cheap enough to poll
 // hard. Prune corpses from the DOM the moment the pane list stops naming
 // them, and redraw properly only when the set actually changed.
 async function reconcileOv(){
@@ -3344,13 +3246,13 @@ async function press(pane, key){
     const d = await r.json();
     if(d.error){ msg(d.error, true); return false; }
     // Redraw quickly so a toggled checkbox or moved cursor is visible; the
-    // TUI needs a moment to repaint before capture-pane sees it.
+    // TUI needs a moment to repaint before the next capture sees it.
     setTimeout(()=>{ loadOverview(); pollPrompt(); }, 400);
     return true;
   }catch(e){ msg('failed: '+e.message, true); return false; }
 }
 
-async function answer(pane, opt, kind){
+async function answer(pane, opt){
   lastPick = {pane: pane.id, key: opt.key, t: Date.now()};
   if(!await press(pane, opt.key)) return;
   // "tell it what to do differently" leaves the agent waiting for text, so
@@ -3360,10 +3262,8 @@ async function answer(pane, opt, kind){
     sel = pane.id; syncTarget(); setMode('term'); loadOut(); loadSession();
     $('#draft').focus();
     msg('tell it what to do — type or talk');
-  }else if(kind){
-    msg(`sent ${opt.key}`);
   }else{
-    msg(`picked ${opt.key} · confirm with ⏎ enter on the card`);
+    msg(`sent ${opt.key}`);
   }
 }
 
@@ -3468,7 +3368,7 @@ function renderTxAsk(prompt){
   promptSig = sig;
   const stick = pinned();
   box.innerHTML = '';
-  box.appendChild(buildAsk(panes.find(x=>x.id===sel) || {id: sel}, prompt));
+  box.appendChild(buildAskKind(panes.find(x=>x.id===sel) || {id: sel}, prompt));
   box.classList.add('show');
   if(stick) $('#tx').scrollTop = $('#tx').scrollHeight;
 }
@@ -3502,20 +3402,11 @@ function setMode(m){
   if(m==='tx'){ startStream(); pollPrompt(); }
   else{ stopStream(); renderTxAsk(null); }
   if(m==='ov') loadOverview();
-  if(m==='term') autoFit(); else releaseFit();
   loadCrew();
 }
 
-// The poll refetches every 2s, and /api/pane speaks a diff protocol: this
-// side holds the history window it was last sent plus two opaque tokens
-// {hh, sh} naming it, echoes the tokens back, and applies what returns. An
-// idle pane answers {same} and costs nothing; a TUI repaint carries the
-// screen alone; a scroll adds only the lines that crossed into history.
-// Patches are trusted blindly because the server computed them against the
-// exact window the token names -- applying {drop, add} reproduces its
-// window byte for byte. A response without tokens is an old server still
-// sending whole text, and is rendered as such.
-let outHist = [], outScreen = '', outHH = '', outSH = '', outPane = null;
+// The poll refetches every 2s; /api/pane answers the whole screen as text.
+let outScreen = '', outPane = null;
 // The render is keyed on what it depends on -- pane, text, and whether the
 // ticket-link table had arrived yet -- so re-parsing hundreds of history
 // lines into spans happens only when a poll actually changed something,
@@ -3526,25 +3417,14 @@ async function loadOut(){
   const pane = sel;
   try{
     if(sel !== outPane){
-      outPane = sel; outHist = []; outScreen = ''; outHH = ''; outSH = '';
+      outPane = sel; outScreen = '';
     }
-    const r = await fetch('/api/pane?id='+encodeURIComponent(sel)+'&df=1'
-      +(outHH ? '&hh='+outHH+'&sh='+outSH : ''));
+    const r = await fetch('/api/pane?id='+encodeURIComponent(sel));
     const d = await r.json();
     if(sel !== pane || outPane !== pane) return;   // switched panes while this was in flight
     const out = $('#out');
-    if(d.hh){
-      if(!d.same){
-        if(d.hist !== undefined) outHist = d.hist;
-        else outHist = outHist.slice(d.drop||0).concat(d.add||[]);
-        outScreen = d.screen;
-      }
-      outHH = d.hh; outSH = d.sh;
-    }else if(d.text !== undefined){
-      outHist = []; outScreen = d.text; outHH = ''; outSH = '';
-    }
-    const text = (outHist.length ? outHist.join('\n')+'\n' : '')
-                 + (outScreen || (outHist.length ? '' : '(empty)'));
+    if(d.text !== undefined) outScreen = d.text;
+    const text = outScreen || '(empty)';
     const outSig = (KEYS_RE?'k':'') + sel + '\n' + text;
     if(outSig !== lastOutSig){
       lastOutSig = outSig;
@@ -3552,113 +3432,8 @@ async function loadOut(){
       out.innerHTML = ansiHTML(text);
       if(stuck) out.scrollTop = out.scrollHeight;
     }
-    // Drift check: if the window is not the size we hold it at -- lease lost
-    // to a server restart, or something resized it underneath us -- while
-    // this view is the one watching, re-assert. Damped so two viewers
-    // disagreeing degrades to a slow tug-of-war rather than a fast one.
-    if(fitted===sel && lastFit && d.cols &&
-       (d.cols!==lastFit.cols || d.rows!==lastFit.rows) &&
-       Date.now()-(window._healT||0) > 5000){
-      window._healT = Date.now();
-      autoFit();
-    }
   }catch(e){}
 }
-
-// ---- fit ------------------------------------------------------------------
-// tmux keeps one grid per pane, so the only way to make it readable on a
-// phone is to actually resize the window -- which reflows it for the desktop
-// too. Viewing the terminal IS the request: the fit is acquired on entering
-// the view, renewed implicitly by the pane poll, released on leaving -- and
-// if the browser just dies, the server's sweeper restores the window once
-// the polls stop. The desktop always gets its window back.
-let fitted = null;              // pane we currently hold at phone size
-let lastFit = null;             // size we asked for, to detect drift
-
-const FIT_BASE = 12;            // px; the font the cell is measured at
-function cellSize(){
-  // Measure the real rendered cell, not a guess: 40 glyphs wide, two lines
-  // tall, at the base font. Division averages away subpixel rounding.
-  const out = $('#out');
-  const probe = document.createElement('span');
-  probe.textContent = '0'.repeat(40) + '\n' + '0'.repeat(40);
-  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;'
-    + 'font:' + FIT_BASE + 'px/1.35 ' + getComputedStyle(out).fontFamily;
-  out.appendChild(probe);
-  const r = probe.getBoundingClientRect();
-  probe.remove();
-  return {w: r.width/40, h: r.height/2};
-}
-function fitBody(){
-  // Exact content box, from the computed style rather than constants.
-  const out = $('#out'), cs = getComputedStyle(out);
-  const availW = out.clientWidth - parseFloat(cs.paddingLeft)
-                                 - parseFloat(cs.paddingRight);
-  const availH = out.clientHeight - parseFloat(cs.paddingTop)
-                                  - parseFloat(cs.paddingBottom);
-  const c = cellSize();
-  const cols = Math.max(20, Math.floor(availW / c.w));
-  // The floor leaves a sliver; scale the font so `cols` columns span the
-  // width edge to edge instead. Glyph advances round per font size, so
-  // scaling is not linear -- render a probe of exactly `cols` characters
-  // and correct until it fits with less than one cell to spare.
-  const probe = document.createElement('span');
-  probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;'
-    + 'line-height:1.35;font-family:' + cs.fontFamily;
-  probe.textContent = '0'.repeat(cols) + '\n' + '0'.repeat(cols);
-  out.appendChild(probe);
-  let font = FIT_BASE * availW / (cols * c.w), lineH = c.h, w = availW;
-  for(let i = 0; i < 4; i++){
-    probe.style.fontSize = font.toFixed(2) + 'px';
-    const r = probe.getBoundingClientRect();
-    w = r.width; lineH = r.height / 2;
-    if(w <= availW && availW - w < c.w) break;
-    font = font * availW / w - (w > availW ? 0.02 : 0);
-  }
-  probe.remove();
-  if(w > availW) font -= 0.1;          // never wider than the screen
-  font = Math.min(FIT_BASE * 1.3, Math.max(FIT_BASE * 0.7, font));
-  const rows = Math.max(8, Math.floor(availH / lineH));
-  return {cols, rows, font: +font.toFixed(2)};
-}
-async function autoFit(){
-  if(!sel || mode!=='term' || $('#remoteArea').hidden || carMode) return;
-  if(fitted && fitted!==sel) releaseFit();
-  const body = fitBody();
-  try{
-    const r = await fetch('/api/resize', {method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({pane: sel, auto: true,
-                            cols: body.cols, rows: body.rows})});
-    const d = await r.json();
-    if(d.error) return msg(d.error, true);
-    fitted = sel; lastFit = body;
-    $('#out').style.fontSize = body.font + 'px';
-    // The TUI needs a beat to repaint at the new size before we capture it.
-    setTimeout(loadOut, 400);
-  }catch(e){}
-}
-function releaseFit(){
-  if(!fitted) return;
-  // sendBeacon so the release survives navigation and tab close. If even
-  // that is lost, the server lease expires and restores on its own.
-  navigator.sendBeacon('/api/resize',
-    new Blob([JSON.stringify({pane: fitted, release: true})],
-             {type:'application/json'}));
-  fitted = null; lastFit = null;
-}
-// Refit on rotation. Width is the tell: the on-screen keyboard only changes
-// the height, and resizing tmux every time the composer opens would churn.
-window.addEventListener('resize', ()=>{
-  clearTimeout(window._fitT);
-  window._fitT = setTimeout(()=>{
-    if(mode==='term' && fitted && lastFit && fitBody().cols !== lastFit.cols)
-      autoFit();
-  }, 300);
-});
-// bfcache: pagehide releases the fit, pageshow on return re-acquires it.
-window.addEventListener('pagehide', releaseFit);
-window.addEventListener('pageshow', ()=>{ if(mode==='term') autoFit(); });
 
 // ---- car mode -------------------------------------------------------------
 // A phone mounted on a dash, driver not reading it: the whole page reduces
@@ -3766,7 +3541,7 @@ function carRiskPhrase(risk){
 function carAnnounce(p){
   const who = p.kind || (p.cmd ? p.cmd : 'agent');
   const sentence = p.summary || (p.prompt && p.prompt.question) || p.last || 'is waiting for you';
-  let text = `${who} in ${p.session}:${p.window} — ${sentence}`;
+  let text = `${who}${p.name ? ' ' + p.name : ''} in ${p.session} — ${sentence}`;
   if(p.prompt) text += ' ' + carRiskPhrase(p.prompt.risk);
   speak(text);
 }
@@ -4745,7 +4520,7 @@ setInterval(()=>{ if((appSection==='inbox' || appSection==='butler' || remoteVis
 // Between full redraws, the cheap liveness check keeps the list honest:
 // a session killed anywhere disappears within a couple of seconds.
 setInterval(()=>{ if(remoteVisible() && mode==='ov' && !swipeDrag) reconcileOv(); }, 2000);
-// The prompt dock is one capture-pane per poll — cheap enough to keep the
+// The prompt dock is one capture per poll — cheap enough to keep the
 // transcript view honest about a waiting prompt within a few seconds.
 setInterval(()=>{ if(mode==='tx' && !document.hidden) pollPrompt(); }, 4000);
 // A phone suspends background tabs and the stream dies quietly; reopen it on
@@ -4792,8 +4567,6 @@ if(location.pathname==='/message'){
   setInterval(()=>{ if(mode!=='tx') loadSession(); }, 15000);
 }
 document.addEventListener('visibilitychange', ()=>{
-  // Coming back after a long lock, the sweeper may have restored the window
-  // already; autoFit re-acquires rather than assuming the lease survived.
   // The sessions list redraws immediately too: it is the first thing on
   // screen after an unlock, and waiting out the poll tick would greet the
   // user with whatever was true before the phone went to sleep.
@@ -4801,7 +4574,7 @@ document.addEventListener('visibilitychange', ()=>{
     loadPanes();
     if(appSection==='inbox' || appSection==='butler' || remoteVisible() && mode==='ov' || carMode) loadOverview();
     if(appSection==='butler') loadChat();
-    if(mode==='term' && !$('#remoteArea').hidden){ autoFit(); loadOut(); }
+    if(mode==='term' && !$('#remoteArea').hidden)loadOut();
   }
 });
 </script>

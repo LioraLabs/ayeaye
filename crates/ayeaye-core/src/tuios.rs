@@ -5,12 +5,12 @@
 
 use crate::json::{self, Value};
 use crate::overview::Card;
+use crate::pane::Pane;
 use crate::peer::{HostName, PaneId};
 use crate::prompt::{Choice, Prompt};
 use crate::risk;
 use crate::session::Kind;
 use crate::session::status::State;
-use crate::tmux::Pane;
 
 /// The TuiOS release this build was written against.
 pub const PINNED: &str = "0.13.3";
@@ -527,7 +527,7 @@ pub fn started(text: &str) -> Result<Started, String> {
 }
 
 /// Whether a pane id (the part after "host/") is a TuiOS window id (a uuid,
-/// 8-4-4-4-12 hex) rather than a tmux `%N`.
+/// 8-4-4-4-12 hex) rather than an old `%N`.
 pub fn is_window_id(pane: &str) -> bool {
     let groups: Vec<&str> = pane.split('-').collect();
     groups.len() == 5
@@ -579,7 +579,6 @@ pub fn pane(host: &HostName, agent: &Agent) -> Option<Pane> {
     Some(Pane {
         id: PaneId::new(host.clone(), &agent.window).ok()?,
         session: agent.session.clone(),
-        window: String::new(),
         name: agent.name.clone(),
         cmd: agent.harness.clone(),
         active: agent.focused,

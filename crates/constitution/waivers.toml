@@ -109,20 +109,6 @@ justification = "loopback is the protocol constant both tiers meet at: the core 
 key = 'duplicate-literal/"localhost"/ayeaye+ayeaye-core'
 justification = "the other spelling of loopback: the core allows it as a Host, the shell defaults to and prints it"
 
-[[waiver]]
-key = 'duplicate-literal/"X-Voice-Token"/ayeaye+ayeaye-core'
-justification = "the auth header is the wire contract: the core checks it, the recorder page the shell generates sends it"
-
-# --- tmux vocabulary -------------------------------------------------------
-
-[[waiver]]
-key = 'duplicate-literal/"set-option"/ayeaye+ayeaye-core'
-justification = "tmux's own verb: the core plans the command line, the shell asks tmux directly elsewhere; both spell tmux's vocabulary, not each other's"
-
-[[waiver]]
-key = 'duplicate-literal/"window-size"/ayeaye+ayeaye-core'
-justification = "tmux's own option name, in the core's fit planning and the shell's fit query; same shape as set-option"
-
 # --- a homonym, not a copy -------------------------------------------------
 
 [[waiver]]
@@ -132,5 +118,5 @@ justification = "one common word, three meanings: a board section, a session gro
 # --- the one copied run ----------------------------------------------------
 
 [[waiver]]
-key = "duplicate-code/e9c89c818a22916d/ayeaye+ayeaye-core"
+key = "duplicate-code/d5081408c0846aa8/ayeaye+ayeaye-core"
 justification = "the core gate and shell method dispatch are distinct exhaustive decisions; compiler exhaustiveness is required so a gated route cannot silently fall through to 404"

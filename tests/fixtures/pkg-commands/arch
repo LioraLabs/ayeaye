@@ -1,1 +1,0 @@
-sudo pacman -S --needed --noconfirm tmux python ffmpeg curl git

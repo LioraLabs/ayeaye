@@ -115,7 +115,7 @@ pub fn changes<'cards>(
 /// One notification, worded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
-    /// `session:window · agent note` — where, who, and what just happened.
+    /// `agent name in session note` — where, who, and what just happened.
     pub title: String,
     /// The question or the last words, with up to four options under it.
     pub body: String,
@@ -141,11 +141,7 @@ fn note(state: State) -> (&'static str, u8) {
 /// The words one card's arrival is announced with.
 pub fn message(card: &Card) -> Message {
     let pane = &card.pane;
-    let agent = match card.kind {
-        Some(kind) => kind.as_str(),
-        None if !pane.cmd.is_empty() => &pane.cmd,
-        None => "agent",
-    };
+    let agent = crate::summary::agent_name(card);
     // A card with no state cannot reach here through [`changes`] — it never
     // gets a key — but a direct caller gets the daemon's own default, which
     // is `note`'s fallback arm, not the waiting wording.
@@ -183,7 +179,7 @@ pub fn message(card: &Card) -> Message {
         );
     }
     Message {
-        title: format!("{}:{} · {} {}", pane.session, pane.window, agent, said),
+        title: format!("{} {}", pane.subject(agent), said),
         body,
         priority,
     }
@@ -203,18 +199,17 @@ pub fn payload(message: &Message) -> String {
 mod tests {
     use super::{DEFAULT_STATES, Message, Seen, changes, message, payload, wanted};
     use crate::overview::Card;
+    use crate::pane::Pane;
     use crate::peer::{HostName, PaneId};
     use crate::prompt::{Choice, Prompt};
     use crate::session::Kind;
-    use crate::session::status::{State, Status};
-    use crate::tmux::Pane;
+    use crate::session::status::State;
 
     fn pane(id: &str) -> Pane {
         Pane {
             id: PaneId::new(HostName::new("desktop").expect("a host"), id).expect("a pane id"),
             session: "ppu-toys".to_string(),
-            window: "1".to_string(),
-            name: "ppu-toys".to_string(),
+            name: "tests".to_string(),
             cmd: "claude".to_string(),
             active: false,
         }
@@ -230,23 +225,25 @@ mod tests {
         }
     }
 
-    /// One row of the board, as `overview` builds it.
+    /// One row of the board, as `overview` builds it: a prompt makes it blocked.
     fn card(id: &str, state: Option<State>, asked: Option<&str>) -> Card {
-        Card::of(
-            pane(id),
-            state.map(|state| {
-                (
-                    Kind::Claude,
-                    "abcd1234".to_string(),
-                    Status {
-                        state,
-                        age: Some(12),
-                        last: String::new(),
-                    },
-                )
-            }),
-            asked.map(question),
-        )
+        Card {
+            pane: pane(id),
+            kind: state.map(|_| Kind::Claude),
+            agent_id: state.map(|_| "abcd1234".to_string()),
+            state: if asked.is_some() {
+                Some(State::Blocked)
+            } else {
+                state
+            },
+            age: state.map(|_| 12),
+            last: String::new(),
+            prompt: asked.map(question),
+            risk: None,
+            summary: None,
+            neutral: None,
+            tree: None,
+        }
     }
 
     /// Poll once per step, returning the states that notified each sweep.
@@ -282,16 +279,13 @@ mod tests {
     // the port, so the two can disagree.
 
     // AYEAYE-49 — the turn coming back notifies, whichever state it came
-    // back from: working, delegating, or running.
+    // back from.
     #[test]
     fn the_turn_handed_back_notifies() {
-        for from in [State::Working, State::Delegating, State::Running] {
-            assert_eq!(
-                sweep(&[plain(from), plain(State::Waiting)]),
-                [vec![], vec![State::Waiting]],
-                "from {from:?}"
-            );
-        }
+        assert_eq!(
+            sweep(&[plain(State::Working), plain(State::Waiting)]),
+            [vec![], vec![State::Waiting]]
+        );
     }
 
     #[test]
@@ -351,32 +345,23 @@ mod tests {
                 plain(State::Working),
                 plain(State::Waiting),
                 plain(State::Working),
-                plain(State::Running),
                 plain(State::Waiting),
             ]),
             [
                 vec![],
                 vec![State::Waiting],
                 vec![],
-                vec![],
                 vec![State::Waiting]
             ]
         );
     }
 
-    // AYEAYE-49 — the working/running/delegating flicker of an agent doing
-    // its job is silent.
+    // AYEAYE-49 — an agent still working is silent.
     #[test]
-    fn the_working_running_flicker_is_silent() {
+    fn staying_working_is_silent() {
         assert_eq!(
-            sweep(&[
-                plain(State::Working),
-                plain(State::Running),
-                plain(State::Working),
-                plain(State::Running),
-                plain(State::Delegating),
-            ]),
-            vec![Vec::<State>::new(); 5]
+            sweep(&[plain(State::Working), plain(State::Working)]),
+            vec![Vec::<State>::new(); 2]
         );
     }
 
@@ -512,9 +497,11 @@ mod tests {
             key: "2".to_string(),
             label: "x".repeat(80),
         });
-        let card = Card::of(pane("%1"), None, Some(asked));
+        let mut card = card("%1", None, None);
+        card.state = Some(State::Blocked);
+        card.prompt = Some(asked);
         let said = message(&card);
-        assert_eq!(said.title, "ppu-toys:1 · claude needs you");
+        assert_eq!(said.title, "claude tests in ppu-toys needs you");
         assert_eq!(
             said.body,
             format!("Hook range?\n\n1. Yes\n2. {}", "x".repeat(60)),
@@ -530,7 +517,7 @@ mod tests {
         let mut waiting = card("%1", Some(State::Waiting), None);
         waiting.last = "done — two bugs, both in the lexer".to_string();
         let said = message(&waiting);
-        assert_eq!(said.title, "ppu-toys:1 · claude finished its turn");
+        assert_eq!(said.title, "claude tests in ppu-toys finished its turn");
         assert_eq!(said.body, "done — two bugs, both in the lexer");
         assert_eq!(said.priority, 3);
 
@@ -558,13 +545,25 @@ mod tests {
     fn a_pane_is_named_by_its_agent_then_its_command() {
         let mut shell = pane("%1");
         shell.cmd = "sh".to_string();
-        let said = message(&Card::of(shell, None, Some(question("Q?"))));
-        assert!(said.title.contains("· sh needs you"), "{}", said.title);
+        let mut shell_card = card("%1", None, Some("Q?"));
+        shell_card.pane = shell;
+        let said = message(&shell_card);
+        assert!(
+            said.title.contains("sh tests in ppu-toys needs you"),
+            "{}",
+            said.title
+        );
 
         let mut bare = pane("%1");
         bare.cmd = String::new();
-        let said = message(&Card::of(bare, None, Some(question("Q?"))));
-        assert!(said.title.contains("· agent needs you"), "{}", said.title);
+        let mut bare_card = card("%1", None, Some("Q?"));
+        bare_card.pane = bare;
+        let said = message(&bare_card);
+        assert!(
+            said.title.contains("agent tests in ppu-toys needs you"),
+            "{}",
+            said.title
+        );
     }
 
     // AYEAYE-49 — every state that fires by default has wording of its own:

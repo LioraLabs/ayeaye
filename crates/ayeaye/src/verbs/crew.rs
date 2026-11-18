@@ -127,10 +127,10 @@ mod tests {
     use super::*;
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"archbtw/%12","session":"deadwood","window":"4","cmd":"node","kind":"claude","state":"working","age":5}]}"#;
+        {"id":"archbtw/%12","session":"deadwood","cmd":"node","kind":"claude","state":"working","age":5}]}"#;
 
     fn pane() -> Target {
-        Target::pane(None, "deadwood", "4", "%12", "claude agent")
+        Target::pane(None, "deadwood", "", "%12", "claude agent")
     }
 
     async fn run_with(crew: String) -> Result<String, String> {
@@ -160,7 +160,7 @@ mod tests {
         );
         let out = run_with(body).await.unwrap();
         assert!(out.starts_with(
-            "2 subagents under claude agent in deadwood session, window 4: 1 active, 1 stale.\nAll observe-only (file only, no direct messaging).\n"
+            "2 subagents under claude agent in deadwood session: 1 active, 1 stale.\nAll observe-only (file only, no direct messaging).\n"
         ), "{out}");
         assert_eq!(out.matches("observe-only").count(), 1, "{out}");
         assert!(
@@ -262,10 +262,7 @@ mod tests {
         let out = run_with(r#"{"children":[],"error":null}"#.into())
             .await
             .unwrap();
-        assert_eq!(
-            out,
-            "No subagents under claude agent in deadwood session, window 4."
-        );
+        assert_eq!(out, "No subagents under claude agent in deadwood session.");
     }
 
     #[tokio::test]

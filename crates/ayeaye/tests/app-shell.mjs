@@ -19,10 +19,11 @@ await page.addInitScript(()=>{
     stop(){this.state='inactive';queueMicrotask(()=>{this.ondataavailable({data:new Blob(['recorded audio'])});this.onstop();});}
   };
 });
+const alone={project:'ayeaye',milestone:null,ticket:null,parent:null,root:null,depth:0,ancestors:[],siblings:[],pr:null,task:null};
 const panes=[
-  {id:'desk/one',session:'ayeaye',window:'0',name:'shell',cmd:'codex',kind:'codex',state:'waiting',age:12,last:'Choose the next step.',active:true},
-  {id:'desk/two',session:'cook',window:'0',name:'tests',cmd:'claude',kind:'claude',state:'working',age:20,last:'Running checks.'},
-  {id:'desk/butler',session:'ayeaye-butler',window:'0',name:'butler',cmd:'pi',kind:'pi',state:'idle',age:10}
+  {id:'desk/one',session:'ayeaye',name:'shell',cmd:'codex',kind:'codex',state:'waiting',age:12,last:'Choose the next step.',active:true,tree:alone},
+  {id:'desk/two',session:'cook',name:'tests',cmd:'claude',kind:'claude',state:'working',age:20,last:'Running checks.',tree:alone},
+  {id:'desk/butler',session:'ayeaye-butler',name:'butler',cmd:'pi',kind:'pi',state:'idle',age:10,tree:alone}
 ];
 const U='3f2a9c1e-0000-4000-8000-00000000abcd';
 const dropsFixture=[
@@ -72,7 +73,7 @@ try{
   assert.equal(JSON.parse(fs.readFileSync(root+'/share/manifest.webmanifest','utf8')).theme_color,'#181616');
   const shots=process.env.AYEAYE_SCREENSHOTS;
   if(shots){fs.mkdirSync(shots,{recursive:true});await page.screenshot({path:shots+'/butler-home.png'});}
-  await page.locator('#needsMe a').click();
+  await page.locator('#needsMe .ib-open').click();
   await page.getByLabel('Message ayeaye:shell').waitFor();
   assert.equal(await page.locator('#spaceAgents').getAttribute('aria-current'),'page');
   await page.locator('#draft').fill('first line\n\nsecond line');
@@ -147,11 +148,11 @@ try{
   offline=true;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.locator('#homeSummary').filter({hasText:'Overview unavailable'}).waitFor();
-  assert.equal(await page.locator('#needsMe a').count(),0,'offline must not retain actionable stale facts');
+  assert.equal(await page.locator('#needsMe .ib-card').count(),0,'offline must not retain actionable stale facts');
   if(shots)await page.screenshot({path:shots+'/overview-unavailable.png'});
   offline=false;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
-  await page.locator('#needsMe a').waitFor();
+  await page.locator('#needsMe .ib-card').waitFor();
   partial=true;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.locator('#homeAvailability').filter({hasText:'Partial overview · laptop: connection refused'}).waitFor();
@@ -219,19 +220,19 @@ try{
   assert.equal(new URL(page.url()).search,'','talk=1 is dropped so a reload does not re-listen');
   assert.equal(JSON.parse(fs.readFileSync(root+'/share/manifest.webmanifest','utf8')).shortcuts[0].url,'/?talk=1#butler');
   // A TuiOS agent's place: ancestry rail, sibling strip, PR box, tree tab, quick replies.
-  const kin=n=>({id:'desk/w'+n,session:'s',window:'w'+n,gone:false});
+  const kin=n=>({id:'desk/w'+n,session:'s'+n,gone:false});
   const place=(n,parent,extra)=>({project:'cliban',milestone:'Ship it',ticket:null,parent:parent?kin(parent):null,root:parent?kin(1):null,depth:parent?1:0,ancestors:parent?[kin(parent)]:[],siblings:[],pr:null,task:null,...extra});
   panes.push(
-    {id:'desk/w1',session:'s',window:'',name:'orchestrator',cmd:'claude-code',kind:'claude',state:'delegating',age:5,last:'wave 1',tree:place(1,0,{pr:{number:61,url:'https://git.example/o/r/pulls/61',state:'open'}})},
-    {id:'desk/w2',agent_id:'abcd1234',session:'s',window:'',name:'verifier',cmd:'claude-code',kind:'claude',state:'blocked',age:5,last:'Allow Bash',prompt:{id:'pr1',kind:'permission',tool:'Bash',summary:'open the PR',question:'Proceed?',command:'gt pr create',options:[{key:'1',label:'Yes',effect:'once'},{key:'2',label:'Yes always',effect:'always',scope:'gt pr create'},{key:'3',label:'No',effect:'deny'}]},tree:place(2,1,{ticket:'CLI-1',siblings:['desk/'+U],pr:{number:62,url:'https://git.example/o/r/pulls/62',state:'open'},task:{id:'t',session:'s',stage:'verify',blocked:false}})},
-    {id:'desk/'+U,session:'s',window:'',name:'implementer',cmd:'claude-code',kind:'claude',state:'working',age:5,last:'cargo test',tree:place(3,1,{siblings:['desk/w2']})});
+    {id:'desk/w1',session:'s',name:'orchestrator',cmd:'claude-code',kind:'claude',state:'working',age:5,last:'wave 1',tree:place(1,0,{pr:{number:61,url:'https://git.example/o/r/pulls/61',state:'open'}})},
+    {id:'desk/w2',agent_id:'abcd1234',session:'s',name:'verifier',cmd:'claude-code',kind:'claude',state:'blocked',age:5,last:'Allow Bash',prompt:{id:'pr1',kind:'permission',tool:'Bash',summary:'open the PR',question:'Proceed?',command:'gt pr create',options:[{key:'1',label:'Yes',effect:'once'},{key:'2',label:'Yes always',effect:'always',scope:'gt pr create'},{key:'3',label:'No',effect:'deny'}]},tree:place(2,1,{ticket:'CLI-1',siblings:['desk/'+U],pr:{number:62,url:'https://git.example/o/r/pulls/62',state:'open'},task:{id:'t',session:'s',stage:'verify',blocked:false}})},
+    {id:'desk/'+U,session:'s',name:'implementer',cmd:'claude-code',kind:'claude',state:'working',age:5,last:'cargo test',tree:place(3,1,{siblings:['desk/w2']})});
   // The inbox: a ready ticket starts with one POST, a TuiOS card answers its prompt, the crumb opens the ancestor sheet.
   ready=[{key:'CLI-145',title:'PR badge in the TUI',project:'cliban',milestone:'Ship it',dir:'/w/cliban'}];
   await page.goto('http://ayeaye.test/');
   await page.getByRole('button',{name:'Start CLI-145',exact:true}).click();
   await page.waitForFunction(()=>/started CLI-145/.test(document.querySelector('#msg').textContent));
   assert.deepEqual(requests.filter(r=>r.path==='/api/start').map(r=>JSON.parse(r.body)),[{key:'CLI-145',dir:'/w/cliban'}]);
-  const ib=page.locator('#needsMe .ib-card');
+  const ib=page.locator('#needsMe .ib-card').filter({hasText:'verifier'});
   await ib.getByRole('button',{name:'Allow once: Yes'}).click();
   await page.waitForFunction(()=>/sent 1/.test(document.querySelector('#msg').textContent));
   const ans=requests.filter(r=>r.path==='/api/answer').map(r=>JSON.parse(r.body)).at(-1);
@@ -303,9 +304,6 @@ try{
   await page.locator('#dropsFeedList .df-row .hit').first().click();
   assert.equal(await page.locator('#dropViewer [data-act=reply]').isDisabled(),true,'no owner, no reply');
   await page.keyboard.press('Escape');
-  await page.goto('http://ayeaye.test/?pane=desk%2Ftwo');
-  await page.getByLabel('Message cook:tests').waitFor();
-  assert.equal(await panel.isHidden(),true,'tmux panes have no agent panel');
   assert.deepEqual(errors,[]);
   console.log('PASS: Inbox-first shell browser journeys completed.');
 }finally{await browser.close();}

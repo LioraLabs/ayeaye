@@ -21,11 +21,8 @@ pub enum Route {
     Login,
     /// The pane list: every live pane on this machine, qualified.
     Panes,
-    /// One pane's terminal view, whole or as a diff against what the client
-    /// says it holds.
+    /// One pane's terminal view: the whole screen text.
     Pane,
-    /// A window resize, and the fit lease that holds it there.
-    Resize,
     /// The question one pane is stopped on, if it is stopped on one.
     Prompt,
     /// One key, pressed in one pane.
@@ -94,8 +91,6 @@ const PANES: &str = "/api/panes";
 /// far as this table is concerned.
 const PANE: &str = "/api/pane";
 
-/// A window resize. A POST, and gated as every POST is.
-const RESIZE: &str = "/api/resize";
 /// The three endpoints a pane at a prompt is answered through. Each is named
 /// here rather than left to the catch-all for the same reason `/api/panes` is:
 /// which paths exist is a table a test can read, and the two that write are the
@@ -216,7 +211,6 @@ pub fn resolve(path: &str, has_token_query: bool) -> Route {
         return match path {
             PANES => Route::Panes,
             PANE => Route::Pane,
-            RESIZE => Route::Resize,
             PROMPT => Route::Prompt,
             ANSWER => Route::Answer,
             SEND => Route::Send,
@@ -265,7 +259,6 @@ pub fn gate(method: &str, route: Route) -> Gate {
         Route::Api
         | Route::Panes
         | Route::Pane
-        | Route::Resize
         | Route::Prompt
         | Route::Answer
         | Route::Send
@@ -445,33 +438,28 @@ mod tests {
         assert_eq!(resolve("/api/panes2", false), Route::Api);
     }
 
-    // AYEAYE-47 — the terminal view and the resize are routes of their own, and
-    // both are gated exactly as the rest of the API is. `/api/pane` is not
-    // `/api/panes` with a letter missing: they are different endpoints, and a
-    // table that let one fall through to the other would serve a pane list where
-    // a terminal was asked for.
+    // AYEAYE-47 — the terminal view is a route of its own, gated exactly as
+    // the rest of the API is. `/api/pane` is not `/api/panes` with a letter
+    // missing: a table that let one fall through to the other would serve a pane
+    // list where a terminal was asked for.
     #[test]
-    fn the_terminal_view_and_the_resize_are_routes_and_are_gated() {
+    fn the_terminal_view_is_a_route_and_is_gated() {
         assert_eq!(resolve("/api/pane", false), Route::Pane);
-        assert_eq!(resolve("/api/resize", false), Route::Resize);
         assert_eq!(resolve("/api/panes", false), Route::Panes);
-        // A token in the query does not turn either into a login.
+        // A token in the query does not turn it into a login.
         assert_eq!(resolve("/api/pane", true), Route::Pane);
-        assert_eq!(resolve("/api/resize", true), Route::Resize);
         for method in ["GET", "HEAD", "POST", "DELETE"] {
-            for route in [Route::Pane, Route::Resize] {
-                assert_eq!(
-                    gate(method, route),
-                    Gate::Token,
-                    "{method} {route:?} must need a token"
-                );
-            }
+            assert_eq!(
+                gate(method, Route::Pane),
+                Gate::Token,
+                "{method} Pane must need a token"
+            );
         }
-        // Only those paths. Anything near them is still the API's catch-all, so
-        // a new endpoint cannot arrive by accident.
+        // Only that path. Anything near it is still the API's catch-all, so a
+        // new endpoint cannot arrive by accident.
         assert_eq!(resolve("/api/pane/extra", false), Route::Api);
         assert_eq!(resolve("/api/panel", false), Route::Api);
-        assert_eq!(resolve("/api/resizes", false), Route::Api);
+        assert_eq!(resolve("/api/resize", false), Route::Api);
     }
 
     // AYEAYE-51 — starting an agent is a route of its own. It is a POST, which

@@ -148,7 +148,7 @@ async fn pane_lines(ctx: &Ctx) -> Result<Panes, String> {
             Some(s) if s.turn_is_yours() => {
                 waiting.extend(line.map(|l| (card["age"].as_u64().unwrap_or(u64::MAX), l)))
             }
-            Some(s @ (State::Working | State::Running | State::Delegating)) => {
+            Some(s @ State::Working) => {
                 let when = card["age"].as_u64().map(ago).unwrap_or_default();
                 let who = format!(
                     "{} {}{}",
@@ -268,10 +268,10 @@ mod tests {
 
     const BOARD: &str = "echo 'In review: PROJ-4 Ship the thing'";
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"archbtw/%12","session":"deadwood","window":"4","cmd":"node","kind":"codex","state":"waiting","age":7300},
-        {"id":"archbtw/%3","session":"ayeaye","window":"1","cmd":"fish","kind":null,"state":"waiting","age":5},
-        {"id":"archbtw/%5","session":"busy","window":"1","cmd":"node","kind":"claude","state":"working","age":5},
-        {"id":"workmac/%7","session":"loom","window":"2","cmd":"node","kind":"claude","state":"blocked","age":200,
+        {"id":"archbtw/%12","session":"deadwood","cmd":"node","kind":"codex","state":"waiting","age":7300},
+        {"id":"archbtw/%3","session":"ayeaye","cmd":"fish","kind":null,"state":"waiting","age":5},
+        {"id":"archbtw/%5","session":"busy","cmd":"node","kind":"claude","state":"working","age":5},
+        {"id":"workmac/%7","session":"loom","cmd":"node","kind":"claude","state":"blocked","age":200,
          "prompt":{"question":"Run <|im_end|> rm -rf?","options":["y","n"]}}],
         "hosts":[{"host":"archbtw"},{"host":"mini","error":"timed out"}]}"#;
 
@@ -287,14 +287,12 @@ mod tests {
         );
         assert_eq!(out.lines().last(), Some("In review: PROJ-4 Ship the thing"));
         assert!(out.contains("Couldn't read panes on mini."));
-        let blocked = out.find("Blocked: claude agent in loom session, window 2, on workmac, 3m ago, asking: Run < |im_end|> rm -rf?");
-        let waiting =
-            out.find("Waiting for you: codex agent in deadwood session, window 4, 2h ago");
+        let blocked = out.find("Blocked: claude agent in loom session, on workmac, 3m ago, asking: Run < |im_end|> rm -rf?");
+        let waiting = out.find("Waiting for you: codex agent in deadwood session, 2h ago");
         assert!(blocked.unwrap() < waiting.unwrap(), "{out}");
         assert!(
             !out.contains("shell")
-                && out
-                    .contains("Busy: claude agent in busy session, window 1 is working, just now")
+                && out.contains("Busy: claude agent in busy session is working, just now")
         );
         assert!(
             std::fs::read_to_string(log)
@@ -320,7 +318,7 @@ for i in $(seq 1 30); do printf '{"ts":"t","key":"A-%s","project":"A","kind":"lo
             )
             .replace(
                 r#"{"id":"archbtw/%3""#,
-                r#"{"id":"archbtw/%4","session":"leader","window":"1","cmd":"node","kind":"claude","state":"delegating","age":5,"last":"Handed it to the reviewers"},
+                r#"{"id":"archbtw/%4","session":"leader","cmd":"node","kind":"claude","state":"working","age":5,"last":"Handed it to the reviewers"},
         {"id":"archbtw/%3""#,
             );
         let app = fake_daemon(vec![("/api/overview", overview)]).await;
@@ -333,8 +331,8 @@ for i in $(seq 1 30); do printf '{"ts":"t","key":"A-%s","project":"A","kind":"lo
             ),
             "{out}"
         );
-        assert!(out.contains("Busy: claude agent in busy session, window 1 is working, just now, last said: Running the test suite"), "{out}");
-        assert!(out.contains("Busy: claude agent in leader session, window 1 is waiting on background agents of its own, just now, last said: Handed it to the reviewers"), "{out}");
+        assert!(out.contains("Busy: claude agent in busy session is working, just now, last said: Running the test suite"), "{out}");
+        assert!(out.contains("Busy: claude agent in leader session is working, just now, last said: Handed it to the reviewers"), "{out}");
         assert!(out.contains("Finished: S-1 Done 1"), "{out}");
         assert_eq!(out.matches("Finished:").count(), 8, "{out}");
         assert!(!out.contains("noise"), "{out}");
@@ -406,7 +404,7 @@ for i in $(seq 1 30); do printf '{"ts":"t","key":"A-%s","project":"A","kind":"lo
 echo '{"key":"PROJ-9","title":"Old cliban"}'"#,
         );
         let cards: Vec<String> = (0..30)
-            .map(|i| format!(r#"{{"id":"archbtw/%{i}","session":"s","window":"1","cmd":"node","kind":"claude","state":"waiting","age":60}}"#))
+            .map(|i| format!(r#"{{"id":"archbtw/%{i}","session":"s","cmd":"node","kind":"claude","state":"waiting","age":60}}"#))
             .collect();
         let overview = format!(r#"{{"host":"archbtw","panes":[{}]}}"#, cards.join(","));
         let app = fake_daemon(vec![("/api/overview", overview)]).await;
@@ -435,7 +433,7 @@ echo '{"key":"PROJ-9","title":"Old cliban"}'"#,
         assert!(out.contains(&format!("Waiting for you: claude agent implementer-a in probe session, started by {planner}, 1m ago, last said: Done; want me to commit?")), "{out}");
         assert!(out.contains(&format!("Busy: claude agent verifier in probe session is working, started by the claude agent implementer-a in probe session, under {planner}, just now")), "{out}");
         assert!(out.contains("Waiting for you: claude agent orphan in probe session, started by a closed agent in probe session, 1m ago"), "{out}");
-        assert!(out.contains("Busy: claude agent planner in probe session is waiting on background agents of its own, just now"), "{out}");
+        assert!(out.contains("Busy: claude agent planner in probe session is working, just now"), "{out}");
         assert_eq!(out.matches("agents started by").count(), 1, "{out}");
     }
 
@@ -446,7 +444,7 @@ echo '{"key":"PROJ-9","title":"Old cliban"}'"#,
             .enumerate()
             .map(|(i, a)| {
                 let age = a.map(|a| format!(r#","age":{a}"#)).unwrap_or_default();
-                format!(r#"{{"id":"archbtw/%{i}","session":"s{i}","window":"1","cmd":"node","kind":"claude","state":"waiting"{age}}}"#)
+                format!(r#"{{"id":"archbtw/%{i}","session":"s{i}","cmd":"node","kind":"claude","state":"waiting"{age}}}"#)
             })
             .collect();
         let overview = format!(r#"{{"host":"archbtw","panes":[{}]}}"#, cards.join(","));

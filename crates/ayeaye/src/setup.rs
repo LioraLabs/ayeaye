@@ -16,8 +16,7 @@
 //! branching wizard does, and the binary's job is to say whether the result
 //! works.
 //!
-//! It also does not install packages. It prints the command for this platform,
-//! from `machine::packages`, and stops.
+//! It also does not install packages: it says what is missing, and stops.
 
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
@@ -455,10 +454,10 @@ pub fn carry_out<R: Runner, S: Smoke>(
 
     // Verified, never installed — and said whether or not anything else went
     // wrong, because it is the one thing without which none of the rest works.
-    if !captured.has("tmux") {
-        did.lines
-            .push("tmux is not installed, and ayeaye reads your agents through it.".to_string());
-        did.lines.extend(captured.install_hint(&["tmux"]));
+    if !captured.has("tuios") {
+        did.lines.push(
+            "tuios is not installed, and ayeaye reads your agents through it.".to_string(),
+        );
     }
 
     Ok(did)
@@ -831,7 +830,7 @@ mod tests {
     #[test]
     fn incomplete_satellite_answers_are_refused_not_changed_to_hub() {
         let root = scratch("incomplete-satellite");
-        let captured = machine_with(&["tmux"]);
+        let captured = machine_with(&["tuios"]);
         let places = places(&root);
         let layout = layout(&root);
         let flags = Flags::default();
@@ -855,7 +854,7 @@ mod tests {
     #[test]
     fn satellite_setup_only_collects_and_writes_spoke_settings() {
         let root = scratch("satellite");
-        let captured = machine_with(&["tmux"]);
+        let captured = machine_with(&["tuios"]);
         let flags = Flags {
             no_service: true,
             ..Flags::default()
@@ -918,7 +917,7 @@ mod tests {
     #[test]
     fn offline_model_discovery_does_not_abort_setup() {
         let root = scratch("offline-models");
-        let captured = machine_with(&["tmux"]);
+        let captured = machine_with(&["tuios"]);
         let flags = Flags {
             yes: true,
             no_service: true,
@@ -961,7 +960,7 @@ mod tests {
     #[test]
     fn with_nobody_to_ask_nothing_consequential_happens() {
         let root = scratch("unattended");
-        let captured = machine_with(&["tmux"]);
+        let captured = machine_with(&["tuios"]);
         let session = Session::systemd();
         let flags = Flags::default();
         let places = places(&root);
@@ -1007,7 +1006,7 @@ mod tests {
     #[test]
     fn with_consent_the_definition_is_written_and_the_manager_asked_to_enable_it() {
         let root = scratch("consented");
-        let captured = machine_with(&["tmux"]);
+        let captured = machine_with(&["tuios"]);
         let session = Session::systemd();
         let flags = Flags {
             yes: true,
@@ -1247,7 +1246,7 @@ mod tests {
     #[test]
     fn setup_on_a_machine_with_no_manager_says_how_to_run_it_by_hand() {
         let root = scratch("no-manager");
-        let captured = machine_with(&["tmux"]);
+        let captured = machine_with(&["tuios"]);
         let flags = Flags {
             yes: true,
             no_model: true,
@@ -1279,11 +1278,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // AYEAYE-62 — the multiplexer is verified and never installed: setup prints
-    // the exact command for this platform and stops there.
+    // AYEAYE-62 — TuiOS is verified and never installed: setup says it is
+    // needed and stops there.
     #[test]
-    fn a_missing_multiplexer_is_named_with_its_command_and_never_installed() {
-        let root = scratch("tmux");
+    fn a_missing_tuios_is_named_and_never_installed() {
+        let root = scratch("tuios");
         let captured = machine_with(&[]);
         let flags = Flags {
             no_model: true,
@@ -1306,14 +1305,7 @@ mod tests {
         assert!(
             did.lines
                 .iter()
-                .any(|line| line.contains("tmux is not installed")),
-            "{:?}",
-            did.lines
-        );
-        assert!(
-            did.lines
-                .iter()
-                .any(|line| line.contains("packages needed: tmux")),
+                .any(|line| line.contains("tuios is not installed")),
             "{:?}",
             did.lines
         );

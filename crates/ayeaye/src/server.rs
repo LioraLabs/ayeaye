@@ -20,10 +20,9 @@ use ayeaye_core::http::route::{Asset, Gate, Route};
 use ayeaye_core::http::{auth, login, origin, route};
 use ayeaye_core::json;
 use ayeaye_core::pane;
-use ayeaye_core::peer::{PaneId, Transport};
+use ayeaye_core::peer::Transport;
 use ayeaye_core::prompt;
 use ayeaye_core::risk::{self, Verdict};
-use ayeaye_core::tmux::Pane;
 use ayeaye_core::vocab;
 
 /// The header a browser labels a request's provenance with. `http` has no
@@ -181,10 +180,6 @@ pub async fn serve_with_hub(
     } else {
         settings
     };
-    // Started here rather than in `main`, so a server driven by an integration
-    // test has the sweeper a real one has. A lease that only expired in
-    // production would be a lease nothing ever proved expires.
-    crate::fit::sweeper(Arc::clone(&settings));
     // No model sweeper any more. Letting go of an idle model is llama-swap's
     // decision now, and it is better placed to make it: it can see every model
     // on the machine, including the ones ayeaye is not asking for.
@@ -244,7 +239,7 @@ async fn handle(
     // Route pane operations only after the public gates have accepted them.
     // The spoke receives the request exactly as the browser sent it, including
     // the qualified id: it owns that id and is the only layer allowed to
-    // validate membership or turn it into a tmux target.
+    // validate membership or resolve it to a window.
     let mut body = body;
     if route == Route::Api && method == Method::GET && uri.path() == "/api/projects" {
         if let Some(host) = query.host.as_deref() {
@@ -279,8 +274,7 @@ async fn handle(
     }
     if matches!(
         route,
-        Route::Resize
-            | Route::Answer
+        Route::Answer
             | Route::Send
             | Route::Spawn
             | Route::Start
@@ -288,16 +282,8 @@ async fn handle(
             | Route::FilesResolve
     ) && method == Method::POST
     {
-        let limit = if route == Route::Resize {
-            MAX_RESIZE_BODY
-        } else {
-            MAX_BODY
-        };
-        let bytes = match axum::body::to_bytes(body, limit).await {
+        let bytes = match axum::body::to_bytes(body, MAX_BODY).await {
             Ok(bytes) => bytes,
-            Err(_) if route == Route::Resize => {
-                return refused(StatusCode::BAD_REQUEST, "bad json");
-            }
             Err(_) => return refused(StatusCode::BAD_REQUEST, "bad body"),
         };
         let parsed = json::parse(core::str::from_utf8(&bytes).unwrap_or(""));
@@ -341,7 +327,6 @@ async fn handle(
         Route::Pane if method == Method::GET || method == Method::HEAD => {
             terminal(&settings, &query).await
         }
-        Route::Resize if method == Method::POST => resize(&settings, body).await,
         // Authenticated by the gate above, whatever it turns out to name. The
         // endpoints live in one module rather than on the router, so they
         // inherit every gate in this handler instead of each having to
@@ -364,9 +349,20 @@ async fn handle(
             ),
             "/api/push/public-key" => push_public_key(&app),
             "/api/projects" => {
+                // A TuiOS that cannot be asked leaves every project "not running".
+                let live: Vec<String> = settings
+                    .tuios
+                    .agents()
+                    .await
+                    .map(|agents| agents.into_iter().map(|agent| agent.session).collect())
+                    .unwrap_or_default();
                 let body = app
                     .projects
-                    .body(query.q.as_deref().unwrap_or(""), projects::DEFAULT_LIMIT)
+                    .body(
+                        query.q.as_deref().unwrap_or(""),
+                        projects::DEFAULT_LIMIT,
+                        &live,
+                    )
                     .await;
                 json_owned(StatusCode::OK, body)
             }
@@ -474,7 +470,6 @@ async fn handle(
         // and a method with no route here is the same answer the daemon gives.
         Route::Panes
         | Route::Pane
-        | Route::Resize
         | Route::Prompt
         | Route::Answer
         | Route::Send
@@ -720,7 +715,7 @@ fn log_in(settings: &Settings, query: &Query) -> Response {
 
 /// Every live pane on this machine, with every id already qualified.
 ///
-/// A tmux that could not be asked is answered as an empty list *carrying the
+/// A TuiOS that could not be asked is answered as an empty list *carrying the
 /// reason*, at 200 rather than 500. The panel polls this every couple of
 /// seconds and has to keep rendering; what it must never do is show an empty
 /// list that means "nothing needs you" when the truth is "I could not look".
@@ -733,30 +728,17 @@ fn log_in(settings: &Settings, query: &Query) -> Response {
 /// written in between decides for itself what a failure looks like.
 async fn panes(settings: &Settings, hub: &crate::hub::Hub) -> Response {
     let here = settings.peers.here().name();
-    // TuiOS's failure is logged and costs only its own panes.
-    let tuios = match settings.tuios.agents().await {
-        Ok(agents) => agents
-            .iter()
-            .filter_map(|agent| ayeaye_core::tuios::pane(here, agent))
-            .collect(),
-        Err(trouble) => {
-            eprintln!("ayeaye: {trouble}");
-            Vec::new()
-        }
-    };
-    let body = match settings.tmux.panes(here).await {
-        Ok(mut panes) => {
-            panes.extend(tuios);
-            ayeaye_core::tmux::panes_body(here, &panes, None)
+    let body = match settings.tuios.agents().await {
+        Ok(agents) => {
+            let panes: Vec<_> = agents
+                .iter()
+                .filter_map(|agent| ayeaye_core::tuios::pane(here, agent))
+                .collect();
+            ayeaye_core::pane::panes_body(here, &panes, None)
         }
         Err(trouble) => {
-            // On stderr as well, because that is where it is read today. The
-            // panel polls, so a machine with no tmux at all writes this line
-            // every couple of seconds per client: worth a rate limit once
-            // something else reads the field, not worth state on `Settings`
-            // while the journal is the only reader there is.
             eprintln!("ayeaye: {trouble}");
-            ayeaye_core::tmux::panes_body(here, &tuios, Some(&trouble.to_string()))
+            ayeaye_core::pane::panes_body(here, &[], Some(&trouble.to_string()))
         }
     };
     let body = ayeaye_core::overview::panes(&body, &hub.hosts());
@@ -768,16 +750,7 @@ async fn panes(settings: &Settings, hub: &crate::hub::Hub) -> Response {
     )
 }
 
-/// One pane's terminal view.
-///
-/// `df=1` opts into the diff protocol; its absence keeps the whole-text shape,
-/// so a page cached from before the protocol existed still renders rather than
-/// showing nothing.
-///
-/// The lease is renewed here, as a side effect of the pane being watched. That
-/// is the whole shape of auto-fit: viewing the terminal *is* the request, so a
-/// client that stops watching for any reason — including having ceased to exist
-/// — stops renewing, and the sweeper gives the desktop its window back.
+/// One TuiOS agent's terminal view, always the whole screen.
 async fn terminal(settings: &Settings, query: &Query) -> Response {
     let Some(asked) = query.id.as_deref() else {
         return json(StatusCode::BAD_REQUEST, r#"{"error":"no pane"}"#);
@@ -785,62 +758,11 @@ async fn terminal(settings: &Settings, query: &Query) -> Response {
     if let Some(found) = tuios_agent(settings, asked).await {
         return tuios_terminal(settings, found).await;
     }
-    let Some(id) = local_pane(settings, asked).await else {
-        return json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#);
-    };
-    settings.fits.touch(&id);
-
-    let captured = settings
-        .tmux
-        .ask(&[
-            "capture-pane",
-            "-p",
-            // The escapes stay: the browser turns them into styled spans, and a
-            // terminal view without colour is a different program's output.
-            "-e",
-            "-t",
-            id.pane(),
-            "-S",
-            &format!("-{}", pane::LINES),
-        ])
-        .await;
-    let raw = match captured {
-        Ok(raw) => raw,
-        // Said out loud rather than served as an empty screen. The page leaves
-        // what it is showing alone when neither shape arrives, which is the
-        // right thing to do about a pane nobody could look at.
-        Err(trouble) => {
-            eprintln!("ayeaye: {trouble}");
-            return json_body(refusal(&trouble.to_string()));
-        }
-    };
-    let (cols, rows) = grid(settings, &id).await;
-
-    // One capture for history and screen together, not one each: the pane
-    // scrolls between two calls, and a line that moved in the gap would arrive
-    // twice or not at all.
-    let lines = pane::lines(&raw);
-    if !query.diff {
-        return json_body(pane::whole_body(&pane::whole(&lines), cols, rows));
-    }
-    let view = pane::View::split(lines, rows);
-    let diff = settings
-        .pane_cache
-        .lock()
-        .unwrap_or_else(|held| held.into_inner())
-        .diff(
-            &id.qualified(),
-            &view,
-            cols,
-            rows,
-            query.hh.as_deref().unwrap_or(""),
-            query.sh.as_deref().unwrap_or(""),
-        );
-    json_body(diff.body())
+    json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#)
 }
 
-/// The TuiOS agent a qualified id names: `None` when the id is not a TuiOS one
-/// (a tmux id, or another machine's), so the tmux code runs as before.
+/// The TuiOS agent a qualified id names: `None` when the id is not a TuiOS
+/// window on this machine.
 async fn tuios_agent(
     settings: &Settings,
     qualified: &str,
@@ -851,8 +773,7 @@ async fn tuios_agent(
     }
 }
 
-/// A TuiOS agent's screen, in the whole-text shape. The grid is unknown (0, 0),
-/// and diff mode is not offered: the answer is always the whole screen.
+/// A TuiOS agent's screen, in the whole-text shape. The grid is unknown (0, 0): TuiOS gives text only.
 async fn tuios_terminal(
     settings: &Settings,
     found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
@@ -866,7 +787,7 @@ async fn tuios_terminal(
         }
     };
     match settings.tuios.capture(&agent).await {
-        Ok(raw) => json_body(pane::whole_body(&pane::whole(&pane::lines(&raw)), 0, 0)),
+        Ok(raw) => json_body(pane::whole_body(&pane::whole(&pane::lines(&raw)))),
         Err(trouble) => {
             eprintln!("ayeaye: {trouble}");
             json_body(refusal(&trouble.to_string()))
@@ -875,8 +796,7 @@ async fn tuios_terminal(
 }
 
 /// Type into a TuiOS agent. Text goes as one argv word, so no paste or control
-/// character rules apply; control characters are still refused as in tmux's
-/// raw path.
+/// character rules apply; control characters are still refused.
 async fn tuios_send(
     settings: &Settings,
     found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
@@ -1009,161 +929,9 @@ async fn tuios_answer(
     }
 }
 
-/// Resize a window, and take or drop the lease that holds it there.
-///
-/// tmux keeps one grid per pane, so the phone and the desktop cannot each have
-/// their own width — resizing here reflows the window for every attached
-/// client. The agent TUIs reflow cleanly, so `auto` holds the fit as a lease and
-/// the desktop gets its window back the moment the phone stops watching.
-async fn resize(settings: &Settings, body: Body) -> Response {
-    let Ok(bytes) = axum::body::to_bytes(body, MAX_RESIZE_BODY).await else {
-        return json(StatusCode::BAD_REQUEST, r#"{"error":"bad json"}"#);
-    };
-    // The one place this daemon is handed JSON. It is read in the shell rather
-    // than in the core, which declares no dependencies and has no reader.
-    let Ok(asked) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-        return json(StatusCode::BAD_REQUEST, r#"{"error":"bad json"}"#);
-    };
-    let Some(pane_id) = asked.get("pane").and_then(serde_json::Value::as_str) else {
-        return json(StatusCode::BAD_REQUEST, r#"{"error":"no pane"}"#);
-    };
-    // A TuiOS agent keeps its own size: phone fit through TuiOS's resize verbs
-    // is not offered yet, so a listed agent's fit is a successful no-op rather
-    // than an error the phone would show.
-    match tuios_agent(settings, pane_id).await {
-        Some(Ok(Some(_))) => return json(StatusCode::OK, r#"{"ok":true,"resized":false}"#),
-        Some(Ok(None)) => return json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#),
-        Some(Err(trouble)) => return json_body(refusal(&trouble.to_string())),
-        None => {}
-    }
-    let Some(id) = local_pane(settings, pane_id).await else {
-        return json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#);
-    };
-
-    if truthy(&asked, "release") {
-        // End an auto-fit lease: back to the recorded pre-fit state.
-        let restored = settings.fits.release(&settings.tmux, &id).await;
-        return json_body(format!("{{\"ok\":true,\"restored\":{restored}}}"));
-    }
-    if truthy(&asked, "restore") {
-        // The manual escape hatch: drop any lease and hand sizing back to tmux
-        // outright, whatever the window was before.
-        settings.fits.forget(&settings.tmux, &id).await;
-        return json(StatusCode::OK, r#"{"ok":true,"restored":true}"#);
-    }
-
-    let (Some(cols), Some(rows)) = (number(&asked, "cols"), number(&asked, "rows")) else {
-        return json(StatusCode::BAD_REQUEST, r#"{"error":"bad size"}"#);
-    };
-    let (cols, rows) = ayeaye_core::fit::clamp(cols, rows);
-    if truthy(&asked, "auto") {
-        // Before the resize, or the state recorded as "what this window was" is
-        // the size the resize is about to give it.
-        settings.fits.acquire(&settings.tmux, &id).await;
-    }
-    crate::fit::resize(&settings.tmux, id.pane(), cols, rows).await;
-    json_body(format!("{{\"ok\":true,\"cols\":{cols},\"rows\":{rows}}}"))
-}
-
-/// The largest resize body this server will read.
-///
-/// A resize is five short fields. The limit is here because `to_bytes` needs
-/// one, and because a request that is not a resize should be refused by its size
-/// before it is parsed. Tighter than [`MAX_BODY`], which matches the daemon's
-/// own limit for bodies that can legitimately carry a dictated sentence.
-const MAX_RESIZE_BODY: usize = 64 * 1024;
-
-/// A pane on *this* machine that is really in the pane list.
-///
-/// Three refusals in one, and all three matter:
-///
-/// - the id is un-qualified through the registry, because `share/app.html` holds
-///   `host/pane` ids and hands them straight back;
-/// - a peer's pane is not this machine's to capture — the transport for that is
-///   the multi-host milestone's;
-/// - and **membership, not syntax**, is the defence against a forged target.
-///   `PaneId` only says an id *could* live in a qualified id.
-///
-/// The membership check is a **hardening, not a port**: `bin/ayeaye` makes it in
-/// `kill_pane` and `resolve_file_reference` and does not make it on `/api/pane`
-/// or `/api/resize` at all. It is needed here because these ids are qualified
-/// and arrive from a client, and because the pane list already hides the panes
-/// the panel must never offer as targets — a `_`-prefixed scratch session, and a
-/// pane `remain-on-exit` has left dead. Those two are consequently 404 here and
-/// capturable from the daemon, which is the divergence this buys.
-///
-/// It costs one `list-panes` per poll — three tmux calls where the daemon makes
-/// two. The alternative is re-deriving the "not a scratch session, not dead"
-/// rule a second time inside a `display-message` format, and two spellings of
-/// one rule drift.
-pub(crate) async fn local_pane(settings: &Settings, asked: &str) -> Option<PaneId> {
-    let (peer, id) = settings.peers.route(asked).ok()?;
-    if !peer.is_here() {
-        return None;
-    }
-    let panes = settings
-        .tmux
-        .panes(settings.peers.here().name())
-        .await
-        .ok()?;
-    panes.iter().any(|pane| pane.id == id).then_some(id)
-}
-
-/// The grid this pane is drawn at, so the client can render at the width tmux
-/// actually wrapped for.
-///
-/// A size tmux would not give is zero, which the split reads as "all screen" —
-/// the answer that cannot turn a repaint into an append.
-async fn grid(settings: &Settings, id: &PaneId) -> (u16, u16) {
-    let said = settings
-        .tmux
-        .ask(&[
-            "display-message",
-            "-p",
-            "-t",
-            id.pane(),
-            "#{pane_width}\t#{pane_height}",
-        ])
-        .await
-        .unwrap_or_default();
-    ayeaye_core::fit::size(&said).unwrap_or((0, 0))
-}
-
-/// Whether a field in the request means yes.
-///
-/// `parse_qs`-free, but the same reading the daemon's `req.get(...)` gets: the
-/// page sends `true`, and anything else that is plainly not empty is taken as
-/// meaning it too.
-fn truthy(asked: &serde_json::Value, field: &str) -> bool {
-    match asked.get(field) {
-        Some(serde_json::Value::Bool(yes)) => *yes,
-        Some(serde_json::Value::Number(number)) => number.as_f64().is_some_and(|n| n != 0.0),
-        Some(serde_json::Value::String(text)) => !text.is_empty(),
-        _ => false,
-    }
-}
-
-/// A number in the request, or `None` if there is something there that is not
-/// one.
-///
-/// A field that is missing is zero, which clamps to the smallest allowed size —
-/// that is `req.get("cols", 0)`, and it means a client that forgot a field gets
-/// a usable window rather than an error. A field carrying something that is not
-/// a number is a different thing entirely and is refused.
-fn number(asked: &serde_json::Value, field: &str) -> Option<i64> {
-    match asked.get(field) {
-        None | Some(serde_json::Value::Null) => Some(0),
-        Some(serde_json::Value::Number(number)) => number
-            .as_i64()
-            .or_else(|| number.as_f64().map(|value| value as i64)),
-        Some(serde_json::Value::String(text)) => text.trim().parse().ok(),
-        _ => None,
-    }
-}
-
 /// What this server says when it could not look.
 ///
-/// Escaped, because the reason is whatever tmux wrote and a quote in it would
+/// Escaped, because the reason is whatever the backend wrote and a quote in it would
 /// otherwise end the string that carries it.
 fn refusal(why: &str) -> String {
     format!("{{\"error\":{}}}", ayeaye_core::json::string(why))
@@ -1237,41 +1005,17 @@ fn event_stream(
     )
 }
 
-/// The question one pane is stopped on, or a null prompt.
+/// The question one TuiOS agent is stopped on, or a null prompt.
 ///
-/// Cheap enough for the transcript view to poll every few seconds, so a
-/// permission prompt is answerable from there without paying for a full
-/// overview scan. **Two tmux calls and not one**, which is where it differs
-/// from the daemon: `bin/ayeaye` runs the capture and nothing else, and pays
-/// for that by having no idea whether the pane it captured is one of ours.
-/// A list and a capture per poll is what membership costs on a read, and it
-/// is worth it — without it this endpoint reads any pane on the machine,
-/// including the floating scratch sessions the panel deliberately hides.
-///
-/// A pane that is not in the list is a null prompt rather than a refusal, and
-/// that is the daemon's answer too. It is not the "I could not look" case: we
-/// looked, at the pane list, and the pane is not there — so there is no
-/// question on it, definitely. `share/app.html`'s `pollPrompt` keeps its last
-/// card on a failed request, so refusing here would leave a dead pane's
-/// question on screen for as long as the view stayed open.
+/// A null prompt for an agent TuiOS does not list: `share/app.html`'s
+/// `pollPrompt` keeps its last card on a failed request, so refusing would
+/// leave a dead agent's question on screen. An id that is not a TuiOS window
+/// at all is refused.
 async fn asked(settings: &Settings, qualified: &str) -> Response {
     if let Some(found) = tuios_agent(settings, qualified).await {
         return tuios_asked(settings, found).await;
     }
-    let pane = match pane_of(settings, qualified).await {
-        Ok(pane) => pane,
-        Err(NotAPane::Refused(refusal)) => return refusal,
-        Err(NotAPane::NotThere) => return body_of(StatusCode::OK, prompt::body(None)),
-    };
-    match settings.tmux.capture(&pane).await {
-        Ok(screen) => body_of(StatusCode::OK, prompt::body(prompt::read(&screen).as_ref())),
-        // Not a null prompt. "There is no question here" and "I could not look"
-        // are opposite answers, and answering the second as the first is the
-        // failure this whole endpoint exists to prevent: the card would read
-        // `working` while the pane sat stopped, which is what happened for half
-        // an hour and is why these fixtures exist.
-        Err(trouble) => refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
-    }
+    refused(StatusCode::BAD_REQUEST, "no such pane")
 }
 
 /// Press one key in one pane.
@@ -1288,39 +1032,15 @@ async fn answer(settings: &Settings, body: Body) -> Response {
     if let Some(found) = tuios_agent(settings, text_of(&asked, "pane")).await {
         return tuios_answer(settings, found, &asked).await;
     }
-    let pane = match pane_of(settings, text_of(&asked, "pane")).await {
-        Ok(pane) => pane,
-        Err(why) => return why.refusal(),
-    };
-    let named = text_of(&asked, "key");
-    let Some(key) = prompt::press(named) else {
-        return refused(StatusCode::BAD_REQUEST, "bad key");
-    };
-    // The verdict is recomputed here, from a fresh capture, rather than taken
-    // from anything the request carries: a client that could hand this
-    // endpoint its own "safe to press" would not need the gate at all. See
-    // `desk_gate_for_answer`.
-    if from_voice(&asked)
-        && let Some(refusal) = desk_gate_for_answer(settings, &pane).await
-    {
-        return refusal;
-    }
-    match settings.tmux.press(&pane, key).await {
-        Ok(()) => body_of(
-            StatusCode::OK,
-            format!(r#"{{"ok":true,"sent":{}}}"#, json::string(named)),
-        ),
-        Err(trouble) => refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
-    }
+    refused(StatusCode::BAD_REQUEST, "no such pane")
 }
 
 /// Observe only the session owned by this validated pane.
 async fn crew(settings: &Settings, target: &str) -> Response {
-    let pane = match pane_of(settings, target).await {
-        Ok(pane) => pane,
-        Err(why) => return why.refusal(),
-    };
-    let Some(session) = settings.agents.behind(&settings.tmux, &pane).await else {
+    if target.trim().is_empty() {
+        return refused(StatusCode::BAD_REQUEST, "no pane");
+    }
+    let Some(session) = crate::session::resolve(settings, target).await else {
         return json_owned(StatusCode::OK, serde_json::json!({"pane":target,"parent":null,"children":[],"error":"Session identity unknown","observed_at":crate::crew::now()}).to_string());
     };
     let root = settings.agents.crew_root(session.kind).to_path_buf();
@@ -1412,40 +1132,7 @@ async fn send(settings: &Settings, body: Body) -> Response {
     if let Some(found) = tuios_agent(settings, named).await {
         return tuios_send(settings, found, &asked, text).await;
     }
-    let pane = match pane_of(settings, named).await {
-        Ok(pane) => pane,
-        Err(why) => return why.refusal(),
-    };
-    // Paragraphs and tabs are safe only through bracketed paste. Keep the
-    // stricter raw typing contract for callers such as local dictation.
-    let Some(text) = prompt::paste(text) else {
-        return refused(
-            StatusCode::BAD_REQUEST,
-            ayeaye_core::agent::refused::CONTROL_IN_TEXT,
-        );
-    };
-    // Same recomputed verdict as `/api/answer`, and the same reason: a
-    // request cannot be trusted to declare its own text safe to type. See
-    // `desk_gate_for_send` for the one way this gate differs from that one.
-    if from_voice(&asked)
-        && let Some(refusal) = desk_gate_for_send(settings, &pane).await
-    {
-        return refusal;
-    }
-    if let Err(trouble) = settings.tmux.paste_text(&pane, &text).await {
-        let status = if matches!(trouble, crate::tmux::Trouble::PasteUnsupported) {
-            StatusCode::BAD_REQUEST
-        } else {
-            StatusCode::INTERNAL_SERVER_ERROR
-        };
-        return refused(status, &trouble.to_string());
-    }
-    if asked.get("enter").is_some_and(json::Value::truthy)
-        && let Err(trouble) = settings.tmux.submit(&pane).await
-    {
-        return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
-    }
-    body_of(StatusCode::OK, r#"{"ok":true}"#.to_string())
+    refused(StatusCode::BAD_REQUEST, "no such pane")
 }
 
 /// Whether this request declared itself spoken into a phone rather than
@@ -1459,101 +1146,6 @@ async fn send(settings: &Settings, body: Body) -> Response {
 /// do.
 fn from_voice(asked: &json::Value) -> bool {
     text_of(asked, "origin") == "voice"
-}
-
-/// What a voice-originated write finds when it looks at a pane's screen
-/// before acting on it: whether there is even a readable prompt there, and
-/// if so, how risky it is.
-///
-/// `/api/answer` and `/api/send` disagree about what an unreadable screen or
-/// one with no prompt on it should mean — pressing a key only makes sense
-/// *at* a prompt, but typing a sentence with no prompt in front of it is
-/// ordinary dictated chat — so this stops at the fact and leaves the verdict
-/// to each endpoint's own gate below, rather than answering with a
-/// [`Response`] of its own.
-enum Screen {
-    /// The capture itself failed. Neither endpoint can say anything about a
-    /// screen it never managed to look at.
-    Unreadable,
-    /// A screen [`prompt::read`] found no prompt on.
-    NoPrompt,
-    /// A prompt, already classified.
-    Prompt(Verdict),
-}
-
-async fn screen_of(settings: &Settings, pane: &Pane) -> Screen {
-    match settings.tmux.capture(pane).await {
-        Err(_) => Screen::Unreadable,
-        Ok(raw) => match prompt::read(&raw) {
-            Some(found) => Screen::Prompt(risk::classify(&found)),
-            None => Screen::NoPrompt,
-        },
-    }
-}
-
-/// The refusal a voice-originated `/api/answer` earns before it presses
-/// anything, or `None` if it may proceed.
-///
-/// Every branch here is a refusal to press, and that is deliberate: a prompt
-/// this endpoint could not even look at, no prompt on screen at all — the
-/// refusal bias `ayeaye_core::risk` documents on itself, "over-conservative
-/// is the failure mode this module is allowed to have" — or a prompt
-/// [`risk::classify`] read straight off the same capture and put in the
-/// `desk` bin. The verdict is never taken from the request, because a
-/// request that could tell this endpoint its own answer was safe would make
-/// the gate decorative rather than a gate.
-async fn desk_gate_for_answer(settings: &Settings, pane: &Pane) -> Option<Response> {
-    match screen_of(settings, pane).await {
-        Screen::Unreadable => Some(refused(
-            StatusCode::FORBIDDEN,
-            "desk-only: could not look at the screen to answer by voice",
-        )),
-        Screen::NoPrompt => Some(refused(
-            StatusCode::FORBIDDEN,
-            "desk-only: no prompt on screen to answer by voice",
-        )),
-        Screen::Prompt(Verdict::Desk) => Some(refused(
-            StatusCode::FORBIDDEN,
-            "desk-only: this prompt cannot be answered by voice",
-        )),
-        Screen::Prompt(Verdict::Voice | Verdict::Confirm) => None,
-    }
-}
-
-/// The refusal a voice-originated `/api/send` earns before it types
-/// anything, or `None` if it may proceed.
-///
-/// Deliberately not [`desk_gate_for_answer`]'s gate: a screen with no prompt
-/// on it is not this endpoint's business to refuse. Typing with nothing to
-/// answer in front of it is dictated chat, not an answer to a prompt — a
-/// pane can always be talked to, whether or not anything is asking it a
-/// question — so `Screen::NoPrompt` proceeds here where it refuses in
-/// `/api/answer`. That asymmetry is the one difference between the two
-/// gates and is intentional rather than an oversight to reconcile.
-///
-/// `Verdict::Confirm` is the one case this gate refuses that `NoPrompt`
-/// does not: a confirm-class prompt on the fresh capture is exactly the
-/// screen the client's own confirm read-back cycle exists to handle as an
-/// answer, not as a place to type dictated text. A raw send arriving here
-/// anyway means the client acted on a snapshot that predates the prompt —
-/// the read-back never happened — and typing into a confirm prompt with no
-/// read-back is precisely what the confirm tier was built to prevent.
-async fn desk_gate_for_send(settings: &Settings, pane: &Pane) -> Option<Response> {
-    match screen_of(settings, pane).await {
-        Screen::Unreadable => Some(refused(
-            StatusCode::FORBIDDEN,
-            "desk-only: could not look at the screen before typing by voice",
-        )),
-        Screen::Prompt(Verdict::Desk) => Some(refused(
-            StatusCode::FORBIDDEN,
-            "desk-only: this prompt cannot be answered by voice",
-        )),
-        Screen::Prompt(Verdict::Confirm) => Some(refused(
-            StatusCode::FORBIDDEN,
-            "confirm-first: a confirmation prompt is on screen and nothing was typed, answer it first",
-        )),
-        Screen::NoPrompt | Screen::Prompt(Verdict::Voice) => None,
-    }
 }
 
 /// A clip of audio, transcribed and cleaned up.
@@ -1653,11 +1245,11 @@ fn status_of(outcome: &dictation::Outcome) -> StatusCode {
 /// The identifiers on a pane's screen, or nothing at all.
 ///
 /// Nothing is a legitimate answer at every step — no pane named, a pane on
-/// another machine, a pane that has gone, a tmux that would not answer — and
+/// another machine, a pane that has gone, a TuiOS that would not answer — and
 /// every one of them is the same answer here, because a hint that could not be
 /// gathered is a hint the model does without.
 ///
-/// Public so the suite can watch it against a tmux of its own. The dictation it
+/// Public so the suite can watch it against a TuiOS of its own. The dictation it
 /// feeds needs a loaded speech model to observe from the outside, and the thing
 /// worth proving here — that a real capture becomes the names on it, and that a
 /// pane this machine does not list contributes none — needs no model at all.
@@ -1690,93 +1282,11 @@ pub async fn pane_vocabulary(settings: &Settings, qualified: &str) -> String {
             .unwrap_or_default();
         return vocab::on_screen(&captured);
     }
-    let Some(id) = local_pane(settings, qualified).await else {
+    let Some(Ok(Some(agent))) = tuios_agent(settings, qualified).await else {
         return String::new();
     };
-    let captured = settings
-        .tmux
-        .ask(&[
-            "capture-pane",
-            "-p",
-            "-t",
-            id.pane(),
-            "-S",
-            &format!("-{}", vocab::LINES),
-        ])
-        .await
-        .unwrap_or_default();
+    let captured = settings.tuios.capture(&agent).await.unwrap_or_default();
     vocab::on_screen(&captured)
-}
-
-/// The live pane this id names, or the refusal to send.
-///
-/// **Membership, not syntax.** The id is compared against the list tmux has just
-/// reported, and nothing about its shape is trusted to stand in for that: a
-/// well-formed id for a pane that is not there is exactly what a forged one
-/// looks like. Every caller below sends keys to somebody's terminal, so this is
-/// the one check between a request and that terminal.
-///
-/// It is also what refuses another machine's pane, without a second rule: the
-/// only list this can read is this machine's, and an id qualified with a
-/// different host is not in it. When there is a transport to read another
-/// machine's list over, this function grows the route and its callers do not
-/// change — which is the whole reason ids are qualified.
-async fn pane_of(settings: &Settings, qualified: &str) -> Result<Pane, NotAPane> {
-    if qualified.trim().is_empty() {
-        return Err(NotAPane::Refused(refused(
-            StatusCode::BAD_REQUEST,
-            "no pane",
-        )));
-    }
-    let here = settings.peers.here().name();
-    let panes = match settings.tmux.panes(here).await {
-        Ok(panes) => panes,
-        // Refused rather than treated as "not a pane". A tmux that could not be
-        // asked knows nothing about whether this pane exists, and answering "no
-        // such pane" would be this server stating something it does not know.
-        Err(trouble) => {
-            eprintln!("ayeaye: {trouble}");
-            return Err(NotAPane::Refused(refused(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                &trouble.to_string(),
-            )));
-        }
-    };
-    panes
-        .into_iter()
-        // Compared as issued, byte for byte. Not trimmed, not normalised: this
-        // server wrote the id the client is handing back, so an id that differs
-        // from one of ours by so much as a trailing tab is one somebody else
-        // wrote, and every rule that "tidies" it before comparing is a rule that
-        // has to agree with tmux's own target parsing to be safe.
-        .find(|pane| pane.id.qualified() == qualified)
-        // Deliberately the same answer for a forged id, a stale one, and one
-        // naming another machine. Saying which it was would tell whoever is
-        // guessing how to guess better, and there is nothing a caller does
-        // differently between the three.
-        .ok_or(NotAPane::NotThere)
-}
-
-/// Why there is no pane to act on.
-///
-/// Two cases rather than one response, because the read route and the write
-/// routes disagree about only this: a pane that is not there has no question
-/// on it, which is an answer, and it cannot be typed into, which is a refusal.
-enum NotAPane {
-    /// Nothing was named, or tmux could not be asked at all. Already an answer.
-    Refused(Response),
-    /// An id that is not in the list tmux just gave us.
-    NotThere,
-}
-
-impl NotAPane {
-    /// What a route that was going to *write* answers.
-    fn refusal(self) -> Response {
-        match self {
-            NotAPane::Refused(response) => response,
-            NotAPane::NotThere => refused(StatusCode::BAD_REQUEST, "no such pane"),
-        }
-    }
 }
 
 /// The request body, read at last and parsed.
@@ -1943,12 +1453,6 @@ struct Query {
     next: Option<String>,
     /// The qualified pane id the terminal view is about.
     id: Option<String>,
-    /// `df=1`: whether the client speaks the diff protocol.
-    diff: bool,
-    /// The token naming the history window the client says it holds.
-    hh: Option<String>,
-    /// The token naming the screen it says it holds.
-    sh: Option<String>,
     pane: Option<String>,
     /// The picker's search term.
     q: Option<String>,
@@ -1969,9 +1473,6 @@ impl Query {
             token: None,
             next: None,
             id: None,
-            diff: false,
-            hh: None,
-            sh: None,
             pane: None,
             q: None,
             host: None,
@@ -1988,11 +1489,6 @@ impl Query {
                 "token" if query.token.is_none() => query.token = Some(value.into_owned()),
                 "next" if query.next.is_none() => query.next = Some(value.into_owned()),
                 "id" if query.id.is_none() => query.id = Some(value.into_owned()),
-                // Presence, not value: the daemon reads `q.get("df")` for truth
-                // and the page only ever sends `df=1`.
-                "df" => query.diff = true,
-                "hh" if query.hh.is_none() => query.hh = Some(value.into_owned()),
-                "sh" if query.sh.is_none() => query.sh = Some(value.into_owned()),
                 "pane" if query.pane.is_none() => query.pane = Some(value.into_owned()),
                 "q" if query.q.is_none() => query.q = Some(value.into_owned()),
                 "host" if query.host.is_none() => query.host = Some(value.into_owned()),
@@ -2083,8 +1579,8 @@ mod tests {
             r#"{helper}
 if (!sameHost('SPOKE', 'spoke') || sameHost('Å', 'å')) throw new Error('ASCII fold');
 const groups = ['Å', 'å', 'SPOKE'].map(host =>
-  ['Å/%1', 'å/%2', 'spoke/%3'].filter(pane => sameHost(pane.split('/', 1)[0], host)));
-if (JSON.stringify(groups) !== JSON.stringify([['Å/%1'], ['å/%2'], ['spoke/%3']])) throw new Error('misattributed pane');"#
+  ['Å/00000001-0000-0000-0000-000000000000', 'å/00000002-0000-0000-0000-000000000000', 'spoke/00000003-0000-0000-0000-000000000000'].filter(pane => sameHost(pane.split('/', 1)[0], host)));
+if (JSON.stringify(groups) !== JSON.stringify([['Å/00000001-0000-0000-0000-000000000000'], ['å/00000002-0000-0000-0000-000000000000'], ['spoke/00000003-0000-0000-0000-000000000000']])) throw new Error('misattributed pane');"#
         );
         let status = Command::new("node")
             .args(["-e", &harness])
@@ -2136,11 +1632,11 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
   await loadProjects();
   if(calls.at(-1)[0] !== '/api/projects?q=aye&host=spoke') throw new Error('project request not scoped');
   elements.phost.value='hub';
-  replies.push({{pane:'spoke/%9', session:'work', created:'session'}});
+  replies.push({{pane:'spoke/00000009-0000-0000-0000-000000000000', session:'work', created:'session'}});
   loadPanes=async()=>{{ await new Promise(resolve=>setTimeout(resolve, 5)); sel=null; }};
   await buttons[0].onclick();
   const request=JSON.parse(calls.find(call=>call[0]==='/api/spawn')[1].body);
-  if(request.host !== 'spoke' || sel !== 'spoke/%9') throw new Error('project escaped its result host');
+  if(request.host !== 'spoke' || sel !== 'spoke/00000009-0000-0000-0000-000000000000') throw new Error('project escaped its result host');
   if(!calls.some(call=>call[0]==='session') || !calls.some(call=>call[0]==='mode' && call[1]==='term'))
     throw new Error('spawn did not open session');
 }})().catch(error=>{{console.error(error); process.exitCode=1;}});"#
@@ -2188,7 +1684,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
             let received = String::from_utf8_lossy(&request[..read]);
             assert!(received.starts_with("GET /api/events HTTP/1.1\r\n"));
             assert!(received.contains("\r\nX-Voice-Token: shared-secret\r\n"));
-            let first = "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/%1\",\"session\":\"work\"}]}\n\n";
+            let first = "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/00000001-0000-0000-0000-000000000000\",\"session\":\"work\"}]}\n\n";
             stream
                 .write_all(
                     format!(
@@ -2211,7 +1707,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
             let read = stream.read(&mut request).await.expect("read subscription");
             let received = String::from_utf8_lossy(&request[..read]);
             assert!(received.starts_with("GET /api/events HTTP/1.1\r\n"));
-            let second = "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/%2\",\"session\":\"work\"}]}\n\n";
+            let second = "event: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[{\"id\":\"spoke/00000002-0000-0000-0000-000000000000\",\"session\":\"work\"}]}\n\n";
             stream
                 .write_all(
                     format!(
@@ -2225,9 +1721,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
             second_tx.send(()).expect("hub is waiting");
             finish_rx.await.expect("finish recovered stream");
         });
-        let mut settings = peer_settings(&format!("http://{address}/"));
-        Arc::make_mut(&mut settings).tmux =
-            crate::tmux::Tmux::spelled(&["false"], Duration::from_secs(1));
+        let settings = peer_settings(&format!("http://{address}/"));
         let app = App::over(Arc::clone(&settings));
         app.hub.start(settings);
         first_rx.await.expect("spoke receives subscription");
@@ -2242,7 +1736,9 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         for path in ["/api/overview", "/api/panes"] {
             let body = authenticated_body(app.clone(), path).await;
             assert!(
-                body.contains(r#""id":"spoke/%1","session":"work""#),
+                body.contains(
+                    r#""id":"spoke/00000001-0000-0000-0000-000000000000","session":"work""#
+                ),
                 "{path}: {body}"
             );
         }
@@ -2257,7 +1753,10 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         .expect("ended stream removes stale cards");
         for path in ["/api/overview", "/api/panes"] {
             let body = authenticated_body(app.clone(), path).await;
-            assert!(!body.contains("spoke/%1"), "{path}: {body}");
+            assert!(
+                !body.contains("spoke/00000001-0000-0000-0000-000000000000"),
+                "{path}: {body}"
+            );
             assert!(body.contains("peer event stream ended"), "{path}: {body}");
         }
 
@@ -2266,7 +1765,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
             while !app.hub.hosts()[0]
                 .panes
                 .iter()
-                .any(|pane| pane.contains("spoke/%2"))
+                .any(|pane| pane.contains("spoke/00000002-0000-0000-0000-000000000000"))
             {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
@@ -2276,7 +1775,9 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         for path in ["/api/overview", "/api/panes"] {
             let body = authenticated_body(app.clone(), path).await;
             assert!(
-                body.contains(r#""id":"spoke/%2","session":"work""#),
+                body.contains(
+                    r#""id":"spoke/00000002-0000-0000-0000-000000000000","session":"work""#
+                ),
                 "{path}: {body}"
             );
         }
@@ -2294,7 +1795,9 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
             let read = stream.read(&mut request).await.unwrap();
             let request = String::from_utf8_lossy(&request[..read]);
             assert!(
-                request.starts_with("GET /api/pane?id=spoke%2F%257 HTTP/1.1\r\n"),
+                request.starts_with(
+                    "GET /api/pane?id=spoke%2F00000007-0000-0000-0000-000000000000 HTTP/1.1\r\n"
+                ),
                 "{request}"
             );
             assert!(request.contains("\r\nX-Voice-Token: shared-secret\r\n"));
@@ -2315,7 +1818,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         let settings = peer_settings(&format!("http://{address}/"));
 
         assert_eq!(
-            super::pane_vocabulary(&settings, "spoke/%7").await,
+            super::pane_vocabulary(&settings, "spoke/00000007-0000-0000-0000-000000000000").await,
             "parse_config.py newestThing old_name"
         );
         spoke.await.unwrap();
@@ -2324,7 +1827,10 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
     #[tokio::test]
     async fn failed_remote_vocabulary_is_empty() {
         let settings = peer_settings("http://127.0.0.1:0");
-        assert_eq!(super::pane_vocabulary(&settings, "spoke/%7").await, "");
+        assert_eq!(
+            super::pane_vocabulary(&settings, "spoke/00000007-0000-0000-0000-000000000000").await,
+            ""
+        );
     }
 
     #[tokio::test]
@@ -2335,37 +1841,56 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         let address = listener.local_addr().expect("fake spoke address");
         let requests = [
             (Method::GET, "/api/projects?q=aye&host=SPOKE", ""),
-            (Method::GET, "/api/pane?id=spoke%2F%257", ""),
-            (Method::GET, "/api/session?pane=spoke%2F%257", ""),
-            (Method::GET, "/api/crew?pane=spoke%2F%257", ""),
-            (Method::GET, "/api/message?pane=spoke%2F%257&ref=0%3A0", ""),
             (
                 Method::GET,
-                "/api/files/preview?pane=spoke%2F%257&path=notes.md&line=2",
+                "/api/pane?id=spoke%2F00000007-0000-0000-0000-000000000000",
+                "",
+            ),
+            (
+                Method::GET,
+                "/api/session?pane=spoke%2F00000007-0000-0000-0000-000000000000",
+                "",
+            ),
+            (
+                Method::GET,
+                "/api/crew?pane=spoke%2F00000007-0000-0000-0000-000000000000",
+                "",
+            ),
+            (
+                Method::GET,
+                "/api/message?pane=spoke%2F00000007-0000-0000-0000-000000000000&ref=0%3A0",
+                "",
+            ),
+            (
+                Method::GET,
+                "/api/files/preview?pane=spoke%2F00000007-0000-0000-0000-000000000000&path=notes.md&line=2",
                 "",
             ),
             (
                 Method::POST,
                 "/api/files/resolve",
-                r#"{"pane":"spoke/%7","reference":"notes.md"}"#,
+                r#"{"pane":"spoke/00000007-0000-0000-0000-000000000000","reference":"notes.md"}"#,
             ),
             (
-                Method::POST,
-                "/api/resize",
-                r#"{"pane":"spoke/%7","cols":80,"rows":24}"#,
+                Method::GET,
+                "/api/prompt?pane=spoke%2F00000007-0000-0000-0000-000000000000",
+                "",
             ),
-            (Method::GET, "/api/prompt?pane=spoke%2F%257", ""),
             (
                 Method::POST,
                 "/api/answer",
-                r#"{"pane":"spoke/%7","answer":"yes"}"#,
+                r#"{"pane":"spoke/00000007-0000-0000-0000-000000000000","answer":"yes"}"#,
             ),
             (
                 Method::POST,
                 "/api/send?trace=one%20two",
-                r#"{"pane":"spoke/%7","text":"hello"}"#,
+                r#"{"pane":"spoke/00000007-0000-0000-0000-000000000000","text":"hello"}"#,
             ),
-            (Method::POST, "/api/kill", r#"{"pane":"spoke/%7"}"#),
+            (
+                Method::POST,
+                "/api/kill",
+                r#"{"pane":"spoke/00000007-0000-0000-0000-000000000000"}"#,
+            ),
             (
                 Method::POST,
                 "/api/spawn",
@@ -2374,7 +1899,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         ];
         let spoke = tokio::spawn(async move {
             let mut requests = Vec::new();
-            for _ in 0..13 {
+            for _ in 0..12 {
                 let (mut stream, _) = listener.accept().await.expect("hub connects");
                 let mut request = Vec::new();
                 loop {
@@ -2467,7 +1992,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
                 let request = String::from_utf8_lossy(&request[..read]);
                 assert!(
                     request.starts_with(&format!(
-                        "GET /api/files/preview?pane=spoke%2F%257&path={path} HTTP/1.1\r\n"
+                        "GET /api/files/preview?pane=spoke%2F00000007-0000-0000-0000-000000000000&path={path} HTTP/1.1\r\n"
                     )),
                     "{request}"
                 );
@@ -2493,7 +2018,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
             let response = handle(
                 State(App::over(Arc::clone(&settings))),
                 Method::GET,
-                format!("/api/files/preview?pane=spoke%2F%257&path={path}")
+                format!("/api/files/preview?pane=spoke%2F00000007-0000-0000-0000-000000000000&path={path}")
                     .parse()
                     .unwrap(),
                 authenticated_headers(),
@@ -2529,26 +2054,24 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
 
     #[tokio::test]
     async fn local_transcript_file_routes_stay_local() {
-        let mut settings = peer_settings("http://127.0.0.1:0");
-        Arc::make_mut(&mut settings).tmux =
-            crate::tmux::Tmux::spelled(&["false"], Duration::from_secs(1));
+        let settings = peer_settings("http://127.0.0.1:0");
         for (method, path, body, status) in [
             (
                 Method::GET,
-                "/api/message?pane=hub%2F%257&ref=0%3A0",
+                "/api/message?pane=hub%2F00000007-0000-0000-0000-000000000000&ref=0%3A0",
                 "",
                 StatusCode::NOT_FOUND,
             ),
             (
                 Method::GET,
-                "/api/files/preview?pane=hub%2F%257&path=notes.md",
+                "/api/files/preview?pane=hub%2F00000007-0000-0000-0000-000000000000&path=notes.md",
                 "",
                 StatusCode::NOT_FOUND,
             ),
             (
                 Method::POST,
                 "/api/files/resolve",
-                r#"{"pane":"hub/%7","reference":"notes.md"}"#,
+                r#"{"pane":"hub/00000007-0000-0000-0000-000000000000","reference":"notes.md"}"#,
                 StatusCode::OK,
             ),
         ] {
@@ -2575,10 +2098,9 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
             let (mut stream, _) = listener.accept().await.expect("hub connects");
             let mut request = [0; 1024];
             let read = stream.read(&mut request).await.expect("read request");
-            assert!(
-                String::from_utf8_lossy(&request[..read])
-                    .starts_with("GET /api/stream?pane=spoke%2F%257 HTTP/1.1\r\n")
-            );
+            assert!(String::from_utf8_lossy(&request[..read]).starts_with(
+                "GET /api/stream?pane=spoke%2F00000007-0000-0000-0000-000000000000 HTTP/1.1\r\n"
+            ));
             stream
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nX-Accel-Buffering: no\r\nTransfer-Encoding: chunked\r\n\r\nD;event=first\r")
                 .await
@@ -2597,7 +2119,9 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         let response = handle(
             State(App::over(settings)),
             Method::GET,
-            "/api/stream?pane=spoke%2F%257".parse().unwrap(),
+            "/api/stream?pane=spoke%2F00000007-0000-0000-0000-000000000000"
+                .parse()
+                .unwrap(),
             authenticated_headers(),
             Body::empty(),
         )
@@ -2643,7 +2167,9 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         let response = handle(
             State(App::over(peer_settings(&format!("http://{address}/")))),
             Method::GET,
-            "/api/stream?pane=spoke%2F%257".parse().unwrap(),
+            "/api/stream?pane=spoke%2F00000007-0000-0000-0000-000000000000"
+                .parse()
+                .unwrap(),
             authenticated_headers(),
             Body::empty(),
         )
@@ -2656,76 +2182,29 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
     }
 
     #[tokio::test]
-    async fn remote_resize_keeps_the_resize_body_limit() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind fake spoke");
-        let address = listener.local_addr().expect("fake spoke address");
-        let mut spoke = tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.expect("hub connects");
-            let mut request = Vec::new();
-            loop {
-                let mut part = [0; 4096];
-                let read = stream.read(&mut part).await.expect("read request");
-                request.extend_from_slice(&part[..read]);
-                let Some(headers_end) = request.windows(4).position(|part| part == b"\r\n\r\n")
-                else {
-                    continue;
-                };
-                let length = String::from_utf8_lossy(&request[..headers_end])
-                    .lines()
-                    .find_map(|line| line.strip_prefix("Content-Length: "))
-                    .and_then(|value| value.parse::<usize>().ok())
-                    .unwrap();
-                if request.len() >= headers_end + 4 + length {
-                    break;
-                }
-            }
-            stream
-                .write_all(b"HTTP/1.1 418 Teapot\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                .await
-                .expect("answer hub");
-        });
-        let settings = peer_settings(&format!("http://{address}/"));
-        let body = format!(
-            r#"{{"pane":"spoke/%7","padding":"{}"}}"#,
-            "x".repeat(super::MAX_RESIZE_BODY)
-        );
-        let response = handle(
-            State(App::over(settings)),
-            Method::POST,
-            "/api/resize".parse().unwrap(),
-            authenticated_headers(),
-            Body::from(body),
-        )
-        .await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(
-            axum::body::to_bytes(response.into_body(), 1024)
-                .await
-                .unwrap(),
-            r#"{"error":"bad json"}"#
-        );
-        assert!(
-            tokio::time::timeout(Duration::from_millis(50), &mut spoke)
-                .await
-                .is_err()
-        );
-        spoke.abort();
-    }
-
-    #[tokio::test]
     async fn remote_reads_keep_their_get_and_head_methods() {
         let settings = peer_settings("http://127.0.0.1:0");
         for (method, path) in [
-            (Method::POST, "/api/pane?id=spoke%2F%257"),
-            (Method::POST, "/api/prompt?pane=spoke%2F%257"),
-            (Method::POST, "/api/message?pane=spoke%2F%257&ref=0%3A0"),
             (
                 Method::POST,
-                "/api/files/preview?pane=spoke%2F%257&path=notes.md",
+                "/api/pane?id=spoke%2F00000007-0000-0000-0000-000000000000",
             ),
-            (Method::GET, "/api/files/resolve?pane=spoke%2F%257"),
+            (
+                Method::POST,
+                "/api/prompt?pane=spoke%2F00000007-0000-0000-0000-000000000000",
+            ),
+            (
+                Method::POST,
+                "/api/message?pane=spoke%2F00000007-0000-0000-0000-000000000000&ref=0%3A0",
+            ),
+            (
+                Method::POST,
+                "/api/files/preview?pane=spoke%2F00000007-0000-0000-0000-000000000000&path=notes.md",
+            ),
+            (
+                Method::GET,
+                "/api/files/resolve?pane=spoke%2F00000007-0000-0000-0000-000000000000",
+            ),
         ] {
             let response = handle(
                 State(App::over(Arc::clone(&settings))),
@@ -2746,7 +2225,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         let response = handle(
             State(App::over(settings)),
             Method::GET,
-            Uri::from_static("/api/crew?pane=spoke%2F%257"),
+            Uri::from_static("/api/crew?pane=spoke%2F00000007-0000-0000-0000-000000000000"),
             authenticated_headers(),
             Body::empty(),
         )

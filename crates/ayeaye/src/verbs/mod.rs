@@ -121,8 +121,8 @@ pub struct Devices {
     pub vision: Option<Swap>,
     /// Tests only: look external programs up here; `None` means `PATH`.
     pub bin: Option<PathBuf>,
-    /// The tmux whose panes are checked before a worktree is removed.
-    pub tmux: crate::tmux::Tmux,
+    /// The TuiOS whose agents are checked before a worktree is removed.
+    pub tuios: crate::tuios::Tuios,
 }
 
 fn program_in(bin: Option<&Path>, name: &str) -> String {
@@ -323,7 +323,7 @@ pub fn readback(write: &Write) -> String {
         } => {
             use ayeaye_core::session::status::State;
             let now = state.map(|s| {
-                let queue = matches!(s, State::Working | State::Running | State::Delegating);
+                let queue = s == State::Working;
                 format!(
                     " {}{}.",
                     agents::said(Some(s)),
@@ -700,36 +700,6 @@ pub(super) async fn labels(ctx: &Ctx, key: Option<&str>) -> Vec<String> {
 
 const SHELLS: &[&str] = &["bash", "zsh", "fish", "sh", "nu", "dash"];
 
-/// The target an `/api/overview` card names, given the host the overview was
-/// read on; `None` for a card without a usable id.
-pub fn pane_target(card: &Value, here: &str) -> Option<Target> {
-    let (host, pane) = card["id"].as_str()?.split_once('/')?;
-    let (session, window) = (field(card, "session"), field(card, "window"));
-    if pane.is_empty() || session.is_empty() {
-        return None;
-    }
-    let cmd = field(card, "cmd");
-    let what = match card["kind"].as_str() {
-        Some(kind) => format!("{kind} agent"),
-        None if SHELLS.contains(&cmd.as_str()) => format!("{cmd} shell"),
-        None => cmd,
-    };
-    let host = (host != here).then_some(host);
-    let mut target = Target::pane(host, &session, &window, pane, &what);
-    // A TuiOS agent has no window number; it goes by its TuiOS name.
-    if window.is_empty() {
-        let on = host.map(|h| format!(", on {h}")).unwrap_or_default();
-        let name = field(card, "name");
-        let name = if name.is_empty() {
-            String::new()
-        } else {
-            format!(" {name}")
-        };
-        target.label = format!("{what}{name} in {session} session{on}");
-    }
-    Some(target)
-}
-
 /// The hosts an overview names that could not be read, as failed sources.
 pub fn unread_hosts(overview: &Value) -> Vec<String> {
     let here = overview["host"].as_str().unwrap_or("this machine");
@@ -763,14 +733,32 @@ fn hosts(overview: &Value) -> Vec<String> {
     names
 }
 
-/// The overview's cards, each with the target it is offered to the router as.
+/// The overview's cards, each with the target it is offered to the router as;
+/// a card without a usable id or session is left out.
 pub fn panes(overview: &Value) -> Vec<(Target, &Value)> {
     let here = overview["host"].as_str().unwrap_or_default();
     overview["panes"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|card| Some((pane_target(card, here)?, card)))
+        .filter_map(|card| {
+            let (host, pane) = card["id"].as_str()?.split_once('/')?;
+            let session = field(card, "session");
+            if pane.is_empty() || session.is_empty() {
+                return None;
+            }
+            let cmd = field(card, "cmd");
+            let what = match card["kind"].as_str() {
+                Some(kind) => format!("{kind} agent"),
+                None if SHELLS.contains(&cmd.as_str()) => format!("{cmd} shell"),
+                None => cmd,
+            };
+            let host = (host != here).then_some(host);
+            Some((
+                Target::pane(host, &session, &field(card, "name"), pane, &what),
+                card,
+            ))
+        })
         .collect()
 }
 
@@ -1074,7 +1062,7 @@ impl Pipeline {
                 paste_token: settings.paste_token.clone(),
                 vision: Swap::at(&settings.backend).ok(),
                 bin: None,
-                tmux: crate::tmux::Tmux::new(),
+                tuios: crate::tuios::Tuios::new(),
             },
         })
     }
@@ -1090,8 +1078,8 @@ impl Pipeline {
         let _ = self.app.set(Some(App::new(base, Some(token))));
     }
 
-    pub(crate) fn tmux(&self) -> crate::tmux::Tmux {
-        self.devices.tmux.clone()
+    pub(crate) fn tuios(&self) -> crate::tuios::Tuios {
+        self.devices.tuios.clone()
     }
 
     pub(crate) fn cliban(&self) -> Cliban {
@@ -1818,9 +1806,9 @@ mod tests {
     }
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"archbtw/%12","session":"deadwood","window":"4","name":"x","cmd":"node","active":true,"kind":"codex","state":"waiting"},
-        {"id":"archbtw/%3","session":"ayeaye","window":"1","name":"x","cmd":"fish","active":true,"kind":null,"state":null},
-        {"id":"workmac/%7","session":"loom","window":"2","name":"x","cmd":"node","active":true,"kind":"claude","state":"blocked"}],
+        {"id":"archbtw/%12","session":"deadwood","name":"x","cmd":"node","active":true,"kind":"codex","state":"waiting"},
+        {"id":"archbtw/%3","session":"ayeaye","name":"x","cmd":"fish","active":true,"kind":null,"state":null},
+        {"id":"workmac/%7","session":"loom","name":"x","cmd":"node","active":true,"kind":"claude","state":"blocked"}],
         "hosts":[{"host":"archbtw"},{"host":"workmac"},{"host":"mini","error":"connecting"}]}"#;
 
     fn ids(targets: &[Target]) -> Vec<&str> {
@@ -1943,14 +1931,14 @@ mod tests {
     #[tokio::test]
     async fn a_dictated_unread_sentence_stays_in_the_readback_and_is_not_a_failed_source() {
         let overview = r#"{"host":"archbtw","panes":[
-            {"id":"archbtw/%3","session":"ayeaye","window":"1","name":"x","cmd":"node","kind":"codex","state":null}]}"#;
+            {"id":"archbtw/%3","session":"ayeaye","name":"x","cmd":"node","kind":"codex","state":null}]}"#;
         let app = fake_daemon(vec![("/api/overview", overview.to_string())]).await;
         let mut ctx = fakes::ctx(
             Cliban::new("/nonexistent/cliban".into()),
             Some(app),
             "tell the codex to run. Couldn't read panes on mini. Then stop",
         );
-        ctx.targets = vec![Target::pane(None, "ayeaye", "1", "3", "codex")];
+        ctx.targets = vec![Target::pane(None, "ayeaye", "x", "%3", "codex")];
         let settings = crate::butler::Settings::resolve(|_| None, "");
         let pipeline = Pipeline::from_settings(&settings, "/nonexistent/cliban".into()).unwrap();
         let mut out = Answer {
@@ -1994,22 +1982,19 @@ mod tests {
         assert_eq!(
             ids(&targets),
             [
-                "pane:deadwood:4.12",
-                "pane:ayeaye:1.3",
-                "pane:loom:2.7@workmac",
+                "pane:deadwood:%12",
+                "pane:ayeaye:%3",
+                "pane:loom:%7@workmac",
                 "host:archbtw",
                 "host:workmac",
                 "host:mini",
             ]
         );
-        assert_eq!(
-            targets[0].label,
-            "codex agent in deadwood session, window 4"
-        );
-        assert_eq!(targets[1].label, "fish shell in ayeaye session, window 1");
+        assert_eq!(targets[0].label, "codex agent x in deadwood session");
+        assert_eq!(targets[1].label, "fish shell x in ayeaye session");
         assert_eq!(
             targets[2].label,
-            "claude agent in loom session, window 2, on workmac"
+            "claude agent x in loom session, on workmac"
         );
         assert_eq!(failed, ["panes on mini"]);
     }
@@ -2019,10 +2004,11 @@ mod tests {
         let overview: Value = serde_json::from_str(fakes::TUIOS_TREE).unwrap();
         let labels: Vec<String> = panes(&overview).into_iter().map(|(t, _)| t.label).collect();
         assert_eq!(labels[0], "claude agent planner in probe session");
-        let mut remote = overview["panes"][0].clone();
-        remote["name"] = "".into();
+        let mut remote = overview.clone();
+        remote["host"] = "elsewhere".into();
+        remote["panes"][0]["name"] = "".into();
         assert_eq!(
-            pane_target(&remote, "elsewhere").unwrap().label,
+            panes(&remote)[0].0.label,
             "claude agent in probe session, on desk"
         );
     }
@@ -2117,8 +2103,8 @@ mod tests {
     #[test]
     fn an_unread_host_is_said_when_needed_or_once_a_conversation() {
         let failed: Vec<String> = ["issues", "panes on mini"].map(String::from).into();
-        let local = Target::pane(None, "deadwood", "4", "%12", "codex agent");
-        let remote = Target::pane(Some("mini"), "loom", "1", "%9", "claude agent");
+        let local = Target::pane(None, "deadwood", "x", "%12", "codex agent");
+        let remote = Target::pane(Some("mini"), "loom", "x", "%9", "claude agent");
         let project = Target::project("KITE", "kite");
         let heard = [
             "user: hi".to_string(),
@@ -2156,13 +2142,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_answer_names_an_offline_host_like_any_other_reply() {
-        let gone = Target::pane(Some("mini"), "loom", "1", "%9", "claude agent");
+        let gone = Target::pane(Some("mini"), "loom", "x", "%9", "claude agent");
         let said = answer(
             AGENT_RECAP,
             "what is it doing",
             vec![
                 gone.clone(),
-                Target::pane(None, "deadwood", "4", "%12", "codex agent"),
+                Target::pane(None, "deadwood", "x", "%12", "codex agent"),
             ],
             &gone.label,
             "true",
@@ -2211,7 +2197,7 @@ mod tests {
 pub(crate) mod fakes {
     use super::*;
 
-    /// An overview of TuiOS agents in a tree: a delegating planner, its two
+    /// An overview of TuiOS agents in a tree: a working planner, its two
     /// implementers (one waiting, one blocked), a verifier under the first,
     /// and an agent whose parent closed.
     pub const TUIOS_TREE: &str =

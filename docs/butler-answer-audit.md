@@ -461,7 +461,7 @@ task as an instruction. Not covered by the work in flight.
 
 ### out_of_scope (a handoff)
 
-Heard: "install ripgrep on this machine", "write me a haiku about tmux" and
+Heard: "install ripgrep on this machine", "write me a haiku about autumn" and
 "refactor the router module to use traits" all got "That's not something I
 can do directly, and I couldn't tell which project to hand it to. Say it
 again with the project's name ...".
@@ -587,7 +587,7 @@ probabilities, and total milliseconds.
 | restart immich | homelab_action (1.00) | service:immich (1.00) | 344 |
 | run the backup runbook | homelab_action (0.99) | service:backup (0.58) | 323 |
 | install ripgrep on this machine | out_of_scope (1.00) | none (0.00) | 154 |
-| write me a haiku about tmux | out_of_scope (1.00) | none (0.00) | 154 |
+| write me a haiku about autumn | out_of_scope (1.00) | none (0.00) | 154 |
 | refactor the router module to use traits | out_of_scope (0.97) | none (0.00) | 153 |
 | forget it | cancel (0.99) | none (0.00) | 154 |
 | what's blocked right now | find_issues (1.00) | none (1.00) | 194 |

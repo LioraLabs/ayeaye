@@ -10,7 +10,7 @@
    "active": false,
    "kind": "claude",
    "agent_id": null,
-   "state": "delegating",
+   "state": "working",
    "age": 30,
    "last": "Dispatched two implementers",
    "prompt": null,

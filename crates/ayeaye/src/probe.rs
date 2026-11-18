@@ -19,7 +19,7 @@
 
 use std::path::Path;
 
-use ayeaye_core::machine::{Privilege, Probes, ServiceManager, packages, platform};
+use ayeaye_core::machine::{Probes, ServiceManager, platform};
 use ayeaye_core::service::Session;
 
 use crate::service::{Outcome, Runner, Subprocess};
@@ -40,8 +40,6 @@ pub const LOOKED_FOR: &[&str] = &[
     "systemctl",
     "launchctl",
     "brew",
-    "sudo",
-    "tmux",
     "tuios",
     "curl",
     "ffmpeg",
@@ -54,7 +52,7 @@ pub const LOOKED_FOR: &[&str] = &[
 ];
 
 // Every name above is asked about somewhere: the five package managers and the
-// two service managers by `machine::platform`, and `brew`, `sudo`, `tmux`,
+// two service managers by `machine::platform`, and `brew`, `tuios`,
 // `curl`, `ffmpeg`, `claude`, `codex`, `cliban`, `tailscale` and `route` by the
 // capture itself or by `crate::health`. A name nobody asks about is a probe run
 // on every machine for nothing.
@@ -159,7 +157,6 @@ pub struct Captured {
     route: Option<String>,
     route6: Option<String>,
     route_default_exists: Option<bool>,
-    privilege: Privilege,
     launchd_uid: Option<String>,
 }
 
@@ -202,22 +199,6 @@ impl Captured {
             available_commands: &names,
             ..self.probes()
         })
-    }
-
-    /// What to tell somebody who has to install those packages themselves.
-    ///
-    /// Two lines, and never an install: the criterion is that setup prints the
-    /// exact command for this platform, and the whole of `machine::packages` is
-    /// built so that nothing here can run it.
-    pub fn install_hint(&self, logical: &[&str]) -> [String; 2] {
-        let machine = self.machine();
-        packages::manual_hint(
-            &machine.platform,
-            &machine.packaging,
-            machine.homebrew.as_ref(),
-            self.privilege,
-            logical,
-        )
     }
 
     /// The session this machine's service verbs address, out of the one capture
@@ -340,15 +321,7 @@ pub fn capture(sources: &impl Sources) -> Captured {
             Some(sources.run(&argv(&["route", "-n", "get", "default"])).ok);
     }
 
-    // `id -u` is where lib/pkg.sh reads privilege from, and `sudo` on PATH is
-    // the rest of it. Homebrew refuses to run as root, so this is not simply
-    // "can I install": it is what a generated command line has to say.
     let uid = said(sources, &["id", "-u"]).map(|said| said.trim().to_string());
-    captured.privilege = match uid.as_deref() {
-        Some("0") => Privilege::Root,
-        _ if captured.available.iter().any(|name| name == "sudo") => Privilege::Sudo,
-        _ => Privilege::None,
-    };
     // Kept only where a domain is addressed by one. systemd's user manager is
     // addressed as whoever is calling, and a uid there would describe a thing
     // that does not exist.
@@ -497,7 +470,7 @@ mod tests {
             .says("systemctl --user show-environment", "PATH=/usr/bin\n")
             .on_path("apt-get")
             .on_path("systemctl")
-            .on_path("tmux")
+            .on_path("tuios")
     }
 
     // AYEAYE-62, narrowed by AYEAYE-101 — what the real machine says, read
@@ -510,7 +483,7 @@ mod tests {
         let machine = captured.machine();
         assert_eq!(machine.packaging.manager, PackageManager::AptGet);
         assert_eq!(machine.services, ServiceManager::Systemd);
-        assert!(captured.has("tmux"));
+        assert!(captured.has("tuios"));
         assert!(!captured.has("ffmpeg"));
     }
 
@@ -679,7 +652,6 @@ mod tests {
             "zypper",
             "systemctl",
             "launchctl",
-            "tmux",
         ] {
             assert!(LOOKED_FOR.contains(&name), "{name} is not looked for");
         }

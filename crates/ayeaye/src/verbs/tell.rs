@@ -142,8 +142,8 @@ fn message(text: &str) -> Option<(String, String)> {
             + after;
         (start, lower.len(), &lower[after..start])
     };
-    // `;` must go: tmux's send-keys reads a trailing one as a command
-    // separator even after `--`, and the typing path does not escape it.
+    // a trailing `;` must go: a terminal may read it as a command separator,
+    // and the typing path does not escape it.
     let msg = text[start..end]
         .trim_start()
         .trim_end_matches(|c: char| c.is_whitespace() || ".?!;,".contains(c));
@@ -174,10 +174,10 @@ mod tests {
     use super::*;
     use crate::cliban::Cliban;
 
-    const LABEL: &str = "codex agent in ayeaye session, window 1, ~/dev/ayeaye";
+    const LABEL: &str = "codex agent x in ayeaye session, ~/dev/ayeaye";
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"archbtw/%3","session":"ayeaye","window":"1","name":"x","cmd":"node","active":true,"kind":"codex","state":null}]}"#;
+        {"id":"archbtw/%3","session":"ayeaye","name":"x","cmd":"node","active":true,"kind":"codex","state":null}]}"#;
 
     async fn ctx(text: &str, id: &str) -> (Ctx, Target) {
         ctx_over(text, id, OVERVIEW).await
@@ -207,7 +207,7 @@ mod tests {
     }
 
     async fn run(text: &str) -> Result<Write, String> {
-        let (c, t) = ctx(text, "pane:ayeaye:1.3").await;
+        let (c, t) = ctx(text, "pane:ayeaye:%3").await;
         propose(&c, Some(&t)).await
     }
 
@@ -303,7 +303,7 @@ mod tests {
 
     #[tokio::test]
     async fn says_why_it_cannot() {
-        let (c, _) = ctx("tell the codex agent to stop", "pane:ayeaye:1.3").await;
+        let (c, _) = ctx("tell the codex agent to stop", "pane:ayeaye:%3").await;
         assert_eq!(
             propose(&c, None).await,
             Err("I couldn't tell which agent you meant".into())
@@ -320,7 +320,7 @@ mod tests {
     #[tokio::test]
     async fn a_shell_pane_is_refused() {
         let shell = OVERVIEW.replace(r#""kind":"codex""#, r#""kind":null"#);
-        let (c, t) = ctx_over("tell the codex to stop", "pane:ayeaye:1.3", &shell).await;
+        let (c, t) = ctx_over("tell the codex to stop", "pane:ayeaye:%3", &shell).await;
         assert_eq!(
             propose(&c, Some(&t)).await,
             Err("that pane is a shell, not an agent".into())
@@ -329,7 +329,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_absent_pane_fails_closed() {
-        let (c, t) = ctx("tell the codex to stop", "pane:ayeaye:9.9").await;
+        let (c, t) = ctx("tell the codex to stop", "pane:ayeaye:%9").await;
         assert!(propose(&c, Some(&t)).await.is_err());
     }
 
@@ -355,19 +355,19 @@ mod tests {
             "The codex finished its turn and is waiting for you. Send \"stop\" to it? Say yes to send it, or no to cancel."
         );
         assert_eq!(
-            super::super::readback(&tell(false, Some(State::Running))),
-            "The codex is running a tool, so this will queue. Send \"stop\" to it? Say yes to send it, or no to cancel."
+            super::super::readback(&tell(false, Some(State::Working))),
+            "The codex is working, so this will queue. Send \"stop\" to it? Say yes to send it, or no to cancel."
         );
         assert_eq!(
-            super::super::readback(&tell(true, Some(State::Delegating))),
-            "Its helpers can't take messages directly. Their parent, the codex, is waiting on background agents of its own, so this will queue. Send \"stop\" to it instead? Say yes to send it, or no to cancel."
+            super::super::readback(&tell(true, Some(State::Working))),
+            "Its helpers can't take messages directly. Their parent, the codex, is working, so this will queue. Send \"stop\" to it instead? Say yes to send it, or no to cancel."
         );
     }
 
     #[tokio::test]
     async fn carries_the_pane_state() {
         let working = OVERVIEW.replace(r#""state":null"#, r#""state":"working""#);
-        let (c, t) = ctx_over("tell the codex to stop", "pane:ayeaye:1.3", &working).await;
+        let (c, t) = ctx_over("tell the codex to stop", "pane:ayeaye:%3", &working).await;
         assert!(matches!(
             propose(&c, Some(&t)).await,
             Ok(Write::Tell {

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ayeaye_core::projects::rank::{self, Candidate, Row};
-use ayeaye_core::projects::{session, skip};
+use ayeaye_core::projects::skip;
 
 use search::{Bounds, Outcome, Searches};
 use walk::{Cached, FsLister};
@@ -135,7 +135,8 @@ impl Picker {
     }
 
     /// The picker's answer, as the page reads it.
-    pub async fn body(&self, query: &str, limit: usize) -> String {
+    /// `live` names the sessions running now: the shell asks TuiOS, which this does not know.
+    pub async fn body(&self, query: &str, limit: usize, live: &[String]) -> String {
         // Ranking wants more candidates than it returns, because the first
         // `limit` directories a breadth-first walk meets are not the best
         // `limit`. Still an early stop, just not a myopic one.
@@ -149,31 +150,36 @@ impl Picker {
         let query = query.trim().to_lowercase();
         match self.searches.search(&query, cap).await {
             Outcome::Superseded => rank::SUPERSEDED.to_string(),
-            Outcome::Found(found) => self.rows(found, &query, limit).await,
+            Outcome::Found(found) => self.rows(found, &query, limit, live).await,
         }
     }
 
     /// Rank what was found and shape it into what the picker renders.
     ///
     /// On a blocking thread: this reads the pick store, stats the handful of
-    /// recent picks the walk could not reach, reads a `.tmux.yaml` per row and
-    /// asks tmux what is running. None of that is much, and all of it would be
+    /// recent picks the walk could not reach, and
+    /// asks TuiOS what is running. None of that is much, and all of it would be
     /// in front of the pane polls and the transcript stream on the same
     /// connection if it ran here.
-    async fn rows(&self, found: Vec<Candidate>, query: &str, limit: usize) -> String {
+    async fn rows(
+        &self,
+        found: Vec<Candidate>,
+        query: &str,
+        limit: usize,
+        live: &[String],
+    ) -> String {
         let settings = self.settings.clone();
         let query = query.to_string();
-        tokio::task::spawn_blocking(move || {
-            assemble(&settings, found, &query, limit, &live_sessions())
-        })
-        .await
-        .unwrap_or_else(|_| rank::body(&[]))
+        let live = live.to_vec();
+        tokio::task::spawn_blocking(move || assemble(&settings, found, &query, limit, &live))
+            .await
+            .unwrap_or_else(|_| rank::body(&[]))
     }
 }
 
 /// Everything from "here are the candidates" to "here is the body".
 ///
-/// `live` is an argument rather than something asked of tmux inside, because
+/// `live` is an argument rather than something asked of TuiOS inside, because
 /// which sessions are running is the one input a test cannot arrange: a
 /// machine that happens to have a session named after the fixture would
 /// otherwise decide the answer.
@@ -213,8 +219,7 @@ fn assemble(
     let rows: Vec<Row> = rank::order(&candidates, &recents, now, query, limit)
         .into_iter()
         .map(|candidate| {
-            let yaml = std::fs::read_to_string(Path::new(&candidate.path).join(".tmux.yaml")).ok();
-            let name = session::name_for(&candidate.path, yaml.as_deref());
+            let name = ayeaye_core::agent::session_name(&candidate.path);
             Row {
                 short: rank::shorten(&candidate.path, &settings.home),
                 dir: candidate.path,
@@ -225,27 +230,6 @@ fn assemble(
         })
         .collect();
     rank::body(&rows)
-}
-
-/// The tmux sessions running right now.
-///
-/// A provisional home. AYEAYE-43 is building the tmux layer this belongs in,
-/// and it is three lines here rather than a dependency on a branch that has
-/// not landed; the picker needs it to say whether choosing a project attaches
-/// to a session or starts one. Fold it into that layer at integration.
-fn live_sessions() -> Vec<String> {
-    std::process::Command::new("tmux")
-        .args(["list-sessions", "-F", "#{session_name}"])
-        .output()
-        .ok()
-        .filter(|asked| asked.status.success())
-        .map(|asked| {
-            String::from_utf8_lossy(&asked.stdout)
-                .split_whitespace()
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// A real directory tree, for the tests that need one.

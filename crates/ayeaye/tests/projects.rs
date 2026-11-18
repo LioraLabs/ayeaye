@@ -4,13 +4,10 @@
 //! and cannot leak into another test's environment — and so the tree it walks
 //! is one this test made, never somebody's home directory.
 
-mod common;
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use ayeaye::config::Settings;
-use ayeaye::fit::Fits;
 use ayeaye_core::http::hosts::AllowedHosts;
 use ayeaye_core::peer::{HostName, Peer, Registry};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -33,10 +30,6 @@ impl TempTree {
 
     fn dir(&self, relative: &str) {
         std::fs::create_dir_all(self.path.join(relative)).expect("a directory");
-    }
-
-    fn file(&self, relative: &str, contents: &str) {
-        std::fs::write(self.path.join(relative), contents).expect("a file");
     }
 }
 
@@ -125,8 +118,6 @@ async fn the_picker_answers_over_a_socket() {
     tree.dir("ayeaye/deep");
     tree.dir("plain-folder");
     tree.dir("node_modules");
-    tree.dir("named");
-    tree.file("named/.tmux.yaml", "session_name: chosen\n");
 
     // Only inside the tree this test made, and never somebody's home
     // directory: the walk is the one thing here that could wander.
@@ -148,19 +139,16 @@ async fn the_picker_answers_over_a_socket() {
         token: TOKEN.to_string(),
         // Everything below belongs to sibling endpoints this test never calls.
         // Pointed at nothing on purpose: the picker is what is under test, and
-        // a tmux or a cliban reachable from here would be somebody's real one.
+        // a tuios or a cliban reachable from here would be somebody's real one.
         peers: Registry::new(vec![Peer::here(
             HostName::new("desktop").expect("a host name"),
         )])
         .expect("one peer, and it is this machine"),
-        tmux: common::nowhere("projects-nobody"),
         tuios: ayeaye::tuios::Tuios::spelled(
             &["/nonexistent/tuios"],
             std::time::Duration::from_secs(1),
         ),
         cliban: ayeaye::cliban::Cliban::new("/nonexistent/cliban".to_string()),
-        pane_cache: Arc::new(Mutex::new(ayeaye_core::pane::Cache::default())),
-        fits: Arc::new(Fits::new(ayeaye_core::fit::DEFAULT_TTL_MS, None)),
         agents: ayeaye::session::Agents::under(&tree.path),
         // Nothing here can load a model or start a process by accident; the
         // cases that care about voice build their own.
@@ -173,7 +161,7 @@ async fn the_picker_answers_over_a_socket() {
         )),
         summaries: Arc::new(Mutex::new(ayeaye::overview::SummaryCache::new())),
         // This test never spawns, and a `None` store is the same guarantee
-        // the `fits: None` above makes: nothing here writes into the state
+        // makes: nothing here writes into the state
         // of whoever is running the suite.
         store: None,
         push: None,
@@ -218,7 +206,7 @@ async fn the_picker_answers_over_a_socket() {
         .expect("the repository is in the answer");
     assert_eq!(repo["git"], "true", "it holds a .git");
     assert_eq!(repo["session"], "ayeaye");
-    // Not which one: whether a session is running is what tmux says on the
+    // Not which one: whether a session is running is what TuiOS says on the
     // machine the test is on, and this repository is called `ayeaye`. That
     // wiring is pinned in `projects::tests` where the live list is an
     // argument; what belongs here is that a boolean reached the wire at all.
@@ -228,15 +216,6 @@ async fn the_picker_answers_over_a_socket() {
         repo["exists"]
     );
     assert_eq!(repo["short"], "~/ayeaye", "shortened against HOME");
-
-    // A project that names its own session is shown under that name, or
-    // choosing it from a phone would start a second session beside the one
-    // already running.
-    let named_row = found
-        .iter()
-        .find(|row| row["dir"].ends_with("/named"))
-        .expect("the named project is in the answer");
-    assert_eq!(named_row["session"], "chosen");
 
     // A query narrows it, and the answer is still the same shape.
     let searched = request(port, "/api/projects?q=plain", &token).await;

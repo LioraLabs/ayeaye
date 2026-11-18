@@ -1,5 +1,4 @@
 //! Speech through the authenticated HTTP router and a fake upstream socket.
-mod common;
 use ayeaye::config::Settings;
 use ayeaye_core::http::hosts::AllowedHosts;
 use serde_json::json;
@@ -21,18 +20,12 @@ fn settings() -> Settings {
             ayeaye_core::peer::HostName::new("fixture").unwrap(),
         )])
         .unwrap(),
-        tmux: common::nowhere("butler-rpc-nobody"),
         tuios: ayeaye::tuios::Tuios::spelled(
             &["/nonexistent/tuios"],
             std::time::Duration::from_secs(1),
         ),
         agents: ayeaye::session::Agents::under("/nonexistent/home"),
         cliban: ayeaye::cliban::Cliban::new("/nonexistent/cliban".into()),
-        pane_cache: Arc::new(Mutex::new(ayeaye_core::pane::Cache::default())),
-        fits: Arc::new(ayeaye::fit::Fits::new(
-            ayeaye_core::fit::DEFAULT_TTL_MS,
-            None,
-        )),
         voice: Arc::new(ayeaye::dictate::Voice::new(
             ayeaye_core::model::settings::ModelSettings::resolve(|_| None, "").unwrap(),
             Default::default(),

@@ -130,7 +130,7 @@ pub struct Row {
     pub dir: String,
     /// The path as it is shown.
     pub short: String,
-    /// The tmux session this project would use.
+    /// The session this project would use.
     pub session: String,
     /// Whether that session is already running.
     pub exists: bool,

@@ -5,12 +5,12 @@
 <p align="center"><b>Your coding agents, in your pocket.</b></p>
 
 ayeaye puts every local Claude Code and Codex session on one phone-sized page.
-See who is working, who is waiting, and who delegated. Open a live terminal or
+See who is working, who needs you, and who is done. Open a live terminal or
 read the clean transcript. Answer prompts, start agents, and dictate replies
 without returning to your desk.
 
 <p align="center"><img src="assets/readme/sessions.jpg" width="380" alt="Claude Code and Codex sessions with live status in ayeaye"></p>
-<p align="center"><sub>the whole fleet: working · waiting on you · agents working</sub></p>
+<p align="center"><sub>the whole fleet: working · needs you · done</sub></p>
 
 It is one self-contained Rust binary: web app, agent discovery, terminal
 control, transcript rendering, setup, service management, notifications, and
@@ -27,7 +27,7 @@ Linux and macOS, x86-64 and arm64:
 curl -fsSL https://raw.githubusercontent.com/LioraLabs/ayeaye/main/install.sh | sh
 ```
 
-The installer verifies the release, installs `ayeaye`, and runs setup. `tmux`
+The installer verifies the release, installs `ayeaye`, and runs setup. TuiOS
 is the only required runtime tool. There is one static binary per platform: no
 GPU build, no CUDA runtime, nothing to match against your driver — the models
 run in llama-swap, which you build for your own hardware.
@@ -43,7 +43,7 @@ or run directly with `ayeaye serve`. The default is
 
 ## Multiple hosts: hub and satellites
 
-One ayeaye page can cover tmux sessions on several Tailnet machines. Run one
+One ayeaye page can cover TuiOS sessions on several Tailnet machines. Run one
 **hub**—the server your phone opens—and stock `ayeaye serve` as a **satellite**
 on every other machine. Peer traffic is plain HTTP over the Tailnet, so list
 fixed Tailscale addresses rather than exposing satellites publicly or adding a
@@ -131,8 +131,8 @@ pending keys, so check the pane before continuing. **Message** returns to your d
 
 From the same screen you can:
 
-- see Claude Code and Codex sessions across local tmux panes;
-- distinguish working, waiting, delegated, idle, and finished agents;
+- see Claude Code and Codex sessions across local TuiOS panes;
+- distinguish working, needs-you, done, idle, and gone agents;
 - answer interactive prompts and send terminal keys;
 - find a project and launch a new agent there;
 - speak a reply and have local models transcribe and clean it up;
@@ -320,7 +320,7 @@ under one confirmation (see below); Butler itself never runs a state-changing
 drop longer text to paste.gilbert.haus.
 
 Out-of-scope requests get a composed prompt and an offer to type it into the
-agent already running in the related tmux session or to start a new one there,
+agent already running in the related TuiOS session or to start a new one there,
 under one confirmation ("yes" for the running agent, "new one" for a new agent;
 a plain shell is never typed into). An unsure router asks "did you mean X, or
 Y?", and a router or board that is down is reported plainly. A reply that states
@@ -333,9 +333,7 @@ ayeaye ask "How's SDF kit going?"
 
 The reply goes to stdout and the trace to stderr as one JSON line.
 
-The phone records in the web app. For dictation from another SSH client,
-`bin/voice-dictate-setup` prints the client-side setup and `bin/voice-agent`
-captures that device's microphone.
+The phone records in the web app.
 
 ## Configuration
 

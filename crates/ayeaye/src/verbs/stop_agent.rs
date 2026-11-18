@@ -46,7 +46,7 @@ async fn stop(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
 /// What to say when it is not known whether the pane closed.
 pub(crate) fn unsure_closed(to: &str, why: &str) -> String {
     format!(
-        "I'm not sure the {to} closed: {why}. I won't retry it; check tmux before asking again."
+        "I'm not sure the {to} closed: {why}. I won't retry it; check TuiOS before asking again."
     )
 }
 
@@ -74,11 +74,11 @@ mod tests {
     use crate::verbs::{fake_daemon, fakes, readback};
 
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
-        {"id":"workmac/%7","session":"loom","window":"2","name":"x","cmd":"node","active":true,"kind":"codex","state":"waiting","age":5,"last":"hi"},
-        {"id":"archbtw/%5","session":"cook","window":"2","name":"x","cmd":"node","active":true,"kind":"codex","state":"waiting","age":120,"last":"  All tests pass; ready for review.  "},
-        {"id":"archbtw/%6","session":"cook","window":"3","name":"x","cmd":"fish","active":true,"kind":null,"state":null}]}"#;
+        {"id":"workmac/%7","session":"loom","name":"x","cmd":"node","active":true,"kind":"codex","state":"waiting","age":5,"last":"hi"},
+        {"id":"archbtw/%5","session":"cook","name":"x","cmd":"node","active":true,"kind":"codex","state":"waiting","age":120,"last":"  All tests pass; ready for review.  "},
+        {"id":"archbtw/%6","session":"cook","name":"x","cmd":"fish","active":true,"kind":null,"state":null}]}"#;
 
-    const AGENT: &str = "codex agent in cook session, window 2";
+    const AGENT: &str = "codex agent x in cook session";
 
     async fn propose_for(id: &str, label: &str) -> Result<Write, String> {
         let app = fake_daemon(vec![("/api/overview", OVERVIEW.into())]).await;
@@ -93,29 +93,29 @@ mod tests {
 
     #[tokio::test]
     async fn proposes_closing_the_agent_and_reads_back_what_it_was_doing() {
-        let write = propose_for("pane:cook:2.5", AGENT).await.unwrap();
+        let write = propose_for("pane:cook:%5", AGENT).await.unwrap();
         assert_eq!(
             write,
             Write::StopAgent {
                 pane: "archbtw/%5".into(),
-                to: "codex agent in cook session, window 2".into(),
+                to: "codex agent x in cook session".into(),
                 state: "waiting".into(),
                 last: "All tests pass; ready for review.".into(),
             }
         );
         assert_eq!(
             readback(&write),
-            "Close the codex agent in cook session, window 2? It's waiting, last said \"All tests pass; ready for review.\" Say yes to close it, or no to cancel."
+            "Close the codex agent x in cook session? It's waiting, last said \"All tests pass; ready for review.\" Say yes to close it, or no to cancel."
         );
     }
 
     #[tokio::test]
     async fn a_shell_a_vanished_pane_and_no_pane_are_refused() {
         assert_eq!(
-            propose_for("pane:cook:3.6", "fish shell in cook session, window 3").await,
+            propose_for("pane:cook:%6", "fish shell x in cook session").await,
             Err("that pane is a shell, not an agent".into())
         );
-        assert!(propose_for("pane:cook:9.9", AGENT).await.is_err());
+        assert!(propose_for("pane:cook:%9", AGENT).await.is_err());
         let ctx = fakes::ctx(Cliban::new("/nonexistent/cliban".into()), None, "");
         assert_eq!(
             propose(&ctx, None).await,
@@ -126,8 +126,8 @@ mod tests {
     #[tokio::test]
     async fn an_agent_on_another_host_is_refused() {
         let write = propose_for(
-            "pane:loom:2.7@workmac",
-            "codex agent in loom session, window 2, on workmac",
+            "pane:loom:%7@workmac",
+            "codex agent x in loom session, on workmac",
         )
         .await;
         assert_eq!(

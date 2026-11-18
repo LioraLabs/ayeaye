@@ -1,7 +1,7 @@
 {
   "name": "Aye, Aye",
   "short_name": "Aye, Aye",
-  "description": "Remote for the coding agents in your tmux sessions.",
+  "description": "Remote for the coding agents in your TuiOS sessions.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#181616",

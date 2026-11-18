@@ -1,7 +1,7 @@
 //! The main panel view: every pane with its state, ordered so the ones
 //! needing you come first.
 //!
-//! Nothing here runs tmux, reads a transcript, or captures a screen. The
+//! Nothing here runs TuiOS, reads a transcript, or captures a screen. The
 //! shell gathers those three answers per pane and hands them over; this
 //! decides what they add up to — which state wins, which pane sorts first,
 //! and what the body says — so the merge the daemon does inside `overview()`
@@ -10,12 +10,12 @@
 use std::collections::BTreeSet;
 
 use crate::json;
+use crate::pane::Pane;
 use crate::peer::HostName;
 use crate::peer::PaneId;
 use crate::prompt::{self, Choice, Prompt};
 use crate::session::Kind;
-use crate::session::status::{State, Status};
-use crate::tmux::Pane;
+use crate::session::status::State;
 
 /// One pane's card: the pane itself and everything known about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,9 +39,9 @@ pub struct Card {
     /// classify from their prompt; relayed cards keep the spoke's decision.
     pub risk: Option<String>,
     /// One sentence this pane can be announced with, for a pane in a state
-    /// `crate::summary::announceable` says is worth speaking. `Card::of`
-    /// never sets it — the shell computes it afterwards, once, only for the
-    /// panes worth the cost, and mutates it in.
+    /// `crate::summary::announceable` says is worth speaking. The shell
+    /// computes it after the card is built, once, only for the panes worth
+    /// the cost, and mutates it in.
     pub summary: Option<String>,
     /// The backend-neutral prompt object, already written (TuiOS cards): when
     /// set, [`body`] writes it as `"prompt"` in place of [`prompt::object`].
@@ -102,7 +102,6 @@ impl Card {
             pane: Pane {
                 id: PaneId::parse(&string("id")?).ok()?,
                 session: string("session")?,
-                window: string("window")?,
                 name: string("name")?,
                 cmd: string("cmd")?,
                 active: match value.get("active")? {
@@ -137,44 +136,6 @@ impl Card {
             tree: None,
         })
     }
-
-    /// Merge one pane's three answers into its card.
-    ///
-    /// The prompt is checked for every pane, not just resolved agents:
-    /// anything can stop to ask. And it overrides the transcript-derived
-    /// state, which would otherwise report `working` for a pane that is
-    /// blocked — the worst thing to get wrong on a dashboard whose job is
-    /// "who needs me".
-    pub fn of(pane: Pane, session: Option<(Kind, String, Status)>, prompt: Option<Prompt>) -> Card {
-        let (kind, agent_id, state, age, last) = match session {
-            Some((kind, id, status)) => (
-                Some(kind),
-                Some(id),
-                Some(status.state),
-                status.age,
-                status.last,
-            ),
-            None => (None, None, None, None, String::new()),
-        };
-        let state = if prompt.is_some() {
-            Some(State::Blocked)
-        } else {
-            state
-        };
-        Card {
-            pane,
-            kind,
-            agent_id,
-            state,
-            age,
-            last,
-            prompt,
-            risk: None,
-            summary: None,
-            neutral: None,
-            tree: None,
-        }
-    }
 }
 
 /// The age a card with no age sorts as: after every card that has one.
@@ -185,7 +146,7 @@ const AGELESS: u64 = 1 << 30;
 
 /// Blocked first, then agents by recency, plain shells last.
 ///
-/// A stable sort, so ties keep the pane list's own order — which is tmux's,
+/// A stable sort, so ties keep the pane list's own order — which is TuiOS's,
 /// and the same twice running.
 pub fn order(cards: &mut [Card]) {
     cards.sort_by_key(|card| {
@@ -339,13 +300,12 @@ fn card_object(card: &Card) -> String {
     let pane = &card.pane;
     format!(
         concat!(
-            "{{\"id\":{},\"session\":{},\"window\":{},\"name\":{},\"cmd\":{},\"active\":{},",
+            "{{\"id\":{},\"session\":{},\"name\":{},\"cmd\":{},\"active\":{},",
             "\"kind\":{},\"agent_id\":{},\"state\":{},\"age\":{},\"last\":{},\"prompt\":{},",
             "\"summary\":{},\"tree\":{}}}"
         ),
         json::string(&pane.id.qualified()),
         json::string(&pane.session),
-        json::string(&pane.window),
         json::string(&pane.name),
         json::string(&pane.cmd),
         pane.active,
@@ -385,11 +345,11 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{Card, Host, body, merge, next_event, order, panes, snapshot_event};
+    use crate::pane::Pane;
     use crate::peer::{HostName, PaneId};
     use crate::prompt::{Choice, Prompt};
     use crate::session::Kind;
-    use crate::session::status::{State, Status};
-    use crate::tmux::Pane;
+    use crate::session::status::State;
 
     /// The default `NOTIFY_STATES`, as most tests here have no reason to vary.
     fn notify() -> BTreeSet<State> {
@@ -404,26 +364,54 @@ mod tests {
         Pane {
             id: PaneId::new(host(), id).expect("a pane id"),
             session: "work".to_string(),
-            window: "1".to_string(),
             name: "editor".to_string(),
             cmd: cmd.to_string(),
             active: false,
         }
     }
 
-    fn status(state: State, age: u64) -> Status {
-        Status {
+    /// A card the way `tuios::card` builds one.
+    fn card(
+        id: &str,
+        cmd: &str,
+        state: Option<State>,
+        age: Option<u64>,
+        prompt: Option<Prompt>,
+    ) -> Card {
+        let kind = (cmd == "claude").then_some(Kind::Claude);
+        Card {
+            pane: pane(id, cmd),
+            kind,
+            agent_id: kind.map(|_| "abcd1234".to_string()),
             state,
-            age: Some(age),
+            age,
             last: String::new(),
+            prompt,
+            risk: None,
+            summary: None,
+            neutral: None,
+            tree: None,
         }
     }
 
     fn agent(id: &str, state: State, age: u64) -> Card {
-        Card::of(
-            pane(id, "claude"),
-            Some((Kind::Claude, "abcd1234".to_string(), status(state, age))),
-            None,
+        card(id, "claude", Some(state), Some(age), None)
+    }
+
+    /// A plain shell.
+    fn shell(id: &str) -> Card {
+        card(id, "sh", None, None, None)
+    }
+
+    /// A pane stopped on a question, as the inbox makes it blocked.
+    fn asking(id: &str, cmd: &str, prompt: Prompt) -> Card {
+        let agent = cmd == "claude";
+        card(
+            id,
+            cmd,
+            Some(State::Blocked),
+            agent.then_some(3_600),
+            Some(prompt),
         )
     }
 
@@ -443,42 +431,11 @@ mod tests {
 
     #[test]
     fn the_overview_contract_reads_its_own_complete_card() {
-        let mut card = Card::of(
-            pane("%1", "claude"),
-            Some((Kind::Claude, "abcd1234".into(), status(State::Waiting, 7))),
-            Some(question()),
-        );
-        card.risk = Some("confirm".into());
-        assert_eq!(Card::from_object(&super::card_object(&card)), Some(card));
-    }
-
-    // AYEAYE-49 — a prompt overrides the transcript-derived state, which
-    // would otherwise report `working` for a pane that is blocked: the worst
-    // thing to get wrong on a dashboard whose job is "who needs me", and the
-    // bug that motivated the prompt fixtures.
-    #[test]
-    fn a_prompt_makes_a_working_agent_blocked() {
-        let card = Card::of(
-            pane("%1", "claude"),
-            Some((
-                Kind::Claude,
-                "abcd1234".to_string(),
-                status(State::Working, 10),
-            )),
-            Some(question()),
-        );
-        assert_eq!(card.state, Some(State::Blocked));
-        assert_eq!(card.kind, Some(Kind::Claude));
-        assert_eq!(card.prompt, Some(question()));
-    }
-
-    // AYEAYE-49 — checked for every pane, not just resolved agents: anything
-    // can stop to ask, a shell included.
-    #[test]
-    fn a_prompt_blocks_a_plain_shell_too() {
-        let card = Card::of(pane("%1", "sh"), None, Some(question()));
-        assert_eq!(card.state, Some(State::Blocked));
-        assert_eq!(card.kind, None);
+        let mut full = asking("11111111-2222-3333-4444-555555555555", "claude", question());
+        full.state = Some(State::Waiting);
+        full.age = Some(7);
+        full.risk = Some("confirm".into());
+        assert_eq!(Card::from_object(&super::card_object(&full)), Some(full));
     }
 
     // AYEAYE-49 — the ordering: blocked first, then agents by recency, plain
@@ -487,18 +444,10 @@ mod tests {
     #[test]
     fn blocked_first_then_agents_by_recency_then_shells() {
         let mut cards = vec![
-            Card::of(pane("%0", "sh"), None, None),
+            shell("%0"),
             agent("%1", State::Waiting, 900),
             agent("%2", State::Working, 5),
-            Card::of(
-                pane("%3", "claude"),
-                Some((
-                    Kind::Claude,
-                    "abcd1234".to_string(),
-                    status(State::Working, 3_600),
-                )),
-                Some(question()),
-            ),
+            asking("%3", "claude", question()),
         ];
         order(&mut cards);
         assert_eq!(
@@ -513,7 +462,7 @@ mod tests {
     fn a_blocked_shell_outranks_a_fresh_agent() {
         let mut cards = vec![
             agent("%1", State::Working, 0),
-            Card::of(pane("%2", "sh"), None, Some(question())),
+            asking("%2", "sh", question()),
         ];
         order(&mut cards);
         assert_eq!(ids(&cards), ["desktop/%2", "desktop/%1"]);
@@ -524,16 +473,8 @@ mod tests {
     // read as just-spoke.
     #[test]
     fn an_ageless_agent_sorts_after_the_aged_and_before_the_shells() {
-        let gone = Card::of(
-            pane("%1", "claude"),
-            Some((Kind::Claude, "abcd1234".to_string(), Status::gone())),
-            None,
-        );
-        let mut cards = vec![
-            Card::of(pane("%0", "sh"), None, None),
-            gone,
-            agent("%2", State::Waiting, 90_000),
-        ];
+        let gone = card("%1", "claude", Some(State::Gone), None, None);
+        let mut cards = vec![shell("%0"), gone, agent("%2", State::Waiting, 90_000)];
         order(&mut cards);
         assert_eq!(ids(&cards), ["desktop/%2", "desktop/%1", "desktop/%0"]);
     }
@@ -543,8 +484,8 @@ mod tests {
     #[test]
     fn ties_keep_the_pane_lists_order() {
         let mut cards = vec![
-            Card::of(pane("%5", "sh"), None, None),
-            Card::of(pane("%2", "sh"), None, None),
+            shell("%5"),
+            shell("%2"),
             agent("%3", State::Waiting, 60),
             agent("%4", State::Waiting, 60),
         ];
@@ -563,14 +504,14 @@ mod tests {
     fn the_body_carries_every_field_the_daemon_sends() {
         let mut with_prompt = agent("%1", State::Waiting, 42);
         with_prompt.last = "done — two bugs".to_string();
-        let cards = vec![with_prompt, Card::of(pane("%0", "sh"), None, None)];
+        let cards = vec![with_prompt, shell("%0")];
         assert_eq!(
             body(&host(), &cards, true, &notify(), None),
             concat!(
                 r#"{"host":"desktop","panes":["#,
-                r#"{"id":"desktop/%1","session":"work","window":"1","name":"editor","cmd":"claude","active":false,"#,
+                r#"{"id":"desktop/%1","session":"work","name":"editor","cmd":"claude","active":false,"#,
                 r#""kind":"claude","agent_id":"abcd1234","state":"waiting","age":42,"last":"done — two bugs","prompt":null,"summary":null,"tree":null},"#,
-                r#"{"id":"desktop/%0","session":"work","window":"1","name":"editor","cmd":"sh","active":false,"#,
+                r#"{"id":"desktop/%0","session":"work","name":"editor","cmd":"sh","active":false,"#,
                 r#""kind":null,"agent_id":null,"state":null,"age":null,"last":"","prompt":null,"summary":null,"tree":null}"#,
                 r#"],"voice":true,"notify":["blocked","waiting"]}"#
             )
@@ -584,7 +525,7 @@ mod tests {
     // the field rides along on the card.
     #[test]
     fn a_blocked_card_carries_its_question() {
-        let cards = vec![Card::of(pane("%1", "sh"), None, Some(question()))];
+        let cards = vec![asking("%1", "sh", question())];
         let text = body(&host(), &cards, false, &notify(), None);
         assert!(
             text.contains(
@@ -609,18 +550,18 @@ mod tests {
                 label: "Yes".to_string(),
             }],
         };
-        let cards = vec![Card::of(pane("%1", "sh"), None, Some(voice_prompt))];
+        let cards = vec![asking("%1", "sh", voice_prompt)];
         let text = body(&host(), &cards, false, &notify(), None);
         assert!(text.contains(r#""risk":"voice""#), "{text}");
     }
 
-    // AYEAYE-49 — a tmux that could not be asked is an empty list carrying
+    // AYEAYE-49 — a TuiOS that could not be asked is an empty list carrying
     // the reason, never an empty list that reads as "nothing needs you".
     #[test]
     fn a_failed_look_says_so_rather_than_reading_as_nothing_needs_you() {
         assert_eq!(
-            body(&host(), &[], false, &notify(), Some("no tmux on PATH")),
-            r#"{"host":"desktop","panes":[],"voice":false,"notify":["blocked","waiting"],"error":"no tmux on PATH"}"#
+            body(&host(), &[], false, &notify(), Some("no tuios on PATH")),
+            r#"{"host":"desktop","panes":[],"voice":false,"notify":["blocked","waiting"],"error":"no tuios on PATH"}"#
         );
     }
 
@@ -692,7 +633,7 @@ mod tests {
 
     #[test]
     fn peer_merge_keeps_remote_risk_and_local_notify_policy() {
-        let mut remote = Card::of(pane("%2", "claude"), None, Some(question()));
+        let mut remote = asking("11111111-2222-3333-4444-555555555555", "sh", question());
         remote.risk = Some("confirm".into());
         let remote = Card::from_object(&super::card_object(&remote)).expect("a relayed card");
         let overview = merge(

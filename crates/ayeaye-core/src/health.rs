@@ -391,26 +391,12 @@ pub fn board(installed: bool, answered: Option<&str>) -> Verdict {
     }
 }
 
-/// The terminal multiplexer, without which nothing works.
-///
-/// Verified and never installed: the acceptance criterion is that setup prints
-/// the exact command for this platform, and `machine::packages` is what produces
-/// it. A missing tmux is a real failure and not an unknown — the question was
-/// answered, and the answer was no.
-pub fn tmux(present: bool) -> Verdict {
-    if present {
-        Verdict::Passed
-    } else {
-        Verdict::Failed
-    }
-}
-
-/// TuiOS: optional, so an absent one is `Skipped`; a present one that is not
+/// TuiOS is the backend, so an absent one is `Failed`; a present one that is not
 /// the pinned release is `Unknown` (the one mark that warns, and exits
 /// unfinished), because the pinned release is what ayeaye was written against.
 pub fn tuios(installed: bool, version: Option<&str>) -> Verdict {
     match (installed, version) {
-        (false, _) => Verdict::Skipped,
+        (false, _) => Verdict::Failed,
         (true, Some(found)) if found == crate::tuios::PINNED => Verdict::Passed,
         (true, _) => Verdict::Unknown,
     }
@@ -476,7 +462,7 @@ pub fn peer(expected: &str, body: Option<&str>) -> (Verdict, Option<String>) {
 mod tests {
     use super::{
         Check, Outcome, Report, Verdict, agents, backend, board, hosts, https, insecure_warning,
-        local, mesh, peer, service, service_claim, tmux, unauthenticated,
+        local, mesh, peer, service, service_claim, unauthenticated,
     };
 
     /// The captured probe output, reaching this crate the only way it may.
@@ -810,14 +796,6 @@ mod tests {
             "cliban is here and the app could not read it"
         );
         assert_eq!(board(true, None), Verdict::Unknown, "no answer at all");
-    }
-
-    // AYEAYE-62 — tmux is a real answer either way. The question was asked and
-    // answered, so a missing one is a failure and not an unknown.
-    #[test]
-    fn a_missing_multiplexer_is_a_failure_and_not_an_unknown() {
-        assert_eq!(tmux(true), Verdict::Passed);
-        assert_eq!(tmux(false), Verdict::Failed);
     }
 
     // AYEAYE-101 — the acceleration check went with candle. What replaced it is

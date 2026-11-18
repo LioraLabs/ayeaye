@@ -3,18 +3,13 @@
 //! The mapping is unit-tested in the core and the tail against files of its
 //! own in `src/transcript.rs`; what belongs here is the endpoint contract —
 //! which path the module owns, and what it answers when the chain below it
-//! has nothing. Both questions must be answerable on a machine with no tmux
+//! has nothing. Both questions must be answerable on a machine with no TuiOS
 //! and no agents, so both point every dependency at nowhere.
-
-// The harness is shared with the other test binaries and each of them uses a
-// different part of it; the `#![allow(dead_code)]` for that lives inside
-// `common` itself, so it is stated once rather than once per binary.
-mod common;
 
 use ayeaye::session::Agents;
 
 /// Settings pointed at nothing, for questions that are about paths.
-fn settings(what: &str) -> ayeaye::config::Settings {
+fn settings() -> ayeaye::config::Settings {
     let mut settings = ayeaye::config::Settings::resolve(
         &[],
         |_| None,
@@ -31,7 +26,6 @@ fn settings(what: &str) -> ayeaye::config::Settings {
         ayeaye_core::notify::wanted(ayeaye_core::notify::DEFAULT_STATES),
     )
     .expect("settings a test can drive");
-    settings.tmux = common::nowhere(what);
     settings.tuios =
         ayeaye::tuios::Tuios::spelled(&["/nonexistent/tuios"], std::time::Duration::from_secs(1));
     settings.agents = Agents::under("/nonexistent/home");
@@ -44,7 +38,7 @@ fn settings(what: &str) -> ayeaye::config::Settings {
 // route, because its body never ends.
 #[tokio::test]
 async fn the_module_owns_one_path_and_no_other() {
-    let settings = settings("transcript-paths");
+    let settings = settings();
     for path in [
         "/api/messages",
         "/api/message/",
@@ -72,7 +66,7 @@ async fn the_module_owns_one_path_and_no_other() {
 async fn the_stream_is_gated_and_a_sessionless_pane_is_the_daemons_404() {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    let mut settings = settings("transcript-stream");
+    let mut settings = settings();
     settings.port = 0;
     let listener = ayeaye::server::listen(&settings)
         .await
@@ -126,7 +120,7 @@ async fn the_stream_is_gated_and_a_sessionless_pane_is_the_daemons_404() {
 // the error text, and which link broke changes nothing it does.
 #[tokio::test]
 async fn a_message_nobody_can_have_is_the_daemons_404() {
-    let settings = settings("transcript-nobody");
+    let settings = settings();
     for query in [
         None,
         Some("pane=desktop/%25999"),

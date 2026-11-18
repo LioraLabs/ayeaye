@@ -3,7 +3,7 @@
 //! Every decision here comes from `ayeaye_core::agent` — which agents exist,
 //! what the session is called, what tuios is asked, and what
 //! each refusal says. What is left is the effects: reading a request body,
-//! looking at a directory, running tmux, and turning the answer into a status
+//! looking at a directory, running tuios, and turning the answer into a status
 //! and a body.
 //!
 //! Both endpoints are POSTs, which matters more than it looks: the CSRF gate in
@@ -17,7 +17,6 @@ use ayeaye_core::json;
 use ayeaye_core::peer::{HostName, Peer};
 
 use crate::config::Settings;
-use crate::tmux::Trouble;
 use crate::tuios::{self, Named};
 
 /// A status code and the body that goes with it.
@@ -85,7 +84,7 @@ pub async fn spawn(settings: &Settings, body: &[u8]) -> Answered {
         return Answered::refused(refused::EMPTY_TASK);
     }
 
-    let session = agent::session_name(dir, tmux_yaml(dir).await.as_deref());
+    let session = agent::session_name(dir);
     let started = match parent {
         None => {
             settings
@@ -101,7 +100,7 @@ pub async fn spawn(settings: &Settings, body: &[u8]) -> Answered {
             Named::Elsewhere(host) => {
                 return Answered::refused(refused::not_reachable_yet(&host));
             }
-            Named::Window(Ok(None)) | Named::NotWindow(..) | Named::Unroutable => {
+            Named::Window(Ok(None)) | Named::Unroutable => {
                 return Answered::refused(refused::NO_SUCH_PANE);
             }
         },
@@ -209,7 +208,7 @@ pub async fn start(settings: &Settings, body: &[u8]) -> Answered {
 
 /// Kill one pane, if it is a pane this server just listed.
 ///
-/// `{"pane": "desktop/%7"}`.
+/// `{"pane": "desktop/<window uuid>"}`.
 pub async fn kill(settings: &Settings, body: &[u8]) -> Answered {
     let Some(request) = Request::read(body) else {
         return Answered::refused(bad_request::BAD_JSON);
@@ -220,63 +219,16 @@ pub async fn kill(settings: &Settings, body: &[u8]) -> Answered {
 
     // The machine is read out of the id the client handed back, rather than out
     // of a second field beside it that could disagree with it.
-    let (host, id) = match tuios::resolve(settings, named).await {
-        Named::Unroutable => return Answered::refused(refused::NO_SUCH_PANE),
-        Named::Elsewhere(host) => return Answered::refused(refused::not_reachable_yet(&host)),
-        // Membership again: only a window tuios just listed is closed.
-        Named::Window(found) => {
-            return match found {
-                Err(trouble) => Answered::refused(trouble.to_string()),
-                Ok(None) => Answered::refused(refused::NO_SUCH_PANE),
-                Ok(Some(found)) => match settings.tuios.close(&found).await {
-                    Ok(()) => Answered::done(agent::killed_body()),
-                    Err(trouble) => {
-                        Answered::refused(refused::could_not_kill(&trouble.to_string()))
-                    }
-                },
-            };
-        }
-        Named::NotWindow(host, id) => (host, id),
-    };
-
-    // **Membership, not syntax.** `%1` is a well-formed pane id on every
-    // machine there is, so a check that the target merely *looks* like one
-    // leaves this endpoint a remote off-switch for every tmux the user runs —
-    // including the floating `_`-prefixed scratch panes the pane list
-    // deliberately hides, which are exactly what a caller would name to reach
-    // something the panel never offered. The defence is that the pane has to be
-    // one this server just listed, and it is the same defence `bin/ayeaye`'s
-    // `kill_pane` makes at `:1933`.
-    //
-    // A pane list that could not be read is **not** an empty pane list. The
-    // daemon cannot tell those apart and answers "no such pane" to both; here a
-    // tmux that could not be asked says so, because "there is no such pane" and
-    // "I could not look" are opposite answers — and only one of them means the
-    // pane is safe.
-    let listed = match settings.tmux.panes(&host).await {
-        Ok(listed) => listed,
-        Err(trouble) => return Answered::refused(trouble.to_string()),
-    };
-    // Compared on the pane half. The host half has already been answered, and
-    // answered better: `route` folds case the way DNS does, so `DESKTOP/%1` and
-    // `desktop/%1` reach the same peer — while these listed ids all carry that
-    // peer's name as the registry spells it. Comparing whole ids would refuse
-    // the shouted one as "no such pane" and make this layer disagree with the
-    // routing layer about how many machines there are.
-    if !listed.iter().any(|pane| pane.id.pane() == id.pane()) {
-        return Answered::refused(refused::NO_SUCH_PANE);
-    }
-
-    // The bare id, because that is what tmux understands — and it is the pane
-    // half of an id that was just found in tmux's own output, not a string the
-    // request supplied.
-    //
-    // tmux handles the cascade from here: the window dies with its last pane,
-    // and the session with its last window.
-    match settings.tmux.ask(&["kill-pane", "-t", id.pane()]).await {
-        Ok(_) => Answered::done(agent::killed_body()),
-        Err(Trouble::Refused(said)) => Answered::refused(refused::could_not_kill(&said)),
-        Err(trouble) => Answered::refused(refused::could_not_kill(&trouble.to_string())),
+    match tuios::resolve(settings, named).await {
+        Named::Unroutable => Answered::refused(refused::NO_SUCH_PANE),
+        Named::Elsewhere(host) => Answered::refused(refused::not_reachable_yet(&host)),
+        // Membership: only a window tuios just listed is closed.
+        Named::Window(Err(trouble)) => Answered::refused(trouble.to_string()),
+        Named::Window(Ok(None)) => Answered::refused(refused::NO_SUCH_PANE),
+        Named::Window(Ok(Some(found))) => match settings.tuios.close(&found).await {
+            Ok(()) => Answered::done(agent::killed_body()),
+            Err(trouble) => Answered::refused(refused::could_not_kill(&trouble.to_string())),
+        },
     }
 }
 
@@ -331,16 +283,6 @@ async fn is_dir(path: &str) -> bool {
         .await
         .map(|found| found.is_dir())
         .unwrap_or(false)
-}
-
-/// A project's `.tmux.yaml`, if it has one and we may read it.
-///
-/// Anything wrong with the file is no file: a project that does not name itself
-/// is named after its directory, which is also what happens when the name
-/// cannot be read. There is nothing here worth failing a spawn over.
-pub(crate) async fn tmux_yaml(dir: &str) -> Option<String> {
-    let path = std::path::Path::new(dir).join(".tmux.yaml");
-    tokio::fs::read_to_string(path).await.ok()
 }
 
 /// One request body, read as an object of strings.

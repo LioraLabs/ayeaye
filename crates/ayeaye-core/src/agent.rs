@@ -73,17 +73,9 @@ pub fn within_limit(prompt: &str) -> &str {
     }
 }
 
-/// What the tmux session for a project is called.
-///
-/// The `ftz`/`ftn` convention `bin/ayeaye` mirrors: the last path component,
-/// unless the project names itself in `.tmux.yaml`, with the two characters
-/// tmux reads as target separators folded to underscores.
-///
-/// The file's *text* is the argument rather than the path, so this stays a
-/// decision. Reading it is the shell's, and a project without one passes
-/// `None` — which is not the same as passing an empty file, though both end up
-/// at the directory's own name.
-pub fn session_name(dir: &str, tmux_yaml: Option<&str>) -> String {
+/// What the TuiOS session for a project is called: the last path component,
+/// with the characters TuiOS reads as separators folded to underscores.
+pub fn session_name(dir: &str) -> String {
     // Split on the separator rather than asking `std::path`: the daemon uses
     // `os.path.basename`, which is POSIX-only wherever it runs, and a path that
     // came out of a JSON body should not be read one way here and another way
@@ -93,19 +85,10 @@ pub fn session_name(dir: &str, tmux_yaml: Option<&str>) -> String {
         "" => "root",
         last => last,
     };
-    tmux_yaml
-        .and_then(declared_name)
-        .unwrap_or(from_dir)
-        .replace(SEPARATORS, "_")
+    from_dir.replace(SEPARATORS, "_")
 }
 
-/// The characters tmux reads as target separators, folded out of a session
-/// name.
-///
-/// A tmux target is `session:window.pane`, so a name carrying either of these
-/// cannot be typed at a tmux prompt as the session it names — `tmux attach -t
-/// work:9` attaches to window 9 of `work`. The name is something a person uses,
-/// and this keeps it usable. `bin/ayeaye:1403` folds only the dot.
+/// The characters folded out of a session name.
 ///
 /// **This is not what stops a project from reaching another project's session.**
 /// TuiOS gets the name as one `--session=` argv word, so nothing here can make
@@ -113,19 +96,6 @@ pub fn session_name(dir: &str, tmux_yaml: Option<&str>) -> String {
 /// it reads `HOST:SESSION` as another machine, so a name with a colon would
 /// start the agent somewhere else; the dot is folded as it always was.
 const SEPARATORS: &[char] = &[':', '.'];
-
-/// The `session_name:` a project declares, if it declares one.
-///
-/// The first such line and nothing else — this is not a YAML parser and must
-/// not become one. `bin/ayeaye` reads the file the same way, one line at a
-/// time, stopping at the first hit.
-fn declared_name(tmux_yaml: &str) -> Option<&str> {
-    tmux_yaml
-        .lines()
-        .find_map(|line| line.strip_prefix("session_name:"))
-        .map(str::trim)
-        .filter(|declared| !declared.is_empty())
-}
 
 /// Every run of whitespace becomes one space, and the ends lose theirs.
 ///
@@ -183,7 +153,7 @@ pub fn started_body(
 ///
 /// That it happened, and nothing about what is left. The panel re-reads the
 /// pane list afterwards, which is what makes "the panel reflects it" a fact
-/// about tmux rather than a claim made here.
+/// about TuiOS rather than a claim made here.
 pub fn killed_body() -> &'static str {
     r#"{"ok":true}"#
 }
@@ -240,13 +210,11 @@ pub mod refused {
     /// A delegated task with nothing to do.
     pub const EMPTY_TASK: &str = "a delegated agent needs a prompt: the task is empty";
 
-    /// tmux refused the kill, quoting what it said. `bin/ayeaye:1939` for a
-    /// tmux that could not be run at all, `:1941` for the empty-stderr
-    /// fallback, `:1942` for a tmux that ran and said no.
+    /// TuiOS refused the kill, quoting what it said.
     pub fn could_not_kill(said: &str) -> String {
         let said = said.trim();
         let said = if said.is_empty() {
-            "tmux refused the request"
+            "TuiOS refused the request"
         } else {
             said
         };
@@ -306,23 +274,22 @@ mod tests {
     // all along.
     #[test]
     fn a_project_is_named_the_way_the_daemon_names_it() {
-        assert_eq!(session_name("/home/alex/dev/ayeaye", None), "ayeaye");
+        assert_eq!(session_name("/home/alex/dev/ayeaye"), "ayeaye");
         // Trailing slashes are stripped first, however many there are.
-        assert_eq!(session_name("/home/alex/dev/ayeaye/", None), "ayeaye");
-        assert_eq!(session_name("/home/alex/dev/ayeaye///", None), "ayeaye");
-        // A dot is a pane separator to tmux, so it cannot be in the name.
-        assert_eq!(session_name("/home/alex/.config/nvim.d", None), "nvim_d");
+        assert_eq!(session_name("/home/alex/dev/ayeaye/"), "ayeaye");
+        assert_eq!(session_name("/home/alex/dev/ayeaye///"), "ayeaye");
+        // A dot is not kept in a session name.
+        assert_eq!(session_name("/home/alex/.config/nvim.d"), "nvim_d");
         // The root directory has no last component, and a session still needs
         // a name.
-        assert_eq!(session_name("/", None), "root");
-        assert_eq!(session_name("", None), "root");
+        assert_eq!(session_name("/"), "root");
+        assert_eq!(session_name(""), "root");
         // A relative path is still a path.
-        assert_eq!(session_name("ayeaye", None), "ayeaye");
+        assert_eq!(session_name("ayeaye"), "ayeaye");
     }
 
     // AYEAYE-51 — the fold, and what it is *for*. A session name is something a
-    // person types: `tmux attach -t work:9` attaches to window 9 of `work`, so
-    // a session nobody can name at a prompt is a session that is awkward to
+    // person types: a session nobody can name at a prompt is awkward to
     // reach outside this app. `bin/ayeaye:1403` folds the dot for the same
     // reason; the colon is folded here as well because it is the half of the
     // grammar that a person hits first.
@@ -338,53 +305,9 @@ mod tests {
     // two such directories share a session. Both are the user's own projects,
     // and the daemon has done this since it started folding the dot.
     #[test]
-    fn a_name_cannot_carry_a_character_tmux_reads_as_a_target_separator() {
-        assert_eq!(session_name("/dev/work:9", None), "work_9");
-        assert_eq!(session_name("/dev/a:b.c", None), "a_b_c");
-        assert_eq!(
-            session_name("/dev/proj", Some("session_name: work:9\n")),
-            "work_9",
-            "a project that names itself does not get to skip this"
-        );
-    }
-
-    // AYEAYE-51 — a project that names itself wins over its directory, which is
-    // what makes `ftz` and this app agree about where a project's windows go.
-    #[test]
-    fn a_project_that_names_itself_in_tmux_yaml_wins() {
-        let yaml = "windows:\n  - editor\nsession_name: work.bench\nroot: .\n";
-        assert_eq!(
-            session_name("/home/alex/dev/ayeaye", Some(yaml)),
-            "work_bench"
-        );
-        // Only at the start of a line, and only the first one.
-        assert_eq!(
-            session_name(
-                "/dev/proj",
-                Some("session_name: first\nsession_name: second\n")
-            ),
-            "first"
-        );
-        assert_eq!(
-            session_name("/dev/proj", Some("  session_name: indented\n")),
-            "proj",
-            "an indented key is not the key"
-        );
-        // A key with nothing after it leaves the directory's name standing,
-        // rather than naming the session the empty string.
-        assert_eq!(session_name("/dev/proj", Some("session_name:\n")), "proj");
-        assert_eq!(
-            session_name("/dev/proj", Some("   session_name:  \n")),
-            "proj"
-        );
-        assert_eq!(session_name("/dev/proj", Some("")), "proj");
-        // A file written on Windows, or by an editor that thinks it was. The
-        // carriage return is trimmed with the rest of the whitespace, as
-        // Python's `.strip()` trims it.
-        assert_eq!(
-            session_name("/dev/proj", Some("session_name: work\r\n")),
-            "work"
-        );
+    fn a_name_cannot_carry_a_character_tuios_reads_as_a_separator() {
+        assert_eq!(session_name("/dev/work:9"), "work_9");
+        assert_eq!(session_name("/dev/a:b.c"), "a_b_c");
     }
 
     // AYEAYE-51 — a prompt arrives from the network, so its length is somebody
@@ -440,11 +363,11 @@ mod tests {
             refused::could_not_kill("can't find pane: %99\n"),
             "could not kill pane: can't find pane: %99"
         );
-        // tmux that failed and said nothing still has to produce a sentence,
+        // A backend that failed and said nothing still has to produce a sentence,
         // or the panel shows "could not kill pane: " and trails off.
         assert_eq!(
             refused::could_not_kill("  \n"),
-            "could not kill pane: tmux refused the request"
+            "could not kill pane: TuiOS refused the request"
         );
     }
 
@@ -475,7 +398,7 @@ mod tests {
 
     // AYEAYE-51 — a kill says only that it happened. The panel re-reads the
     // pane list afterwards rather than being told what is left, which is what
-    // makes "the panel reflects it" a fact about tmux rather than a claim in
+    // makes "the panel reflects it" a fact about TuiOS rather than a claim in
     // this body.
     #[test]
     fn a_kill_answers_that_it_happened_and_nothing_else() {

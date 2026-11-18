@@ -18,7 +18,7 @@
 /// How far back a capture is worth reading.
 ///
 /// `bin/voice-dictate`'s `VOICE_CONTEXT_LINES`. The bound is here as well as in
-/// the capture the shell asks tmux for, so that a caller which handed over a
+/// the capture the shell asks TuiOS for, so that a caller which handed over a
 /// whole scrollback still gets the recent screen rather than the oldest 400
 /// characters of it.
 pub const LINES: usize = 40;
@@ -155,7 +155,7 @@ fn is_word_character(c: char) -> bool {
 mod tests {
     use super::{CHARS, LINES, on_screen};
 
-    /// A real capture, taken from a private `tmux -L` server running `ls` and
+    /// A real capture, taken from a terminal running `ls` and
     /// `grep` over this crate's own source.
     const LISTING: &str = include_str!("../../../tests/fixtures/pane-vocab/rust-source-listing");
 

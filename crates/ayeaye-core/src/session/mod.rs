@@ -1,23 +1,4 @@
-//! Which agent session is running in a pane — the half of that question that
-//! is text rather than machinery.
-//!
-//! A pane is an agent session because an agent is running in it, so the
-//! *process* is what settles it and the pane's text is only ever a fallback.
-//! That order is worth more than the subprocess it saves: a statusline marker
-//! outlives the session that printed it, so a pane whose agent has exited — or
-//! that was cleared and started again — reads through the marker alone as an
-//! agent, and as the wrong one. A process that is not there answers nothing.
-//!
-//! Nothing here opens a file or asks about a process. What lives here is
-//! everything that is decided rather than done: whether a pane is running an
-//! agent at all, whether a file the agent left behind is about the process
-//! asking, whether a name in a directory is the transcript being looked for.
-//! The shell above does the reading, in `ayeaye::session`, where a test can
-//! build a directory of its own rather than read the machine it runs on.
-//!
-//! `None` means "could not find out", never an error: this answers inside a
-//! request handler, and a pane whose session cannot be identified is an
-//! ordinary state of the world.
+//! Which agent session a pane is running: what is decided rather than read.
 
 pub mod claude;
 pub mod codex;
@@ -45,13 +26,10 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The agent a pane is running, by tmux's reckoning, or `None`.
-    ///
-    /// `pane_current_command` is the *foreground* process's name, which is what
-    /// makes this a live check rather than a historical one: a pane whose agent
-    /// has exited is back at a shell and answers here with nothing.
-    pub fn of(pane_current_command: &str) -> Option<Kind> {
-        match pane_current_command {
+    /// The agent a name says, or `None`: [`Kind::as_str`] read back, which is
+    /// how a relayed card's `kind` becomes a `Kind` again.
+    pub fn of(name: &str) -> Option<Kind> {
+        match name {
             "claude" => Some(Kind::Claude),
             "codex" => Some(Kind::Codex),
             _ => None,
@@ -115,7 +93,7 @@ pub fn session_body(session: Option<&Session>) -> String {
 mod tests {
     use super::{Kind, Session, session_body};
 
-    // AYEAYE-45 — a closed set: a pane running something else resolves to
+    // AYEAYE-45 — a closed set: a command that is not an agent resolves to
     // nothing rather than to a guess, and `sh` is what a pane whose agent has
     // exited is running.
     #[test]

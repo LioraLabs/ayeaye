@@ -558,11 +558,11 @@ let lastPick, session=null, focused=false;
 function syncTarget(){} function loadSession(){return new Promise(()=>{})}
 function renderComposer(){$('footer').hidden=mode==='ov'}
 function startStream(){} function stopStream(){} function pollPrompt(){}
-function renderTxAsk(){} function loadOverview(){} function autoFit(){} function releaseFit(){} function loadCrew(){}
+function renderTxAsk(){} function loadOverview(){} function loadCrew(){}
 $('#draft').focus=()=>{assert.equal($('footer').hidden,false);focused=true};
 globalThis.press=async()=>true;
 // Use globals because the shipped functions live outside this async check.
-Object.assign(globalThis,{session,syncTarget,loadSession,renderComposer,startStream,stopStream,pollPrompt,renderTxAsk,loadOverview,autoFit,releaseFit,loadCrew});
+Object.assign(globalThis,{session,syncTarget,loadSession,renderComposer,startStream,stopStream,pollPrompt,renderTxAsk,loadOverview,loadCrew});
 mode='ov'; sel='one'; $('footer').hidden=true;
 await answer({id:'two'},{key:'3',label:'Tell it what to do differently'});
 assert.equal(sel,'two');assert.equal(mode,'term');assert.equal(focused,true,'focus must not wait on session fetch');
@@ -672,13 +672,12 @@ fn every_state_draws_a_labelled_shape() {
         &format!("{esc}\nconst STATE_LABEL = {source}"),
         r#"
 const shape = s => stateGlyph(s).replace(/^<svg[^>]*>|<\/svg>$/g,'');
-for(const s of ['working','running','waiting','done','delegating','blocked','gone']){
+for(const s of ['working','waiting','done','blocked','gone']){
   const svg = stateGlyph(s);
   assert.match(svg, new RegExp(`role="img" aria-label="${STATE_LABEL[s]}"`), s);
   assert.ok(shape(s).length, s+' has a shape');
 }
-assert.equal(shape('working'), shape('running'), 'a tool call is still working');
-const meanings = ['blocked','working','waiting','done','delegating','gone'].map(shape);
+const meanings = ['blocked','working','waiting','done','gone'].map(shape);
 assert.equal(new Set(meanings).size, meanings.length, 'each meaning has its own shape');
 assert.equal(shape('done'), '<circle cx="6" cy="6" r="5" fill="currentColor"/>', 'done is the filled disc');
 assert.ok(!shape('gone').includes('<circle'), 'gone is not a disc or ring');

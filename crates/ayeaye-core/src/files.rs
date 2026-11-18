@@ -4,7 +4,7 @@
 //! *means* something in that trip lives here — what a reference is, which
 //! tracked file it names, what kind of file that is, and how much of it a
 //! preview may carry — as functions over text and bytes. Reading the tracked
-//! list, opening the file and asking tmux where the pane is are the shell's
+//! list, opening the file and asking TuiOS where the pane is are the shell's
 //! (`crates/ayeaye/src/files.rs`).
 //!
 //! The daemon this ports is `bin/ayeaye`'s `resolve_file_reference` and

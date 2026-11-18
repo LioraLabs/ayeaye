@@ -1,6 +1,6 @@
 //! Asking TuiOS.
 //!
-//! The same split as [`crate::tmux`]: this runs `tuios` and hands the text to
+//! The shell half of a split: this runs `tuios` and hands the text to
 //! `ayeaye_core::tuios`, which decides what it means.
 //!
 //! Every per-window verb names its session (`-s`): a bare window uuid only
@@ -13,7 +13,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ayeaye_core::agent::Agent as Spawnable;
-use ayeaye_core::peer::{HostName, PaneId};
 use ayeaye_core::tuios::{self as core, Agent, Attention, Peeked, Started};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::watch;
@@ -21,7 +20,7 @@ use tokio::sync::watch;
 use crate::command::{self, Failed};
 use crate::config::Settings;
 
-/// How long tuios gets to answer; the same five seconds tmux gets.
+/// How long tuios gets to answer.
 pub const LIMIT: Duration = Duration::from_secs(5);
 
 /// How long tuios waits for a started agent to reach its prompt.
@@ -42,8 +41,6 @@ pub enum Named {
     Unroutable,
     /// A machine that is not this one; its name.
     Elsewhere(String),
-    /// A pane on this machine that is not a TuiOS window (a tmux pane).
-    NotWindow(HostName, PaneId),
     /// A TuiOS window id on this machine, looked up in what tuios just listed.
     Window(Result<Option<Agent>, Trouble>),
 }
@@ -56,9 +53,6 @@ pub async fn resolve(settings: &Settings, qualified: &str) -> Named {
     };
     if !peer.is_here() {
         return Named::Elsewhere(peer.name().as_str().to_string());
-    }
-    if !core::is_window_id(id.pane()) {
-        return Named::NotWindow(peer.name().clone(), id);
     }
     Named::Window(settings.tuios.agent(id.pane()).await)
 }
