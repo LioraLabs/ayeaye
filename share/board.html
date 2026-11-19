@@ -28,6 +28,7 @@
     --ease:cubic-bezier(.3,.7,.4,1);
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none !important}
   html,body{height:100%}
   :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
   @media (prefers-reduced-motion: reduce){
@@ -216,6 +217,37 @@
   .iss.done .pri{color:var(--faint);border-color:var(--line);background:none}
   .iss.done::before{opacity:.35}
 
+  /* flow: the scoped board as one stacked bar, a run per status, so the
+     shape of the work reads before any column is scrolled to */
+  .flow{display:flex;gap:2px;height:5px;margin:0 2px 6px}
+  .flow i{display:block;min-width:4px;border-radius:3px;background:var(--line2);
+          transition:flex-grow .3s var(--ease)}
+  .flow i.in-progress{background:var(--green)}
+  .flow i.blocked{background:var(--orange)}
+  .flow i.in-review{background:var(--blue)}
+  .flow i.done{background:var(--green);opacity:.4}
+
+  /* what the board knows beyond the title: the PR, the plan, the blocker */
+  .badge.pr{font-family:var(--mono);letter-spacing:0}
+  .badge.pr.ready{color:var(--blue);border-color:rgba(139,164,176,.4);
+                  background:rgba(139,164,176,.08)}
+  .badge.pr.merged{color:var(--green);border-color:rgba(135,169,135,.35);
+                   background:rgba(135,169,135,.08)}
+  .badge.wait{color:var(--orange);border-color:rgba(182,146,123,.4);
+              background:rgba(182,146,123,.1)}
+  .plan{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+        font:10px var(--mono);color:var(--muted)}
+  .plan u{display:block;width:44px;height:4px;border-radius:2px;
+          background:var(--well);overflow:hidden;text-decoration:none}
+  .plan u i{display:block;height:100%;border-radius:2px;background:var(--blue)}
+  .plan.full u i{background:var(--green)}
+  #tbody > .plan{font-size:12px;margin:8px 0 2px}
+  #tbody > .plan u{width:120px;height:5px}
+  /* inside a milestone, every card's milestone chip says the same thing */
+  #mstickets .msb{display:none}
+  a.prlink{display:inline-flex;align-items:center;gap:6px;min-height:44px;
+           color:var(--blue);font:12px var(--mono);text-decoration:none}
+
   /* ---- ticket overlay ---------------------------------------------------- */
   #ticket{
     position:fixed;inset:0;display:none;flex-direction:column;
@@ -245,13 +277,15 @@
   #runbox{display:none;border:1px solid var(--line);border-radius:var(--r-l);
           background:var(--panel2);padding:12px;margin:10px 0}
   #runbox.show{display:block}
-  #agents{display:flex;gap:8px;margin-bottom:10px}
-  #agents button{
+  #agents,#acts{display:flex;gap:8px;margin-bottom:10px}
+  #acts{margin:12px 0 4px}
+  #acts button.hint::after{content:'•';margin-left:5px;color:var(--green)}
+  #agents button,#acts button{
     flex:1;min-height:44px;padding:9px;border:1px solid var(--line);
     border-radius:var(--r-m);background:var(--well);color:var(--muted);
     font-size:13px;font-weight:550;
   }
-  #agents button.sel{border-color:rgba(135,169,135,.45);color:var(--green);
+  #agents button.sel,#acts button.sel{border-color:rgba(135,169,135,.45);color:var(--green);
                      background:rgba(135,169,135,.08)}
   #rq{
     width:100%;min-height:44px;padding:10px 14px;margin-bottom:6px;
@@ -575,6 +609,25 @@ const STATUSES = [
   ['in-review','in review'], ['backlog','backlog'], ['done','done'],
 ];
 
+// `{done,total}` as a small bar and a count; nothing for a ticket with no plan.
+function planHtml(p){
+  if(!p || !p.total) return '';
+  const done = Math.min(p.done||0, p.total);
+  return '<span class="plan'+(done>=p.total?' full':'')+'">'+
+    '<u><i style="width:'+Math.round(100*done/p.total)+'%"></i></u>'+
+    done+'/'+p.total+'</span>';
+}
+
+// The blockers of `x` that are still open. One the board cannot see (another
+// project, archived) counts as open: saying nothing would read as "clear".
+function openBlockers(x){
+  return (x.relations||[]).filter(r=> r.type==='blocked_by').map(r=> r.target)
+    .filter(k=>{
+      const b = data.issues.find(i=> i.key===k);
+      return !b || b.status!=='done';
+    });
+}
+
 function issueRow(x){
   const el = document.createElement('button');
   el.type = 'button';
@@ -584,10 +637,19 @@ function issueRow(x){
   if(x.priority && x.priority!=='none')
     tags.push('<span class="pri '+escH(x.priority)+'">'+
               escH(x.priority)+'</span>');
+  if(x.status!=='done'){
+    const waits = openBlockers(x);
+    if(waits.length)
+      tags.push('<span class="badge wait">waits on '+escH(waits.join(', '))+'</span>');
+  }
+  if(x.pr && x.pr.state)
+    tags.push('<span class="badge pr '+escH(x.pr.state)+'">#'+
+              escH(String(x.pr.number))+' '+escH(x.pr.state)+'</span>');
+  if(x.plan && x.status!=='done') tags.push(planHtml(x.plan));
   (x.labels||[]).slice(0,2).forEach(l=>
     tags.push('<span class="badge">'+escH(l)+'</span>'));
   if(x.milestone && !msSel)
-    tags.push('<span class="badge">'+escH(x.milestone)+'</span>');
+    tags.push('<span class="badge msb">'+escH(x.milestone)+'</span>');
   el.innerHTML = '<div class="key">'+escH(x.key)+'</div>'+
     '<div class="title"></div>'+
     (tags.length ? '<div class="tags">'+tags.join('')+'</div>' : '');
@@ -610,8 +672,32 @@ function renderIssues(box){
     b.textContent = msSel.name+' ×';
     b.onclick = ()=>{ msSel = null; render(); };
     head.appendChild(b);
+    // The narrowed board is also the way in to the milestone itself.
+    const o = document.createElement('button');
+    o.id = 'msopen'; o.className = 'on'; o.style.marginLeft = '0';
+    o.textContent = 'open ▸';
+    o.onclick = ()=>{ location.hash =
+      'ms='+msSel.project+'/'+encodeURIComponent(msSel.name); };
+    head.appendChild(o);
   }
   box.appendChild(head);
+
+  if(iss.length){
+    const flow = document.createElement('div');
+    flow.className = 'flow';
+    const said = [];
+    STATUSES.forEach(([st, label])=>{
+      const n = iss.filter(x=> x.status===st).length;
+      if(!n) return;
+      const run = document.createElement('i');
+      run.className = st; run.style.flexGrow = n;
+      flow.appendChild(run);
+      said.push(n+' '+label);
+    });
+    flow.setAttribute('role', 'img');
+    flow.setAttribute('aria-label', said.join(', '));
+    box.appendChild(flow);
+  }
 
   // Kanban: one snap-scrollable column per status with issues in it.
   const cols = document.createElement('div');
@@ -685,39 +771,147 @@ async function showTicket(key){
       ? '<span class="pri '+escH(d.priority)+'">'+escH(d.priority)+'</span>' : '')+
     '</div>'+
     '<h1 class="title"></h1>'+
+    planHtml(d.plan)+
     meta.map(t=>'<div class="metarow">'+escH(t)+'</div>').join('')+
     ((d.relations||[]).length
       ? '<div class="metarow">'+d.relations.map(r=>
           escH(r.type)+' <button type="button" class="rel" data-k="'+
           escH(r.target)+'">'+escH(r.target)+'</button>').join(' · ')+'</div>'
       : '')+
-    '<div id="tmsg"></div>'+
-    '<div id="runbox">'+
-      '<div id="agents">'+
-        '<button data-a="claude" class="sel">claude</button>'+
-        '<button data-a="codex">codex</button>'+
-      '</div>'+
-      '<input id="rq" placeholder="project directory…" '+
-        'aria-label="filter project directories" autocomplete="off" '+
-        'spellcheck="false">'+
-      '<div id="rlist"></div>'+
-    '</div>'+
+    (d.pr && /^https?:\/\//.test(d.pr.url||'')
+      ? '<div><a class="prlink" target="_blank" rel="noopener" href="'+
+        escH(d.pr.url)+'"><span class="badge pr '+escH(d.pr.state||'')+'">#'+
+        escH(String(d.pr.number))+' '+escH(d.pr.state||'')+'</span>→ '+
+        escH(d.pr.target||'')+' ↗</a></div>'
+      : '')+
+    RUNBOX+
     '<div class="mdb">'+
       (d.description ? linkKeys(md(d.description))
                      : '<p style="color:var(--faint)">no description</p>')+
     '</div>';
+  d.label = d.key; d.prompt = ()=> runPrompt(d);
+  $('#trun').hidden = false;
   b.querySelector('h1.title').textContent = d.title;
   b.querySelectorAll('.rel').forEach(el=>
     el.onclick = ()=>{ location.hash = el.dataset.k; });
-  b.querySelectorAll('#agents button').forEach(el=>
+  wireRunbox(b);
+  b.scrollTop = 0;
+}
+
+// The run picker both views share: which agent, then which checkout.
+const RUNBOX =
+  '<div id="tmsg"></div>'+
+  '<div id="runbox">'+
+    '<div id="agents">'+
+      '<button data-a="claude">claude</button>'+
+      '<button data-a="codex">codex</button>'+
+    '</div>'+
+    '<input id="rq" placeholder="project directory…" '+
+      'aria-label="filter project directories" autocomplete="off" '+
+      'spellcheck="false">'+
+    '<div id="rlist"></div>'+
+  '</div>';
+
+function wireRunbox(b){
+  b.querySelectorAll('#agents button').forEach(el=>{
+    el.classList.toggle('sel', el.dataset.a===agent);
     el.onclick = ()=>{
       agent = el.dataset.a;
       b.querySelectorAll('#agents button').forEach(x=>
         x.classList.toggle('sel', x===el));
-    });
+    };
+  });
   $('#rq').addEventListener('input', ()=>{
     clearTimeout(window._rqT);
     window._rqT = setTimeout(loadRunDirs, 150);
+  });
+}
+
+// ---- milestone -------------------------------------------------------------
+// A milestone moves through four hands: explored into a design, scoped into
+// tickets, completed by a conductor, and recovered when that was interrupted.
+const ACTS = [
+  ['explore', 'explore-feature'], ['scope', 'scope-milestone'],
+  ['complete', 'complete-milestone'], ['recover', 'recover-milestone'],
+];
+
+// Which of those a milestone is waiting for, read off the board alone. It is
+// a suggestion: the other three stay one tap away. Anything already in flight
+// suggests recover, because recovery only diagnoses, and starting a second
+// conductor on a milestone that has one is the mistake worth designing out.
+function msPhase(m, mine){
+  if(m.status !== 'open') return {act:null, why:'this milestone is '+m.status};
+  if(!mine.length)
+    return {act:'scope', why:'no tickets yet, so it is waiting to be sliced'};
+  if(mine.every(x=> x.status==='done'))
+    return {act:'complete',
+            why:'every ticket is done; what is left is the milestone PR'};
+  if(!mine.some(x=> x.status!=='backlog' || x.pr))
+    return {act:'complete', why:'sliced and untouched, so it is ready to run'};
+  return {act:'recover',
+          why:'already in flight, so find where it stands before resuming'};
+}
+
+function msPrompt(m, act){
+  const skill = ACTS.find(a=> a[0]===act)[1];
+  return 'Use the cliban-flow:'+skill+' skill on milestone '+
+    JSON.stringify(m.name)+' of cliban project '+m.project+'. '+
+    'Load the skill first and follow it exactly.'+
+    (act==='explore' ? ' The milestone already exists: its description is '+
+      'the current design, and this is a second look at it.' : '');
+}
+
+function showMilestone(project, name){
+  const m = data && data.milestones.find(x=>
+    x.project===project && x.name===name);
+  $('#ticket').classList.add('show');
+  const b = $('#tbody');
+  ticket = null;
+  if(!m){
+    $('#trun').hidden = true;
+    b.innerHTML = '<div class="note">no such milestone on the board</div>';
+    return;
+  }
+  const mine = data.issues.filter(x=>
+    x.milestone===m.name && projOf(x.key)===m.project);
+  const done = mine.filter(x=> x.status==='done').length;
+  const phase = msPhase(m, mine);
+  let act = phase.act;
+  ticket = {label: m.name, prompt: ()=> msPrompt(m, act)};
+  $('#trun').hidden = !phase.act;
+  b.innerHTML =
+    '<div class="keyline"><span class="key">'+escH(m.project)+'</span>'+
+    '<span class="st '+(m.status==='open'?'in-progress':'backlog')+'"><i></i>'+
+      escH(m.status)+'</span>'+
+    (m.target_date ? '<span class="key">→ '+escH(m.target_date)+'</span>' : '')+
+    '</div>'+
+    '<h1 class="title"></h1>'+
+    planHtml({done, total: mine.length})+
+    '<div class="metarow">'+escH(phase.why)+'</div>'+
+    (phase.act
+      ? '<div id="acts">'+ACTS.map(([a])=>
+          '<button type="button" data-act="'+a+'" class="'+
+          (a===act?'sel hint':'')+'">'+a+'</button>').join('')+'</div>'
+      : '')+
+    RUNBOX+
+    '<div id="mstickets"></div>';
+  b.querySelector('h1.title').textContent = m.name;
+  b.querySelectorAll('#acts button').forEach(el=>
+    el.onclick = ()=>{
+      act = el.dataset.act;
+      b.querySelectorAll('#acts button').forEach(x=>
+        x.classList.toggle('sel', x===el));
+    });
+  wireRunbox(b);
+  const list = $('#mstickets');
+  STATUSES.forEach(([st, label])=>{
+    const group = mine.filter(x=> x.status===st);
+    if(!group.length) return;
+    const h = document.createElement('div');
+    h.className = 'sect';
+    h.innerHTML = escH(label)+' <span class="n">· '+group.length+'</span>';
+    list.appendChild(h);
+    group.forEach(x=> list.appendChild(issueRow(x)));
   });
   b.scrollTop = 0;
 }
@@ -779,12 +973,12 @@ async function runTicket(p){
   try{
     const r = await fetch('/api/spawn', {method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({dir:p.dir, agent, prompt: runPrompt(ticket)})});
+      body: JSON.stringify({dir:p.dir, agent, prompt: ticket.prompt()})});
     const d = await r.json();
     if(d.error) return tmsg(d.error, true);
     $('#runbox').classList.remove('show');
     $('#trun').textContent = '▶ run';
-    tmsg(escH(agent+' is on '+ticket.key+' · new '+d.created+' in '+
+    tmsg(escH(agent+' is on '+ticket.label+' · new '+d.created+' in '+
               d.session+' · ')+'<a href="/?pane='+encodeURIComponent(d.pane)+'#work">open conversation →</a>', false, true);
   }catch(e){ tmsg('spawn failed: '+e.message, true); }
 }
@@ -802,7 +996,10 @@ $('#tback').onclick = ()=>{
 // The phone back button should close a ticket, so tickets live in the hash.
 function route(){
   const key = location.hash.replace(/^#/,'');
-  if(KEY_RE.test(key)) showTicket(key); else hideTicket();
+  const ms = /^ms=([^/]+)\/(.+)$/.exec(key);
+  if(ms) showMilestone(ms[1], decodeURIComponent(ms[2]));
+  else if(KEY_RE.test(key)) showTicket(key);
+  else hideTicket();
 }
 window.addEventListener('hashchange', route);
 
