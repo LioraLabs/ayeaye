@@ -520,6 +520,7 @@ printf '%s' "$status"
         let message = notify::Message {
             title: "agent needs you".to_string(),
             body: "Choose one".to_string(),
+            pane: "desktop/%1".to_string(),
             priority: 4,
         };
         let store = Arc::new(std::sync::Mutex::new(store));
@@ -607,6 +608,7 @@ printf 410
                     &notify::Message {
                         title: "title".to_string(),
                         body: "body".to_string(),
+                        pane: "desktop/%1".to_string(),
                         priority: 3,
                     },
                     &program,

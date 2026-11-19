@@ -94,7 +94,7 @@ fn the_service_worker_always_notifies_and_clicks_back_into_the_app() {
         "showNotification",
         "addEventListener('notificationclick'",
         ".focus()",
-        "clients.openWindow('/')",
+        "clients.openWindow(url)",
     ] {
         assert!(worker.contains(required), "worker is missing {required:?}");
     }
@@ -716,4 +716,16 @@ assert.equal(prHref('https://git.gilbert.haus/o/r/pulls/3'),
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+}
+
+#[test]
+fn notification_taps_open_the_target_conversation() {
+    let status = std::process::Command::new("node")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/notification-navigation.mjs"
+        ))
+        .status()
+        .expect("Node runs the shipped notification navigation");
+    assert!(status.success());
 }

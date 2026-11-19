@@ -133,7 +133,22 @@ impl Card {
                 .and_then(json::Value::text)
                 .map(str::to_owned),
             neutral: None,
-            tree: None,
+            // Only the parent, which the notification watcher reads to stay quiet about children.
+            tree: value
+                .get("tree")
+                .and_then(|tree| tree.get("parent"))
+                .and_then(|parent| {
+                    Some(crate::hierarchy::Kin {
+                        id: parent.get("id")?.text()?.to_owned(),
+                        session: parent.get("session")?.text()?.to_owned(),
+                        window: parent.get("window")?.text()?.to_owned(),
+                        gone: matches!(parent.get("gone")?, json::Value::Bool(true)),
+                    })
+                })
+                .map(|parent| crate::hierarchy::Place {
+                    parent: Some(parent),
+                    ..Default::default()
+                }),
         })
     }
 }
@@ -296,7 +311,7 @@ pub fn next_event(previous: &mut String, next: String) -> String {
 
 /// One card, in the daemon's field order: the pane's own fields first, then
 /// what is known about it, `null` where nothing is.
-fn card_object(card: &Card) -> String {
+pub(crate) fn card_object(card: &Card) -> String {
     let pane = &card.pane;
     format!(
         concat!(

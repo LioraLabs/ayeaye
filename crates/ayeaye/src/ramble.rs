@@ -87,6 +87,8 @@ pub async fn keep(settings: Arc<AppSettings>, dir: &Path, raw: &str) -> Result<S
                 title: "ramble draft".into(),
                 body,
                 priority: 3,
+                // No conversation behind a ramble: a tap opens the app.
+                pane: String::new(),
             },
         )
         .await;

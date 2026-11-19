@@ -104,7 +104,13 @@ pub fn changes<'cards>(
         // A finished turn is news wherever a waiting one is.
         let news = wanted.contains(&key.state)
             || (key.state.turn_is_yours() && wanted.contains(&State::Waiting));
-        if seen.get(&id).is_some_and(|was| *was != key) && news {
+        // A child agent reports to its parent, not to you; an orphan reports to you.
+        let child = card
+            .tree
+            .as_ref()
+            .and_then(|place| place.parent.as_ref())
+            .is_some_and(|parent| !parent.gone);
+        if seen.get(&id).is_some_and(|was| *was != key) && news && !child {
             fresh.push(card);
         }
         current.insert(id, key);
@@ -121,6 +127,8 @@ pub struct Message {
     pub body: String,
     /// Message priority for the service worker.
     pub priority: u8,
+    /// Host-qualified pane to open when the notification is tapped.
+    pub pane: String,
 }
 
 /// How each state reads once it is the thing that just happened.
@@ -182,16 +190,18 @@ pub fn message(card: &Card) -> Message {
         title: format!("{} {}", pane.subject(agent), said),
         body,
         priority,
+        pane: pane.id.qualified(),
     }
 }
 
 /// The JSON the service worker receives.
 pub fn payload(message: &Message) -> String {
     format!(
-        "{{\"title\":{},\"body\":{},\"priority\":{}}}",
+        "{{\"title\":{},\"body\":{},\"priority\":{},\"pane\":{}}}",
         json::string(&message.title),
         json::string(&message.body),
         message.priority,
+        json::string(&message.pane),
     )
 }
 
@@ -289,6 +299,34 @@ mod tests {
     }
 
     #[test]
+    fn a_child_agent_is_quiet_until_its_parent_is_gone() {
+        // Relayed cards need a TuiOS window id, not a tmux `%N`.
+        const UUID: &str = "11111111-2222-3333-4444-555555555555";
+        let child = |gone| {
+            let mut card = card(UUID, Some(State::Waiting), None);
+            card.tree = Some(crate::hierarchy::Place {
+                parent: Some(crate::hierarchy::Kin {
+                    id: "desktop/%0".into(),
+                    session: "ppu-toys".into(),
+                    window: "%0".into(),
+                    gone,
+                }),
+                ..Default::default()
+            });
+            // Relayed from a spoke, the parent survives the round trip.
+            Card::from_object(&crate::overview::card_object(&card)).expect("a relayed card")
+        };
+        let wanted = wanted(DEFAULT_STATES);
+        let (_, seen) = changes(
+            &[card(UUID, Some(State::Working), None)],
+            &Seen::new(),
+            &wanted,
+        );
+        assert!(changes(&[child(false)], &seen, &wanted).0.is_empty());
+        assert_eq!(changes(&[child(true)], &seen, &wanted).0.len(), 1);
+    }
+
+    #[test]
     fn a_finished_turn_notifies_like_a_waiting_one() {
         assert_eq!(
             sweep(&[plain(State::Working), plain(State::Done)]),
@@ -347,12 +385,7 @@ mod tests {
                 plain(State::Working),
                 plain(State::Waiting),
             ]),
-            [
-                vec![],
-                vec![State::Waiting],
-                vec![],
-                vec![State::Waiting]
-            ]
+            [vec![], vec![State::Waiting], vec![], vec![State::Waiting]]
         );
     }
 
@@ -520,6 +553,7 @@ mod tests {
         assert_eq!(said.title, "claude tests in ppu-toys finished its turn");
         assert_eq!(said.body, "done — two bugs, both in the lexer");
         assert_eq!(said.priority, 3);
+        assert_eq!(said.pane, "desktop/%1");
 
         let silent = card("%1", Some(State::Waiting), None);
         assert_eq!(message(&silent).body, "is waiting for you");
@@ -532,10 +566,11 @@ mod tests {
             title: "agent needs you".to_string(),
             body: "Choose one".to_string(),
             priority: 4,
+            pane: "workmac/%1".to_string(),
         };
         assert_eq!(
             payload(&message),
-            r#"{"title":"agent needs you","body":"Choose one","priority":4}"#
+            r#"{"title":"agent needs you","body":"Choose one","priority":4,"pane":"workmac/%1"}"#
         );
     }
 
