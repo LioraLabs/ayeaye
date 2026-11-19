@@ -2682,6 +2682,41 @@ async fn spawning_starts_a_tuios_agent_with_the_prompt_after_the_dashes() {
     );
 }
 
+/// tuios holds a Claude's children to the mode on its command line, so a
+/// started Claude names the `defaultMode` its settings give it (AYEAYE-208).
+#[tokio::test]
+async fn a_spawned_claude_names_its_settings_default_mode() {
+    let settings = scratch().join("claude-settings-208.json");
+    std::fs::write(&settings, r#"{"permissions":{"defaultMode":"auto"}}"#).expect("settings");
+    let (server, log) = server_on_fake_tuios_with("spawn-mode", |s| {
+        s.tuios.claude_settings = settings.clone();
+    })
+    .await;
+    let dir = project_dir("ayeaye-spawn-mode");
+    let answer = server
+        .post_as_us("/api/spawn", &spawn_body(&dir, r#","prompt":"go""#))
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    assert!(
+        tuios_was_asked(
+            &log,
+            &[
+                "start-agent",
+                "claude",
+                "--session=ayeaye-spawn-mode",
+                &format!("--cwd={dir}"),
+                "--permission-mode=auto",
+                "--ready-timeout=20000",
+                "--json",
+                "--",
+                "go"
+            ]
+        ),
+        "{:?}",
+        tuios_calls(&log)
+    );
+}
+
 #[tokio::test]
 async fn a_blocked_start_is_still_a_pane_and_says_what_it_waits_on() {
     let (server, _) = server_on_fake_tuios("spawn-blocked").await;

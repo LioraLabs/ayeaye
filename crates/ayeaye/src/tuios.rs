@@ -42,6 +42,19 @@ fn ready_timeout() -> String {
     format!("--ready-timeout={}", READY_TIMEOUT.as_millis())
 }
 
+/// The `--permission-mode` a bare Claude would take from `settings`, its
+/// `defaultMode`.
+///
+/// tuios judges an agent pane's mode by its command line alone, so a Claude
+/// started without the flag counts as asking first, whatever `defaultMode`
+/// says, and is refused when it starts a child in its real mode (AYEAYE-208).
+/// shortcut: user settings only, not a project's `.claude/settings*.json`; drop once tuios reads defaultMode.
+fn mode_flag(settings: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(settings).ok()?;
+    let mode = value.pointer("/permissions/defaultMode")?.as_str()?;
+    (!mode.is_empty()).then(|| format!("--permission-mode={mode}"))
+}
+
 /// What a qualified pane id names, as far as this host's TuiOS is concerned.
 #[expect(
     clippy::large_enum_variant,
@@ -82,6 +95,9 @@ pub struct Tuios {
     pub fits: Arc<crate::fit::Fits>,
     /// Where claude transcripts are, for a question the screen lost.
     transcripts: crate::session::Agents,
+    /// The user's Claude Code settings, whose `defaultMode` a started Claude
+    /// is given as a flag.
+    pub claude_settings: std::path::PathBuf,
 }
 
 /// Everything the board needs from TuiOS, read together.
@@ -152,6 +168,8 @@ impl Tuios {
             tasks: Arc::default(),
             fits: Arc::default(),
             transcripts: crate::session::Agents::here(),
+            claude_settings: std::path::Path::new(&std::env::var("HOME").unwrap_or_default())
+                .join(".claude/settings.json"),
         }
     }
 
@@ -165,6 +183,7 @@ impl Tuios {
             tasks: Arc::default(),
             fits: Arc::default(),
             transcripts: crate::session::Agents::under("/nonexistent"),
+            claude_settings: "/nonexistent/settings.json".into(),
         }
     }
 
@@ -556,6 +575,13 @@ exit $status";
         if let Some(task) = task {
             args.insert(4, format!("--task={task}"));
         }
+        if agent.name() == "claude"
+            && let Some(flag) = std::fs::read_to_string(&self.claude_settings)
+                .ok()
+                .and_then(|text| mode_flag(&text))
+        {
+            args.insert(4, flag);
+        }
         if !prompt.is_empty() {
             args.extend(["--".to_string(), prompt.to_string()]);
         }
@@ -705,5 +731,21 @@ impl fmt::Display for Trouble {
             Trouble::Refused(said) => write!(out, "tuios: {}", said.trim()),
             Trouble::Unreadable(why) => write!(out, "tuios: unreadable answer: {why}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mode_flag;
+
+    #[test]
+    fn mode_flag_is_the_settings_default_mode() {
+        assert_eq!(
+            mode_flag(r#"{"permissions":{"defaultMode":"auto","allow":[]}}"#).as_deref(),
+            Some("--permission-mode=auto")
+        );
+        assert_eq!(mode_flag(r#"{"permissions":{"allow":[]}}"#), None);
+        assert_eq!(mode_flag(r#"{"permissions":{"defaultMode":""}}"#), None);
+        assert_eq!(mode_flag("not json"), None);
     }
 }
