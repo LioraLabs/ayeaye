@@ -9,6 +9,7 @@ the workflow contract that governs where each artifact lands is the
 - **Key policy:** everywhere (dispatcher branches and commits carry keys; source code, comments, tests, and docs do not)
 - **Workspace convention:** dispatcher-managed worktree at `.worktrees/<git_branch_name>`
 - **Reviewer:** none — general-purpose agent with the inline brief
+- **Forge:** gitea remote=agents repo=lioralabs/ayeaye login=agents
 
 ## Where artifacts live
 
