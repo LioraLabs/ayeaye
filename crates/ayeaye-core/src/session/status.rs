@@ -3,7 +3,8 @@
 //!
 //! The question behind every state is who the agent is waiting on. You:
 //! [`State::Waiting`] or [`State::Done`]. Itself: [`State::Working`]. Its own
-//! child agents: [`State::Delegating`].
+//! child agents: [`State::Delegating`]. Its own background tool calls:
+//! [`State::Toolbound`].
 //!
 //! There is deliberately no state for "quiet for a while". How long it has
 //! been quiet is what `age` is, and the card carries it next to the state: an
@@ -26,6 +27,10 @@ pub enum State {
     /// Finished its own turn while a child agent in the TuiOS tree still works
     /// (or is blocked): the orchestrator is waiting on its delegates, not you.
     Delegating,
+    /// Finished its own turn while a background tool call it started (a shell,
+    /// a subagent) still runs: it will pick the turn back up itself. A busy
+    /// child pane outranks this: such a card is [`State::Delegating`].
+    Toolbound,
     /// Stopped at a prompt.
     Blocked,
     /// The agent could not be read. Distinct from working and from blocked,
@@ -47,6 +52,7 @@ impl State {
             State::Waiting => "waiting",
             State::Done => "done",
             State::Delegating => "delegating",
+            State::Toolbound => "toolbound",
             State::Blocked => "blocked",
             State::Gone => "gone",
         }
@@ -63,6 +69,7 @@ impl State {
             "waiting" => Some(State::Waiting),
             "done" => Some(State::Done),
             "delegating" => Some(State::Delegating),
+            "toolbound" => Some(State::Toolbound),
             "blocked" => Some(State::Blocked),
             "gone" => Some(State::Gone),
             _ => None,
@@ -164,6 +171,7 @@ mod tests {
             State::Waiting,
             State::Done,
             State::Delegating,
+            State::Toolbound,
             State::Blocked,
             State::Gone,
         ] {

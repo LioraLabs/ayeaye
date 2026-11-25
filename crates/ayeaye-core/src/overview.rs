@@ -163,8 +163,8 @@ const AGELESS: u64 = 1 << 30;
 ///
 /// A stable sort, so ties keep the pane list's own order — which is TuiOS's,
 /// and the same twice running.
-/// A done agent whose child (in the TuiOS tree) is still working, blocked or
-/// itself delegating is [`State::Delegating`]: an orchestrator waiting on its
+/// A done or toolbound agent whose child (in the TuiOS tree) is still
+/// working, blocked, toolbound or itself delegating is [`State::Delegating`]: an orchestrator waiting on its
 /// delegates has not handed you the turn. Repeated so a busy grandchild lifts
 /// its whole chain; [`crate::hierarchy::DEPTH`] bounds it.
 pub fn delegating(cards: &mut [Card]) {
@@ -174,14 +174,16 @@ pub fn delegating(cards: &mut [Card]) {
             .filter(|c| {
                 matches!(
                     c.state,
-                    Some(State::Working | State::Blocked | State::Delegating)
+                    Some(State::Working | State::Blocked | State::Delegating | State::Toolbound)
                 )
             })
             .filter_map(|c| c.tree.as_ref()?.parent.as_ref().map(|p| p.id.clone()))
             .collect();
         let mut changed = false;
         for card in cards.iter_mut() {
-            if card.state == Some(State::Done) && busy.contains(&card.pane.id.qualified()) {
+            if matches!(card.state, Some(State::Done | State::Toolbound))
+                && busy.contains(&card.pane.id.qualified())
+            {
                 card.state = Some(State::Delegating);
                 changed = true;
             }
@@ -493,8 +495,16 @@ mod tests {
         let leaf = child_of("11111111-0000-0000-0000-000000000003", State::Working, &mid);
         let idle = agent("11111111-0000-0000-0000-000000000004", State::Done, 0);
         let quiet = child_of("11111111-0000-0000-0000-000000000005", State::Done, &idle);
+        // Child panes outrank its own background tool calls; a toolbound child is busy.
+        let shell = agent("11111111-0000-0000-0000-000000000006", State::Toolbound, 0);
+        let bg = child_of(
+            "11111111-0000-0000-0000-000000000007",
+            State::Toolbound,
+            &shell,
+        );
+        let alone = agent("11111111-0000-0000-0000-000000000008", State::Toolbound, 0);
         // Leaf first: the walk must not depend on card order.
-        let mut cards = vec![leaf, quiet, mid, idle, root];
+        let mut cards = vec![leaf, quiet, mid, idle, root, bg, shell, alone];
         super::delegating(&mut cards);
         let states: Vec<_> = cards.iter().map(|c| c.state.unwrap()).collect();
         assert_eq!(
@@ -504,7 +514,10 @@ mod tests {
                 State::Done,
                 State::Delegating,
                 State::Done,
-                State::Delegating
+                State::Delegating,
+                State::Toolbound,
+                State::Delegating,
+                State::Toolbound
             ]
         );
     }

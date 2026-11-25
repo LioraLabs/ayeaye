@@ -272,14 +272,14 @@
   .glyph{width:12px;height:12px;flex:none;vertical-align:-1px}
   .glyph.working{color:var(--green)}
   .glyph.waiting,.glyph.done{color:var(--blue)}
-  .glyph.delegating{color:var(--green)}
+  .glyph.delegating,.glyph.toolbound{color:var(--green)}
   .glyph.blocked{color:var(--orange)}
   .glyph.gone{color:var(--faint)}
   .st.working{color:var(--green);border-color:rgba(135,169,135,.25);
               background:rgba(135,169,135,.07)}
   .st.working .glyph{animation:breathe 1.8s var(--ease) infinite}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.35}}
-  .st.delegating{color:var(--green);border-color:rgba(135,169,135,.2);
+  .st.delegating,.st.toolbound{color:var(--green);border-color:rgba(135,169,135,.2);
               background:rgba(135,169,135,.05)}
   .st.waiting,.st.done{color:var(--blue);border-color:rgba(139,164,176,.28);
               background:rgba(139,164,176,.08)}
@@ -2650,17 +2650,19 @@ const STALE_AFTER = 300;
 // apart on the day somebody renames one of them.
 const STATE_LABEL = {working:'working',
                       waiting:'waiting on you', done:'done', delegating:'delegating',
+                      toolbound:'on a tool call',
                       blocked:'needs you', gone:'gone'};
 
 // The one place a state becomes a shape: triangle needs you, half disc is
 // working, ring is idle (the turn is yours),
-// filled disc is done, a disc in a ring is delegating (done, children busy), a cross is gone (unreadable). Colour comes from CSS and only repeats the shape.
+// filled disc is done, a disc in a ring is delegating (done, children busy), a dot in a dashed ring is toolbound (done, own background tool call runs), a cross is gone (unreadable). Colour comes from CSS and only repeats the shape.
 const STATE_SHAPE = {
   blocked:'<path d="M6 1.2 11.2 10.5H.8z" fill="currentColor"/>',
   working:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 1.4a4.6 4.6 0 0 0 0 9.2z" fill="currentColor"/>',
   waiting:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
   done:'<circle cx="6" cy="6" r="5" fill="currentColor"/>',
   delegating:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="6" r="2.2" fill="currentColor"/>',
+  toolbound:'<circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 1.6"/><circle cx="6" cy="6" r="1.6" fill="currentColor"/>',
   gone:'<path d="M2.5 2.5l7 7m0-7l-7 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'};
 // /api/panes carries no state; the overview poll does, so the session header
 // reads it from here.

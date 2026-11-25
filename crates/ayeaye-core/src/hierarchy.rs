@@ -583,6 +583,7 @@ mod tests {
             root: root.map(link),
             meta: vec![],
             focused: false,
+            toolbound: false,
         }
     }
 

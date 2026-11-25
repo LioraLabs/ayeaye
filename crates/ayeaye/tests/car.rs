@@ -65,6 +65,7 @@ fn shipped_glyph_source() -> String {
 const PANE_LABEL_BODY: &str = "return p.session + ':' + (p.name || p.cmd);";
 const STATE_LABEL_LITERAL: &str = "{working:'working',
                       waiting:'waiting on you', done:'done', delegating:'delegating',
+                      toolbound:'on a tool call',
                       blocked:'needs you', gone:'gone'}";
 
 // A drift check for the two hand-copies above: if the page's `paneLabel` or

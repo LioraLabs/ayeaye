@@ -24,6 +24,8 @@ const STATES: &[State] = &[
     State::Waiting,
     State::Done,
     State::Working,
+    State::Delegating,
+    State::Toolbound,
     State::Gone,
 ];
 
@@ -43,6 +45,7 @@ pub(crate) fn said(state: Option<State>) -> &'static str {
         Some(s) if s.turn_is_yours() => "finished its turn and is waiting for you",
         Some(State::Working) => "is working",
         Some(State::Delegating) => "is waiting on agents of its own",
+        Some(State::Toolbound) => "is waiting on its own background work",
         Some(State::Gone) => "is gone; its transcript can't be read",
         // Taken by the guard above; named so a new state fails to compile here.
         Some(State::Waiting | State::Done) => unreachable!("turn_is_yours"),

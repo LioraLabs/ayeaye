@@ -164,3 +164,7 @@ justification = "the core gate and shell method dispatch are distinct exhaustive
 [[waiver]]
 key = 'duplicate-literal/"description"/ayeaye+ayeaye-core'
 justification = "three formats that share a word: the tool-schema key the fumbled loop sends the model, a cliban board field, and Claude's AskUserQuestion option field"
+
+[[waiver]]
+key = 'duplicate-literal/"subagents"/ayeaye+ayeaye-core'
+justification = "two different decisions sharing a word: crew.rs names Claude's subagent transcript directory, tuios.rs reads TuiOS's subagent count off list-agents"

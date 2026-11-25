@@ -119,6 +119,7 @@ fn agent() -> ayeaye_core::tuios::Agent {
         root: None,
         meta: vec![],
         focused: false,
+        toolbound: false,
     }
 }
 

@@ -55,6 +55,9 @@ pub struct Agent {
     /// Ordered (key, text) pairs; members whose value is not a string are left out.
     pub meta: Vec<(String, String)>,
     pub focused: bool,
+    /// A background shell (`waits_on`) or Claude Code subagent (`subagents`)
+    /// it started still runs.
+    pub toolbound: bool,
 }
 
 /// One item of `tuios list-attention`.
@@ -145,6 +148,7 @@ pub fn agents(text: &str) -> Result<Vec<Agent>, String> {
                 root: link(a, "root"),
                 meta,
                 focused: flag(a, "focused"),
+                toolbound: flag(a, "waits_on") || flag(a, "subagents"),
             })
         })
         .collect())
@@ -738,6 +742,8 @@ fn word(state: &str) -> Option<State> {
 pub fn state(agent: &Agent) -> Option<State> {
     match agent.state.as_str() {
         "none" => None,
+        // TuiOS reads a rested pane as done or idle even while work it started runs on.
+        "done" | "idle" if agent.toolbound => Some(State::Toolbound),
         "unknown" => Some(word(&agent.last_state).unwrap_or(State::Gone)),
         s => Some(word(s).unwrap_or(State::Gone)),
     }
@@ -902,6 +908,7 @@ mod tests {
             root: None,
             meta: vec![],
             focused: false,
+            toolbound: false,
         }
     }
 
@@ -994,6 +1001,28 @@ mod tests {
         ] {
             assert_eq!(state(&agent(s, last)), want, "{s}/{last}");
         }
+        for (s, want) in [
+            ("done", State::Toolbound),
+            ("idle", State::Toolbound),
+            ("working", State::Working),
+            ("needs_input", State::Blocked),
+        ] {
+            let busy = Agent {
+                toolbound: true,
+                ..agent(s, "")
+            };
+            assert_eq!(state(&busy), Some(want), "{s} with background work");
+        }
+        let read = |extra: &str| {
+            agents(&format!(
+                r#"{{"agents":[{{"window_id":"w","session":"s"{extra}}}]}}"#
+            ))
+            .unwrap()[0]
+            .toolbound
+        };
+        assert!(read(r#","waits_on":"1 background shell""#));
+        assert!(read(r#","subagents":2"#));
+        assert!(!read(r#","waits_on":"","subagents":0"#));
     }
 
     #[test]
