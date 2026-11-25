@@ -63,6 +63,8 @@ pub struct Asking<'a, R: Runner> {
     pub wanted: Vec<String>,
     /// The already validated, ordered deployment registry.
     pub peers: &'a [Peer],
+    /// Whether the PR watch is on, read the way the daemon reads it.
+    pub pr_watch: Result<bool, crate::config::ConfigError>,
     /// How commands are run.
     pub runner: R,
 }
@@ -174,6 +176,7 @@ impl<R: Runner> Asking<'_, R> {
                 explains_itself: false,
             });
             report.record(self.agents_check());
+            report.record(self.pr_watch_check());
             return report;
         }
 
@@ -197,7 +200,31 @@ impl<R: Runner> Asking<'_, R> {
         report.record(self.mesh_check());
         report.record(self.board_check());
         report.record(self.agents_check());
+        report.record(self.pr_watch_check());
         report
+    }
+
+    /// Whether the daemon wakes agents about their PRs. Nothing to ask: the
+    /// setting is the whole answer.
+    fn pr_watch_check(&self) -> Check {
+        let (verdict, detail) = match &self.pr_watch {
+            Ok(true) => (Verdict::Passed, "on".to_string()),
+            Ok(false) => (
+                Verdict::Skipped,
+                format!(
+                    "off; set AYEAYE_{}=on to turn it on",
+                    crate::config::PR_WATCH
+                ),
+            ),
+            Err(why) => (Verdict::Failed, why.to_string()),
+        };
+        Check {
+            name: "prwatch",
+            claim: "PR watch wakes agents on red CI and new reviews".to_string(),
+            verdict,
+            detail: Some(detail),
+            explains_itself: false,
+        }
     }
 
     /// Is there a service, and is it up?
@@ -855,6 +882,7 @@ mod tests {
             backend_key: None,
             wanted: Vec::new(),
             peers: &[],
+            pr_watch: Ok(false),
             runner,
         }
     }
@@ -866,6 +894,19 @@ mod tests {
             .find(|check| check.name == name)
             .unwrap_or_else(|| panic!("no {name} check"))
             .verdict
+    }
+
+    #[test]
+    fn the_pr_watch_line_says_on_off_or_refused() {
+        for curl in [&["curl"][..], &[]] {
+            let captured = machine_with(curl);
+            let mut asked = asking(&captured, Answers::default().to("curl", true, "200"));
+            assert_eq!(verdict(&asked.run(), "prwatch"), Verdict::Skipped);
+            asked.pr_watch = Ok(true);
+            assert_eq!(verdict(&asked.run(), "prwatch"), Verdict::Passed);
+            asked.pr_watch = Err(crate::config::ConfigError::BadPrWatch("bogus".into()));
+            assert_eq!(verdict(&asked.run(), "prwatch"), Verdict::Failed);
+        }
     }
 
     // AYEAYE-62 — a machine with no curl is not a machine that passed. Every
@@ -1206,6 +1247,7 @@ mod tests {
             "mesh",
             "board",
             "agents",
+            "prwatch",
         ];
         let with_curl = machine_with(&["curl"]);
         let full = asking(&with_curl, Answers::default().to("curl", true, "200")).run();

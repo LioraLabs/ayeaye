@@ -33,6 +33,7 @@ pub mod paths;
 pub mod peer;
 pub mod projects;
 pub mod prompt;
+pub mod prwatch;
 pub mod risk;
 pub mod route;
 pub mod service;

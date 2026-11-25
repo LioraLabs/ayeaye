@@ -39,6 +39,7 @@ await page.route('**/*',async route=>{
   if(url.origin!=='http://ayeaye.test')return route.abort();
   requests.push({path:url.pathname,query:url.search,body:req.postData(),method:req.method()});
   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:source});
+  if(url.pathname==='/common.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(root+'/share/common.js','utf8')});
   if(url.pathname==='/board')return route.fulfill({contentType:'text/html',body:fs.readFileSync(root+'/share/board.html','utf8')});
   if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: row\ndata: '+JSON.stringify({cls:'result',label:'result',ts:'12:00:01',fold:'1 call',text:'{"drops":["https://paste.gilbert.haus/not-a-drop.png"]}\nhttps://paste.gilbert.haus/shot.png'})+'\n\nevent: ready\ndata: {}\n\n'});
   if(url.pathname==='/api/send' && holdSend){heldSend=route;return;}
@@ -210,6 +211,8 @@ try{
   await page.goto('http://ayeaye.test/?pane=desk%2Ftwo');
   await page.locator('#tx').getByText('Transcript from this exact conversation.').waitFor();
   assert.ok(requests.some(r=>r.path==='/api/stream' && new URLSearchParams(r.query).get('pane')==='desk/two'));
+  // Tool traffic folds through the shared txFold: one fold line, the result as its call.
+  assert.deepEqual(await page.locator('#txrows details.fold').evaluateAll(f=>f.map(x=>[x.firstElementChild.textContent, x.querySelectorAll('.calls > details.call').length])), [['1 call',1]]);
   // A drop shows under the command that printed its URL, as a picture; a URL inside other output does not.
   const txTile=page.locator('#txrows .txdrops .dtile');
   await txTile.waitFor();

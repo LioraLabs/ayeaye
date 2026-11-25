@@ -37,7 +37,7 @@ impl Agent {
 ///
 /// `bin/ayeaye:1387`. A line added here is a program this daemon will start on
 /// somebody's machine when a request asks it to, so
-/// `the_list_is_exactly_these_two_agents` pins the whole table rather than the
+/// `the_list_is_exactly_these_three_agents` pins the whole table rather than the
 /// entries somebody thought to check.
 pub const AGENTS: &[Agent] = &[
     Agent {
@@ -47,6 +47,10 @@ pub const AGENTS: &[Agent] = &[
     Agent {
         name: "codex",
         command: "codex",
+    },
+    Agent {
+        name: "pi",
+        command: "pi",
     },
 ];
 
@@ -111,6 +115,27 @@ pub fn one_line(prompt: &str) -> String {
 /// Whether the text holds a character a terminal would act on.
 pub fn carries_control(text: &str) -> bool {
     text.chars().any(char::is_control)
+}
+
+/// The only control characters [`sendable`] text may hold; text holding any
+/// is pasted, never typed, since a typed `\n` is Enter.
+const PASTED: [char; 2] = ['\n', '\t'];
+
+/// Whether sendable text holds `\n` or `\t`, and so must go as one paste.
+pub fn spans_lines(text: &str) -> bool {
+    text.contains(PASTED)
+}
+
+/// Text sent to an agent's input, CRLF made LF, or the sentence saying why it
+/// cannot be sent. `\n` and `\t` may stay because the daemon pastes such text
+/// as one bracketed block; every other control character could act as a key,
+/// ESC above all, which could end the paste early and type the rest.
+pub fn sendable(text: &str) -> Result<String, &'static str> {
+    let text = text.replace("\r\n", "\n");
+    if text.chars().any(|c| c.is_control() && !PASTED.contains(&c)) {
+        return Err(refused::CONTROL_IN_TEXT);
+    }
+    Ok(text)
 }
 
 /// The prompt an agent is started with: cut to [`PROMPT_LIMIT`], collapsed to one
@@ -209,6 +234,11 @@ pub mod refused {
     /// Text typed into a pane holding a control character.
     pub const CONTROL_IN_TEXT: &str = "text cannot carry control characters";
 
+    /// Multi-line text for a pane no harness runs, which may not have
+    /// bracketed paste on.
+    pub const NO_HARNESS_FOR_LINES: &str =
+        "this pane runs no agent, so text with newlines or tabs could run line by line";
+
     /// A delegated task with nothing to do.
     pub const EMPTY_TASK: &str = "a delegated agent needs a prompt: the task is empty";
 
@@ -227,8 +257,8 @@ pub mod refused {
 #[cfg(test)]
 mod tests {
     use super::{
-        AGENTS, Agent, PROMPT_LIMIT, agent, killed_body, one_line, prompt, refused, session_name,
-        started_body, within_limit,
+        AGENTS, Agent, PROMPT_LIMIT, agent, killed_body, one_line, prompt, refused, sendable,
+        session_name, spans_lines, started_body, within_limit,
     };
     use crate::peer::{HostName, PaneId};
 
@@ -250,23 +280,27 @@ mod tests {
         assert_eq!(claude().command(), "claude");
         assert_eq!(claude().name(), "claude");
         assert_eq!(agent("codex").map(|it| it.command()), Some("codex"));
+        assert_eq!(agent("pi").map(|it| it.command()), Some("pi"));
         for spelling in ["", "bash", "rm", "claude; rm -rf ~", "CLAUDE", " claude"] {
             assert!(agent(spelling).is_none(), "{spelling:?} is not an agent");
         }
     }
 
-    // AYEAYE-51 — and the list is *these two*, whole. Asserting that claude and
-    // codex are on it and that six other spellings are not leaves the table
-    // open at the top: adding `("sh", "sh")` would keep every one of those
+    // AYEAYE-51 — and the list is *these three*, whole (pi joined in
+    // AYEAYE-212). Asserting that each is on it and that six other spellings
+    // are not leaves the table open at the top: adding `("sh", "sh")` would keep every one of those
     // assertions true. This is the security boundary of the endpoint, so the
     // test closes the world rather than sampling it.
     #[test]
-    fn the_agent_list_is_closed() {
+    fn the_list_is_exactly_these_three_agents() {
         let listed: Vec<(&str, &str)> = AGENTS
             .iter()
             .map(|agent| (agent.name(), agent.command()))
             .collect();
-        assert_eq!(listed, [("claude", "claude"), ("codex", "codex"),]);
+        assert_eq!(
+            listed,
+            [("claude", "claude"), ("codex", "codex"), ("pi", "pi")]
+        );
     }
 
     // AYEAYE-51 — the session a project's agents live in, transcribed from
@@ -405,5 +439,29 @@ mod tests {
     #[test]
     fn a_kill_answers_that_it_happened_and_nothing_else() {
         assert_eq!(killed_body(), r#"{"ok":true}"#);
+    }
+
+    // AYEAYE-239 — a message may span lines and hold tabs; nothing else a
+    // terminal would act on gets through, and a spawn prompt stays one line.
+    #[test]
+    fn a_message_keeps_newlines_and_tabs_and_refuses_every_other_control() {
+        assert_eq!(sendable("one line"), Ok("one line".to_string()));
+        assert_eq!(sendable("a\n\tb\n"), Ok("a\n\tb\n".to_string()));
+        assert_eq!(sendable("a\r\nb\r\n"), Ok("a\nb\n".to_string()));
+        for bad in [
+            "a\u{1b}b",
+            "a\rb",
+            "a\r\r\nb",
+            "a\u{0}b",
+            "a\u{8}b",
+            "a\u{7f}b",
+            "a\u{85}b",
+            "a\u{9b}b",
+            "a\n\u{1b}[201~rm -rf ~\n",
+        ] {
+            assert_eq!(sendable(bad), Err(refused::CONTROL_IN_TEXT), "{bad:?}");
+        }
+        assert_eq!(prompt("a\u{1b}b"), Err(refused::CONTROL_IN_PROMPT));
+        assert!(spans_lines("a\nb") && spans_lines("a\tb") && !spans_lines("one line"));
     }
 }

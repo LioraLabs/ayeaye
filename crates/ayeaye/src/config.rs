@@ -98,6 +98,33 @@ pub struct Settings {
     pub notify_states: BTreeSet<State>,
     /// Whether this process is a satellite, which never publishes push notifications.
     pub satellite: bool,
+    /// The watch that queues an agent each new CI failure or review on its
+    /// PR; `None` while `PR_WATCH` is off, which it is by default.
+    pub pr_watch: Option<Arc<crate::prwatch::Watch>>,
+}
+
+/// The bare name of the setting that turns the PR watch on.
+pub const PR_WATCH: &str = "PR_WATCH";
+
+/// The GitHub login whose own reviews and comments never wake an agent;
+/// unset or empty is nobody, so every review wakes it.
+pub const GITHUB_ME: &str = "GITHUB_ME";
+
+/// Whether `PR_WATCH` asks for the watch: unset or empty is off. Anything
+/// unrecognised refuses, because a typo must not silently turn it off.
+pub fn pr_watch(value: Option<&str>) -> Result<bool, ConfigError> {
+    match value
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "" | "off" | "false" | "no" | "0" => Ok(false),
+        "on" | "true" | "yes" | "1" => Ok(true),
+        _ => Err(ConfigError::BadPrWatch(
+            value.unwrap_or_default().to_string(),
+        )),
+    }
 }
 
 /// Why a configuration could not be resolved.
@@ -121,6 +148,8 @@ pub enum ConfigError {
     BadName(BadName),
     /// A peer entry cannot become an unambiguous named HTTP peer.
     BadPeer(String),
+    /// A `PR_WATCH` value that is neither on nor off.
+    BadPrWatch(String),
 }
 
 impl fmt::Display for ConfigError {
@@ -144,6 +173,9 @@ impl fmt::Display for ConfigError {
                 "{name:?} cannot be this machine's name: it carries a control character"
             ),
             ConfigError::BadPeer(entry) => write!(out, "invalid peer entry {entry:?}"),
+            ConfigError::BadPrWatch(value) => {
+                write!(out, "AYEAYE_{PR_WATCH}={value:?} is neither on nor off")
+            }
         }
     }
 }
@@ -217,6 +249,10 @@ impl Settings {
             Some(role) if role.eq_ignore_ascii_case("satellite") => true,
             Some(role) => return Err(ConfigError::BadRole(role)),
         };
+        let watching = pr_watch(env(PR_WATCH).as_deref())?;
+        let github_me = env(GITHUB_ME)
+            .map(|me| me.trim().to_string())
+            .filter(|me| !me.is_empty());
         let state = state_dir();
         Ok(Settings {
             allowed_hosts: AllowedHosts::new(&bind, port, &extra),
@@ -245,6 +281,14 @@ impl Settings {
             summaries: Arc::new(Mutex::new(SummaryCache::new())),
             notify_states,
             satellite,
+            pr_watch: watching.then(|| {
+                Arc::new(crate::prwatch::Watch::load(
+                    state.as_ref().map(|dir| dir.join("prwatch.json")),
+                    crate::overview::TEA.clone(),
+                    crate::overview::GH.clone(),
+                    github_me,
+                ))
+            }),
         })
     }
 
@@ -537,6 +581,35 @@ pub fn state_dir() -> Option<PathBuf> {
     Some(choose_state_dir(&base, |path| path.is_dir()))
 }
 
+/// Replace `path` with `bytes` (0600) via a temporary and a rename, so a reader
+/// sees the old file or the new one; a failed write leaves no temporary behind.
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temporary = path.with_extension(format!("tmp{}", std::process::id()));
+    let written = atomic_write(&temporary, bytes).and_then(|()| std::fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    written
+}
+
+/// Write `bytes` to `path` (0600) and sync it.
+pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
 /// Which of the two names the state lives under.
 ///
 /// One directory, not two tried in turn — that is what `bin/ayeaye`'s
@@ -816,6 +889,22 @@ mod tests {
             .expect_err("a typo must stop startup before the watcher starts");
         assert_eq!(typo, ConfigError::BadRole("satelite".into()));
         assert!(typo.to_string().contains("satelite"));
+    }
+
+    #[test]
+    fn the_pr_watch_is_off_unless_turned_on_and_a_typo_refuses() {
+        let with =
+            |value: &'static str| move |name: &str| (name == "PR_WATCH").then(|| value.into());
+        assert!(resolve(&[], no_env).expect("defaults").pr_watch.is_none());
+        assert!(resolve(&[], with("")).expect("empty").pr_watch.is_none());
+        assert!(resolve(&[], with("Off")).expect("off").pr_watch.is_none());
+        assert!(resolve(&[], with("ON")).expect("on").pr_watch.is_some());
+        assert!(resolve(&[], with("1")).expect("1").pr_watch.is_some());
+        let Err(typo) = resolve(&[], with("bogus")) else {
+            panic!("a typo must not silently turn the watch off");
+        };
+        assert_eq!(typo, ConfigError::BadPrWatch("bogus".into()));
+        assert!(typo.to_string().contains("AYEAYE_PR_WATCH"));
     }
 
     // AYEAYE-42 — an argument beats the environment, and the environment beats

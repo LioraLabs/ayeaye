@@ -1,0 +1,7 @@
+# desktop/ is its own workspace with its own floor: current tauri-cli 2.x needs
+# rustc 1.90, while the root pin stays at the daemon's MSRV, 1.88.
+# Same rule as the root: raise `channel` here and `rust-version` in
+# desktop/Cargo.toml together.
+[toolchain]
+channel = "1.90"
+components = ["clippy", "rustfmt"]

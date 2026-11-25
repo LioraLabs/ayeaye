@@ -17,6 +17,42 @@ const EMBEDDED: &[(&str, &[u8])] = &[
     ("app.html", include_bytes!("../../../share/app.html")),
     ("board.html", include_bytes!("../../../share/board.html")),
     (
+        "desktop.html",
+        include_bytes!("../../../share/desktop.html"),
+    ),
+    (
+        "desktop/work.js",
+        include_bytes!("../../../share/desktop/work.js"),
+    ),
+    (
+        "desktop/inbox.js",
+        include_bytes!("../../../share/desktop/inbox.js"),
+    ),
+    (
+        "desktop/drops.js",
+        include_bytes!("../../../share/desktop/drops.js"),
+    ),
+    (
+        "desktop/board.js",
+        include_bytes!("../../../share/desktop/board.js"),
+    ),
+    (
+        "desktop/palette.js",
+        include_bytes!("../../../share/desktop/palette.js"),
+    ),
+    (
+        "desktop/machines.js",
+        include_bytes!("../../../share/desktop/machines.js"),
+    ),
+    (
+        "desktop/keymap.js",
+        include_bytes!("../../../share/desktop/keymap.js"),
+    ),
+    (
+        ayeaye_core::http::route::SHARED_SCRIPT_FILE,
+        include_bytes!("../../../share/common.js"),
+    ),
+    (
         ayeaye_core::http::route::SERVICE_WORKER_FILE,
         include_bytes!("../../../share/service-worker.js"),
     ),

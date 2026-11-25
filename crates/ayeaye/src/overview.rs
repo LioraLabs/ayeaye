@@ -22,6 +22,7 @@ use ayeaye_core::overview::{self, Card};
 use ayeaye_core::transcript::PING;
 
 use crate::config::Settings;
+use crate::prwatch::GITEA_ME;
 use crate::swap::Swap;
 
 /// A pane's cached summary, keyed by qualified pane id, alongside the
@@ -441,7 +442,7 @@ pub(crate) async fn cards(settings: &Settings) -> Result<Vec<Card>, crate::tuios
         Some(snapshot) => snapshot,
         None => Arc::new(settings.tuios.refresh().await?),
     };
-    feed_prs(&settings.tuios, &read.agents);
+    feed_prs(&settings.tuios, settings.pr_watch.as_ref(), &read.agents);
     let places = places(settings, &read.agents).await;
     let mut cards: Vec<Card> = read
         .agents
@@ -453,8 +454,26 @@ pub(crate) async fn cards(settings: &Settings) -> Result<Vec<Card>, crate::tuios
             Some(card)
         })
         .collect();
+    overview::delegating(&mut cards);
     overview::order(&mut cards);
     Ok(cards)
+}
+
+/// Sweep the board on the PR clock, so a satellite (which runs no
+/// notification watcher to do it) still wakes agents about their PRs with
+/// nobody polling its overview. Does nothing with the watch off.
+pub fn watch_prs(settings: Arc<Settings>) {
+    if settings.pr_watch.is_none() {
+        return;
+    }
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(PR_EVERY).await;
+            if let Err(trouble) = cards(&settings).await {
+                eprintln!("ayeaye: prwatch: {trouble}");
+            }
+        }
+    });
 }
 
 /// How often one agent directory's Gitea PR is looked up again.
@@ -466,7 +485,12 @@ static PR_LOOKUPS: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mut
 /// Feed each agent's Gitea PR onto the TuiOS rail (`pr`/`pr_state` meta, the
 /// line TuiOS draws only for GitHub itself). Runs in the background, at most
 /// once a minute per directory, and writes only an agent whose meta differs.
-fn feed_prs(tuios: &crate::tuios::Tuios, agents: &[ayeaye_core::tuios::Agent]) {
+/// With the watch on, an open PR (Gitea or GitHub) also wakes its agents.
+fn feed_prs(
+    tuios: &crate::tuios::Tuios,
+    watch: Option<&Arc<crate::prwatch::Watch>>,
+    agents: &[ayeaye_core::tuios::Agent],
+) {
     let mut by_dir: HashMap<&str, Vec<ayeaye_core::tuios::Agent>> = HashMap::new();
     for agent in agents.iter().filter(|a| !a.cwd.is_empty()) {
         by_dir.entry(&agent.cwd).or_default().push(agent.clone());
@@ -480,17 +504,41 @@ fn feed_prs(tuios: &crate::tuios::Tuios, agents: &[ayeaye_core::tuios::Agent]) {
         }
         // Claimed before the run, so the next poll does not start a second one.
         lookups.insert(dir.to_string(), Instant::now());
-        let (tuios, dir) = (tuios.clone(), dir.to_string());
+        let (tuios, dir, watch) = (tuios.clone(), dir.to_string(), watch.cloned());
         tokio::spawn(async move {
-            let Some((url, state)) = gitea_pr(&dir).await else {
+            let Some((branch, remotes)) = checkout(&dir).await else {
                 return;
             };
-            for agent in agents {
+            let Some(repo) = hierarchy::gitea_repo(&remotes) else {
+                if let Some(watch) = watch
+                    && let Some(repo) = hierarchy::github_repo(&remotes)
+                    && let Some(pr) = github_pr(repo, &branch).await
+                {
+                    watch.wake(&tuios, &agents, &pr).await;
+                }
+                return;
+            };
+            let Some((url, state)) = gitea_pr(&repo, &branch).await else {
+                return;
+            };
+            for agent in &agents {
                 if let Some(pairs) = hierarchy::pr_meta_change(&agent.meta, &url, &state)
-                    && let Err(trouble) = tuios.set_agent_meta(&agent, &pairs).await
+                    && let Err(trouble) = tuios.set_agent_meta(agent, &pairs).await
                 {
                     eprintln!("ayeaye: {trouble}");
                 }
+            }
+            if let Some(watch) = watch
+                && state == "open"
+                && let Some(number) = url.rsplit_once("/pulls/").and_then(|(_, n)| n.parse().ok())
+            {
+                let pr = crate::prwatch::Pr {
+                    github: false,
+                    repo,
+                    number,
+                    url,
+                };
+                watch.wake(&tuios, &agents, &pr).await;
             }
         });
     }
@@ -519,8 +567,8 @@ fn tool(var: &str, name: &str) -> String {
     })
 }
 
-static TEA: LazyLock<String> = LazyLock::new(|| tool("AYEAYE_TEA", "tea"));
-static GH: LazyLock<String> = LazyLock::new(|| tool("AYEAYE_GH", "gh"));
+pub(crate) static TEA: LazyLock<String> = LazyLock::new(|| tool("AYEAYE_TEA", "tea"));
+pub(crate) static GH: LazyLock<String> = LazyLock::new(|| tool("AYEAYE_GH", "gh"));
 
 /// What a command printed, trimmed, when it ran and succeeded.
 async fn said(argv: Vec<&str>) -> Option<String> {
@@ -586,25 +634,56 @@ async fn list_prs(github: bool, repo: &str) -> Option<String> {
         .await
     } else {
         said(vec![
-            &TEA, "pr", "ls", "--login", "agents", "--repo", repo, "--state", "all", "--limit",
+            &TEA, "pr", "ls", "--login", GITEA_ME, "--repo", repo, "--state", "all", "--limit",
             "100", "--fields", "index,state,url,head,title", "-o", "json",
         ])
         .await
     }
 }
 
-/// The Gitea PR for the branch checked out in `dir`: its url and state.
-async fn gitea_pr(dir: &str) -> Option<(String, String)> {
+/// The branch checked out in `dir`, and its `git remote -v`.
+async fn checkout(dir: &str) -> Option<(String, String)> {
     let branch = said(vec!["git", "-C", dir, "branch", "--show-current"]).await?;
-    let repo = hierarchy::gitea_repo(&said(vec!["git", "-C", dir, "remote", "-v"]).await?)?;
+    Some((branch, said(vec!["git", "-C", dir, "remote", "-v"]).await?))
+}
+
+/// The GitHub PR open for `branch` in `repo`, if there is one.
+async fn github_pr(repo: String, branch: &str) -> Option<crate::prwatch::Pr> {
+    if branch.is_empty() {
+        return None;
+    }
+    let open = said(vec![
+        &GH,
+        "pr",
+        "view",
+        branch,
+        "--repo",
+        &repo,
+        "--json",
+        "number,url,state",
+        "--jq",
+        r#"select(.state == "OPEN") | "\(.number) \(.url)""#,
+    ])
+    .await?;
+    let (number, url) = open.split_once(' ')?;
+    Some(crate::prwatch::Pr {
+        github: true,
+        number: number.parse().ok()?,
+        url: url.to_string(),
+        repo,
+    })
+}
+
+/// The Gitea PR for `branch` in `repo`: its url and state.
+async fn gitea_pr(repo: &str, branch: &str) -> Option<(String, String)> {
     let listed = said(vec![
         &TEA,
         "pr",
         "ls",
         "--login",
-        "agents",
+        GITEA_ME,
         "--repo",
-        &repo,
+        repo,
         "--state",
         "all",
         "--limit",
@@ -615,7 +694,7 @@ async fn gitea_pr(dir: &str) -> Option<(String, String)> {
         "json",
     ])
     .await?;
-    hierarchy::branch_pr(&listed, &branch)
+    hierarchy::branch_pr(&listed, branch)
 }
 
 /// Each TuiOS agent's place, in `agents`' order: the tree from the same
@@ -844,12 +923,14 @@ mod pr_feed_live {
         };
         let before = mine(tuios.agents().await.unwrap());
         assert_eq!(before.len(), 1, "one agent in the scratch session");
-        super::feed_prs(&tuios, &before);
+        super::feed_prs(&tuios, None, &before);
         tokio::time::sleep(std::time::Duration::from_secs(8)).await;
         let after = mine(tuios.agents().await.unwrap());
         println!("meta: {:?}", after[0].meta);
         assert!(after[0].meta.iter().any(|(k, _)| k == "pr"), "pr written");
-        let (url, state) = super::gitea_pr(&after[0].cwd).await.unwrap();
+        let (branch, remotes) = super::checkout(&after[0].cwd).await.unwrap();
+        let repo = ayeaye_core::hierarchy::gitea_repo(&remotes).unwrap();
+        let (url, state) = super::gitea_pr(&repo, &branch).await.unwrap();
         assert_eq!(
             ayeaye_core::hierarchy::pr_meta_change(&after[0].meta, &url, &state),
             None,

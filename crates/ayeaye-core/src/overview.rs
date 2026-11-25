@@ -163,6 +163,35 @@ const AGELESS: u64 = 1 << 30;
 ///
 /// A stable sort, so ties keep the pane list's own order — which is TuiOS's,
 /// and the same twice running.
+/// A done agent whose child (in the TuiOS tree) is still working, blocked or
+/// itself delegating is [`State::Delegating`]: an orchestrator waiting on its
+/// delegates has not handed you the turn. Repeated so a busy grandchild lifts
+/// its whole chain; [`crate::hierarchy::DEPTH`] bounds it.
+pub fn delegating(cards: &mut [Card]) {
+    for _ in 0..crate::hierarchy::DEPTH {
+        let busy: BTreeSet<String> = cards
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.state,
+                    Some(State::Working | State::Blocked | State::Delegating)
+                )
+            })
+            .filter_map(|c| c.tree.as_ref()?.parent.as_ref().map(|p| p.id.clone()))
+            .collect();
+        let mut changed = false;
+        for card in cards.iter_mut() {
+            if card.state == Some(State::Done) && busy.contains(&card.pane.id.qualified()) {
+                card.state = Some(State::Delegating);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
 pub fn order(cards: &mut [Card]) {
     cards.sort_by_key(|card| {
         (
@@ -442,6 +471,42 @@ mod tests {
 
     fn ids(cards: &[Card]) -> Vec<String> {
         cards.iter().map(|card| card.pane.id.qualified()).collect()
+    }
+
+    #[test]
+    fn a_done_orchestrator_with_a_busy_descendant_is_delegating() {
+        let child_of = |id: &str, state: State, parent: &Card| {
+            let mut c = agent(id, state, 0);
+            c.tree = Some(crate::hierarchy::Place {
+                parent: Some(crate::hierarchy::Kin {
+                    id: parent.pane.id.qualified(),
+                    session: String::new(),
+                    window: String::new(),
+                    gone: false,
+                }),
+                ..Default::default()
+            });
+            c
+        };
+        let root = agent("11111111-0000-0000-0000-000000000001", State::Done, 0);
+        let mid = child_of("11111111-0000-0000-0000-000000000002", State::Done, &root);
+        let leaf = child_of("11111111-0000-0000-0000-000000000003", State::Working, &mid);
+        let idle = agent("11111111-0000-0000-0000-000000000004", State::Done, 0);
+        let quiet = child_of("11111111-0000-0000-0000-000000000005", State::Done, &idle);
+        // Leaf first: the walk must not depend on card order.
+        let mut cards = vec![leaf, quiet, mid, idle, root];
+        super::delegating(&mut cards);
+        let states: Vec<_> = cards.iter().map(|c| c.state.unwrap()).collect();
+        assert_eq!(
+            states,
+            [
+                State::Working,
+                State::Done,
+                State::Delegating,
+                State::Done,
+                State::Delegating
+            ]
+        );
     }
 
     #[test]

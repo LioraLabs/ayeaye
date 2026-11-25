@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ayeaye · connect</title>
+<style>
+  :root { color-scheme: dark light; font: 15px/1.4 system-ui, sans-serif; }
+  body { max-width: 28rem; margin: 4rem auto; padding: 0 1rem; }
+  label { display: block; margin-top: .8rem; }
+  input { width: 100%; box-sizing: border-box; padding: .4rem; font: inherit; }
+  button { margin-top: 1rem; padding: .4rem 1rem; font: inherit; }
+  #error { color: #e5484d; min-height: 1.4em; }
+  #saved button { display: block; width: 100%; text-align: left; margin-top: .3rem; }
+  #saved button.active { font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>Connect to a daemon</h1>
+<p id="error" role="alert"></p>
+<form id="form">
+  <label>Daemon URL <input id="url" type="url" required placeholder="http://cachy:8765" autocomplete="off"></label>
+  <label>Token <input id="token" type="password" autocomplete="off" placeholder="saved in the keychain if left empty"></label>
+  <button type="submit">Connect</button>
+</form>
+<section id="known" hidden>
+  <h2>Saved daemons</h2>
+  <p>Click one to reconnect with its saved token.</p>
+  <div id="saved"></div>
+</section>
+<script>
+const invoke = window.__TAURI__.core.invoke;
+const error = document.getElementById('error');
+const url = document.getElementById('url');
+const token = document.getElementById('token');
+error.textContent = new URLSearchParams(location.search).get('error') || '';
+
+async function connect() {
+  error.textContent = 'Connecting…';
+  try {
+    await invoke('connect', { url: url.value, token: token.value });
+  } catch (why) {
+    error.textContent = String(why);
+  }
+}
+document.getElementById('form').addEventListener('submit', (event) => { event.preventDefault(); connect(); });
+
+invoke('daemons').then(({ active, daemons }) => {
+  if (active && !url.value) url.value = active;
+  document.getElementById('known').hidden = !daemons.length;
+  for (const daemon of daemons) {
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.textContent = daemon;
+    pick.className = daemon === active ? 'active' : '';
+    pick.addEventListener('click', () => { url.value = daemon; token.value = ''; connect(); });
+    document.getElementById('saved').append(pick);
+  }
+}, (why) => { error.textContent = String(why); });
+</script>
+</body>
+</html>

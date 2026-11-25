@@ -139,6 +139,59 @@ From the same screen you can:
 - receive a Web Push notification when an agent needs you, then tap straight
   into that session.
 
+## Desktop keys
+
+The desktop app (`/desktop`) is driven from the keyboard, Vim style. It is
+modal: **normal mode** everywhere, **insert mode** while a text field has
+focus. In insert mode keys type; **Esc** leaves the field, and **Ctrl-I**
+opens the message in `$EDITOR` (the one binding that works there).
+
+**Space** is the leader. Pressing it opens a which-key panel at the bottom
+right listing the next keys and groups; it waits for your next key. Other
+multi-key sequences (`g g`, `] a`) time out after **1 s**. Esc, a click, or
+focus into a text field clears a pending sequence. **Ctrl-K** or **:** opens
+the command palette: a fuzzy finder over every action, agent and board issue.
+**Space p s k** opens the same list of keys inside the app, marking the ones
+not yet available.
+
+Bindings live in one table, `share/desktop/keymap.js`. Ctrl also accepts ⌘.
+
+| Group | Keys | Does |
+|---|---|---|
+| Move | `j` / `k`, arrows | next / previous item in the focused list (agent tree, inbox, drops, board, transcript) |
+| | `h` / `l` | collapse or go to the parent / expand or go to the child; board column left / right |
+| | `g g` / `G` | first / last item |
+| | `Ctrl-D` / `Ctrl-U` | scroll half a page |
+| | `Ctrl-H` / `Ctrl-J` / `Ctrl-L` | column left / panel down / column right |
+| | `Enter` / `Esc` | open the row / close the overlay or panel |
+| Find | `:` or `Ctrl-K` | command palette (in it: Up/Down or Ctrl-N/Ctrl-P move, Enter runs, Esc closes) |
+| | `Space p b` / `Space f p` / `Space f w` | find an agent / agents by project / by worktree |
+| | `Space p k` | the board |
+| | `Space p s k` | this list |
+| | `/`, `n` / `N` | search the view, next / previous match |
+| Agent | `i` or `a` | message the agent |
+| | `K` | peek: task card, state, ticket |
+| | `g d` / `g D` / `g r` | its ticket / its parent / its children |
+| | `] a` / `[ a` | next / previous agent that is waiting or blocked |
+| | `Space g p v` / `Space g p b` | its PR in the rail / in the browser |
+| Pins | `Space a` | pin or unpin the agent |
+| | `Space e` | list the pins |
+| | `Ctrl-1` … `Ctrl-9` | go to pin N |
+| | `Ctrl-Shift-H` / `Ctrl-Shift-L` | previous / next pin |
+| Inbox | `Space Space d` | what needs me |
+| | `1`–`9`, `s` | answer option N (the palette's "Answer N" too), settle the item |
+| | `Space u n` | settle every done item |
+| View | `Space z` / `Space Z` | zen (hide the side columns) / zoom (only the focused column) |
+| | `Space Space x` | close the panel |
+
+These are bound but inert until AYEAYE-242 lands: search (`/`, `n`, `N`),
+closing a panel (`Space Space x`), PR checks and list (`Space g p s/l`),
+asking the agent to review its diff (`Space i g`) and closing an agent
+(`Space b d`). Pressing one says it is not available.
+
+Pins are kept by the daemon in `pins.json` in its state directory, so they
+survive an app restart and are shared by every desktop that connects to it.
+
 ## HTTPS for notifications
 
 Install ayeaye to your phone's home screen, serve it over HTTPS, then tap
@@ -398,6 +451,16 @@ Configuration lives at `~/.config/ayeaye/env` by default; the access token
 lives at `~/.local/state/ayeaye/token`. `XDG_CONFIG_HOME` and `XDG_STATE_HOME`
 are respected.
 
+`AYEAYE_PR_WATCH=on` makes the daemon wake an agent when its branch's open PR
+turns red in CI or gets a new review or comment: it queues the agent one short
+message per event, delivered once the agent is at rest. It is off by default,
+and `ayeaye check` shows whether it is on. Gitea PRs are read through `tea` as
+the `agents` login, whose own reviews and comments never wake anyone. GitHub
+PRs are read through `gh`, and every review and comment there wakes the agent
+unless `AYEAYE_GITHUB_ME` names the login it came from. Events already told are remembered in
+`~/.local/state/ayeaye/prwatch.json`, so a restart does not repeat them, and
+whatever is already on a PR when the watch first sees it is not news.
+
 ## Build
 
 Rust 1.88 or newer:
@@ -476,3 +539,105 @@ installed Playwright module and `AYEAYE_CHROMIUM` if Chromium is elsewhere).
 `AYEAYE_REAL_WAV=/absolute/path/to/a/service-generated.wav` additionally exercises
 that real sample through the shipped UI's audio path; screenshots can be retained
 with `AYEAYE_SCREENSHOTS=/output/directory`.
+
+## Desktop app
+
+`ayeaye-desktop` is a native window onto a daemon's `/desktop` page, with the
+tray, notifications and terminal launching that a browser tab cannot do.
+
+### Build it
+
+`desktop/` is its own Cargo workspace on its own toolchain: tauri-cli 2.12
+needs Rust 1.90, while the daemon's floor stays at 1.88.
+`desktop/rust-toolchain.toml` pins 1.90, so rustup picks it up inside
+`desktop/`. You need:
+
+- **Linux:** the webkit2gtk-4.1 and libsoup3 development packages, plus GTK 3
+  and libayatana-appindicator (Arch: `webkit2gtk-4.1 libsoup3
+  libayatana-appindicator`; Debian/Ubuntu, untested here: `build-essential
+  libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev
+  libxdo-dev`).
+- **macOS:** the Xcode Command Line Tools (`xcode-select --install`).
+- **Both:** the Tauri CLI, installed from inside `desktop/` so that it builds
+  on the pinned toolchain: `cd desktop && cargo install tauri-cli --version '~2.12' --locked`.
+  Moving to a newer tauri-cli may mean raising the pin too.
+
+Then, on each platform:
+
+```sh
+cook desktop-bundle     # or: cd desktop && CI=true NO_STRIP=true cargo tauri build
+```
+
+The bundles land in `desktop/target/release/bundle/`:
+
+- Linux: `appimage/ayeaye_<version>_amd64.AppImage` and `deb/ayeaye_<version>_amd64.deb`.
+- macOS: `dmg/ayeaye_<version>_<arch>.dmg`, built for the Mac you build on.
+
+Install the .deb with `sudo apt install ./ayeaye_<version>_amd64.deb`. The
+AppImage needs no install: `chmod +x` it and run it.
+
+`NO_STRIP` works around linuxdeploy's strip, which cannot read current
+distros' libraries. `CI` skips the .dmg's Finder layout script, which times
+out over ssh. Nothing is signed or notarized, and there is no auto-update.
+
+**First launch on macOS.** The app is unsigned, so Gatekeeper refuses a
+downloaded copy, calling it "damaged" or from an unidentified developer.
+Drag `ayeaye.app` into Applications, then clear the quarantine flag once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/ayeaye.app
+```
+
+A copy you built yourself, or copied over ssh, carries no quarantine flag and
+opens as is.
+
+**AppImage notes.** If AppImageLauncher is installed, its integration can
+hold the first start for 20 s or more. `APPIMAGELAUNCHER_DISABLE=1` skips it.
+Terminals started from the AppImage inherit its bundled environment
+(`PYTHONHOME`, `LD_LIBRARY_PATH` and more). kitty fails under it, and an
+editor's Python and Perl plugins can too. Until that is fixed, set `terminal`
+to ghostty or foot, or use the .deb.
+
+### First run
+
+The first window asks for a **daemon URL** (e.g. `http://cachy:8765`) and its
+**token**, the contents of `~/.local/state/ayeaye/token` on that daemon's
+host. The token is kept in the system keychain (Secret Service on Linux,
+Keychain on macOS). Next time, the page fills in the last daemon and lists
+every daemon you have used: leave the token empty, or click a daemon in the
+list, to reconnect with its saved token.
+
+### Settings
+
+Optional settings live in `settings.json` in the app's config directory:
+`~/.config/dev.ayeaye.desktop/` on Linux and
+`~/Library/Application Support/dev.ayeaye.desktop/` on macOS. Every key is
+optional, and unknown keys are ignored:
+
+| Key | Value | Default |
+|---|---|---|
+| `terminal` | the terminal program and its arguments, split like shell words (`"wezterm start --"`) | `$TERMINAL`, then the first of ghostty, kitty, alacritty, gnome-terminal; on macOS then iTerm or Terminal |
+| `editor` | the editor for Ctrl-I drafts, split like shell words (`"code -w"`) | `$VISUAL`, then `$EDITOR`, then `nvim` |
+| `hosts` | daemon host name → tuios host name, or `"local"` | the same name |
+| `ssh` | tuios host name → ssh alias (`name` or `user@name`) for a shell there | the host's tuios address |
+| `hotkey` | the global show/hide key (`"Super+Shift+A"`) | Ctrl+Alt+A (Cmd+Option+A on macOS) |
+
+The keyboard bindings are listed under [Desktop keys](#desktop-keys).
+
+### Tray and hotkey
+
+`ayeaye-desktop` keeps running in the tray: closing the window hides it there,
+and Quit is in the tray menu. Ctrl+Alt+A (Cmd+Option+A on macOS) shows the
+window, or hides it when you are looking at it. Change the key with `hotkey` in
+`<config dir>/dev.ayeaye.desktop/settings.json`, e.g. `{"hotkey": "Super+Shift+A"}`.
+
+On Wayland that hotkey is only global for X11 windows, so bind your compositor
+instead: `ayeaye-desktop --toggle` toggles the running window the same way, and
+a plain `ayeaye-desktop` shows it (only one ever runs). In niri, inside `binds {}`:
+
+```kdl
+Ctrl+Alt+A { spawn "ayeaye-desktop" "--toggle"; }
+```
+
+With the AppImage, spawn its path in place of `ayeaye-desktop`. A second
+launch hands its arguments to the running copy and exits.

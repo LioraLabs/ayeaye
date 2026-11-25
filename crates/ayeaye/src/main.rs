@@ -396,6 +396,8 @@ fn serve(args: &[String]) -> ExitCode {
             settings.tuios.follow();
             ayeaye::notify::watcher(Arc::clone(&settings), Arc::clone(&hub), notify_config);
             ayeaye::drops::follow(Arc::clone(&settings));
+        } else {
+            ayeaye::overview::watch_prs(Arc::clone(&settings));
         }
         if let Err(why) = server::serve_with_hub(listener, settings, hub).await {
             eprintln!("ayeaye: server stopped: {why}");
@@ -788,6 +790,11 @@ fn check(
         state_dir: Some(places.state_dir.clone()),
         captured,
         session,
+        pr_watch: config::pr_watch(Some(&setup::effective(
+            &places.config_file,
+            config::PR_WATCH,
+            "",
+        ))),
         // Read the same way, from the same file, so the check asks the address
         // the daemon will use rather than a second guess at it.
         backend: setup::effective(

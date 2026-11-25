@@ -105,6 +105,8 @@ pub struct App {
     hub: Arc<crate::hub::Hub>,
     projects: Arc<projects::Picker>,
     push: Option<Arc<Mutex<crate::push::Store>>>,
+    settled: Option<Arc<Mutex<crate::settled::Store>>>,
+    pins: Option<Arc<Mutex<crate::settled::Store>>>,
     butler: Arc<crate::butler_rpc::Manager>,
     speech: Arc<crate::speech::Speech>,
 }
@@ -116,6 +118,15 @@ impl App {
 
     fn with_butler(settings: Arc<Settings>, butler: Arc<crate::butler_rpc::Manager>) -> App {
         let push = settings.push.clone();
+        // shortcut: settled.json and pins.json ride drops_dir (the state dir in production); give them their own field if drops ever move.
+        let keyed = |file| {
+            settings
+                .drops_dir
+                .as_deref()
+                .map(|dir| Arc::new(Mutex::new(crate::settled::Store::load(dir, file))))
+        };
+        let settled = keyed(crate::settled::FILE);
+        let pins = keyed(crate::settled::PINS_FILE);
         butler.configure_app(
             crate::config::reachable(&settings.bind, settings.port),
             settings.token.clone(),
@@ -125,6 +136,8 @@ impl App {
             hub: Arc::new(crate::hub::Hub::new()),
             projects: Arc::new(projects::Picker::new(projects::Settings::from_env())),
             push,
+            settled,
+            pins,
             butler,
             speech: Arc::new(crate::speech::Speech::new(
                 crate::config::speech_endpoint(),
@@ -257,7 +270,10 @@ async fn handle(
             query.pane.as_deref()
         }
         (Route::Api, &Method::GET)
-            if matches!(uri.path(), "/api/session" | "/api/message" | "/api/crew") =>
+            if matches!(
+                uri.path(),
+                "/api/session" | "/api/message" | "/api/crew" | "/api/diff"
+            ) =>
         {
             query.pane.as_deref()
         }
@@ -345,6 +361,16 @@ async fn handle(
         Route::Api if method == Method::GET => match uri.path() {
             "/api/work/context" => json_owned(StatusCode::OK, work_context(&app).await.to_string()),
             "/api/crew" => crew(&settings, query.pane.as_deref().unwrap_or("")).await,
+            "/api/diff" => {
+                let (status, body) = crate::diff::answer(
+                    &settings,
+                    query.pane.as_deref().unwrap_or(""),
+                    query.scope.as_deref(),
+                    query.since.as_deref(),
+                )
+                .await;
+                json_owned(status, body)
+            }
             "/api/thumb" => thumb(&settings, uri.query()).await,
             "/api/prs" => match tuios_agent(&settings, query.pane.as_deref().unwrap_or("")).await {
                 Some(Ok(Some(agent))) => json_owned(
@@ -358,6 +384,9 @@ async fn handle(
                 serde_json::to_string(&app.butler.snapshot()).unwrap(),
             ),
             "/api/push/public-key" => push_public_key(&app),
+            "/api/settled" => settled(&app, None).await,
+            "/api/machines" => machines(&app, uri.query()).await,
+            "/api/pins" => pins(&app, None).await,
             "/api/projects" => {
                 // A TuiOS that cannot be asked leaves every project "not running".
                 let live: Vec<String> = settings
@@ -429,6 +458,12 @@ async fn handle(
         }
         Route::Send if method == Method::POST => send(&settings, body).await,
         Route::Resize if method == Method::POST => resize(&settings, body).await,
+        Route::Api if method == Method::POST && uri.path() == "/api/settled" => {
+            settled(&app, Some(body)).await
+        }
+        Route::Api if method == Method::POST && uri.path() == "/api/pins" => {
+            pins(&app, Some(body)).await
+        }
         Route::Api if method == Method::POST => push_write(&app, uri.path(), body).await,
         // GET only, no HEAD: every other read answers HEAD from its GET
         // handler, but this body never ends, so a HEAD would hold the
@@ -629,6 +664,56 @@ async fn drop_upload(settings: &Settings, uri: &Uri, body: Body) -> Response {
     }
 }
 
+/// The settled inbox keys: a GET reads them, a POST settles or unsettles one
+/// key and answers the list it left.
+async fn settled(app: &App, body: Option<Body>) -> Response {
+    keyed(app.settled.as_ref(), body, "settled", "settled").await
+}
+
+/// The pinned pane ids, oldest first: a GET reads them, a POST pins or
+/// unpins one and answers the list it left.
+async fn pins(app: &App, body: Option<Body>) -> Response {
+    keyed(app.pins.as_ref(), body, "pinned", "pins").await
+}
+
+/// One keyed store over HTTP: `field` is the body's boolean, `list` the
+/// answer's array.
+async fn keyed(
+    store: Option<&Arc<Mutex<crate::settled::Store>>>,
+    body: Option<Body>,
+    field: &str,
+    list: &str,
+) -> Response {
+    let change = match body {
+        Some(body) => match body_bytes(body).await {
+            Ok(bytes) => match crate::settled::parse(&bytes, field) {
+                Ok(change) => Some(change),
+                Err(why) => return refused(StatusCode::BAD_REQUEST, &why),
+            },
+            Err(response) => return response,
+        },
+        None => None,
+    };
+    let Some(store) = store else {
+        return refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &format!("{list} state unavailable"),
+        );
+    };
+    let mut store = store
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some((key, on)) = change {
+        if let Err(why) = store.set(&key, on) {
+            return refused(StatusCode::INTERNAL_SERVER_ERROR, &why.to_string());
+        }
+    }
+    body_of(
+        StatusCode::OK,
+        serde_json::json!({ list: store.keys() }).to_string(),
+    )
+}
+
 async fn push_write(app: &App, path: &str, body: Body) -> Response {
     if !matches!(path, "/api/push/subscribe" | "/api/push/unsubscribe") {
         return json(StatusCode::NOT_FOUND, r#"{"error":"not found"}"#);
@@ -758,6 +843,159 @@ fn log_in(settings: &Settings, query: &Query) -> Response {
                 .header(header::SET_COOKIE, login::set_cookie(&settings.token))
         },
     )
+}
+
+/// Every host this daemon knows: itself first, then each hub spoke as that
+/// spoke describes itself. `?here=1` is the spoke's half: only itself, so two
+/// hubs asking each other cannot loop. A spoke the hub already holds as down is
+/// answered from that state without asking, so a dead spoke costs no wait.
+async fn machines(app: &App, query: Option<&str>) -> Response {
+    let here_only = form_urlencoded::parse(query.unwrap_or("").as_bytes())
+        .any(|(key, value)| key == "here" && value == "1");
+    let peers = if here_only {
+        &[][..]
+    } else {
+        app.settings.peers.peers()
+    };
+    let asked: Vec<_> = peers
+        .iter()
+        .filter_map(|peer| {
+            let Transport::Http(base) = peer.transport()?;
+            let name = peer.name().as_str().to_string();
+            Some(match app.hub.down(&name) {
+                Some(why) => Err(unreachable(&app.hub, name, why)),
+                None => Ok((
+                    name.clone(),
+                    tokio::spawn(spoke_machine(
+                        Arc::clone(&app.settings),
+                        Arc::clone(&app.hub),
+                        name,
+                        base.clone(),
+                    )),
+                )),
+            })
+        })
+        .collect();
+    let mut machines = vec![this_machine(&app.settings).await];
+    for spoke in asked {
+        machines.push(match spoke {
+            Err(entry) => entry,
+            Ok((name, task)) => task.await.unwrap_or_else(|why| {
+                unreachable(&app.hub, name, format!("asking it failed: {why}"))
+            }),
+        });
+    }
+    json_owned(
+        StatusCode::OK,
+        serde_json::json!({ "machines": machines }).to_string(),
+    )
+}
+
+/// The one tuios session fields the machines view shows; the rest are ignored.
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Listed {
+    name: String,
+    #[serde(rename(deserialize = "window_count", serialize = "windows"))]
+    windows: u64,
+    attached: bool,
+}
+
+async fn this_machine(settings: &Settings) -> serde_json::Value {
+    let listed = settings
+        .tuios
+        .ask(&["ls", "--json"])
+        .await
+        .map_err(|why| why.to_string())
+        .and_then(|said| {
+            serde_json::from_str::<Vec<Listed>>(&said)
+                .map_err(|why| format!("tuios: unreadable session list: {why}"))
+        });
+    let (sessions, error) = match listed {
+        Ok(sessions) => (sessions, None),
+        Err(why) => (Vec::new(), Some(why)),
+    };
+    serde_json::json!({
+        "host": settings.peers.here().name().as_str(),
+        "here": true,
+        "up": true,
+        "error": error,
+        "last_seen": null,
+        "version": ayeaye_core::VERSION,
+        "sessions": sessions,
+        "llama": serde_json::from_str::<serde_json::Value>(&settings.voice.probe().await.body())
+            .unwrap_or(serde_json::Value::Null),
+    })
+}
+
+/// A spoke's own entry, named as this hub knows it; unreachable when it
+/// cannot give one.
+async fn spoke_machine(
+    settings: Arc<Settings>,
+    hub: Arc<crate::hub::Hub>,
+    name: String,
+    base: String,
+) -> serde_json::Value {
+    let asked = crate::peers::forward(&base, &settings.token, "GET", "/api/machines?here=1", &[])
+        .await
+        .map_err(|why| why.to_string());
+    match &asked {
+        // It answered, so it is up; it only cannot list its machines.
+        Ok(reply) if reply.status == 404 => {
+            let why = format!("ayeaye on {name} is too old to list its machines");
+            return serde_json::json!({
+                "host": name,
+                "here": false,
+                "up": true,
+                "error": why,
+                "last_seen": null,
+                "version": null,
+                "sessions": [],
+                "llama": null,
+            });
+        }
+        // Anything else, such as a proxy's 502 for a dead ayeaye, is not an answer.
+        Ok(reply) if reply.status != 200 => {
+            let why = format!(
+                "ayeaye on {name} answered HTTP {} when asked for its machines",
+                reply.status
+            );
+            return unreachable(&hub, name, why);
+        }
+        _ => {}
+    }
+    let asked = asked.map(|reply| reply.body).and_then(|body| {
+        serde_json::from_slice::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|mut body| {
+                body.get_mut("machines")?
+                    .get_mut(0)
+                    .map(serde_json::Value::take)
+            })
+            .filter(serde_json::Value::is_object)
+            .ok_or_else(|| "peer sent no machine".to_string())
+    });
+    match asked {
+        Ok(mut entry) => {
+            entry["host"] = name.into();
+            entry["here"] = false.into();
+            entry
+        }
+        Err(why) => unreachable(&hub, name, why),
+    }
+}
+
+/// A spoke that gave no entry: down, last seen when the hub last heard it.
+fn unreachable(hub: &crate::hub::Hub, name: String, why: String) -> serde_json::Value {
+    serde_json::json!({
+        "here": false,
+        "up": false,
+        "error": why,
+        "last_seen": hub.last_seen(&name),
+        "version": null,
+        "sessions": [],
+        "llama": null,
+        "host": name,
+    })
 }
 
 /// Every live pane on this machine, with every id already qualified.
@@ -891,8 +1129,12 @@ async fn resize(settings: &Settings, body: Body) -> Response {
     }
 }
 
-/// Type into a TuiOS agent. Text goes as one argv word, so no paste or control
-/// character rules apply; control characters are still refused.
+/// Type into a TuiOS agent. Text goes as one argv word. CRLF becomes LF, and
+/// any control character but `\n` and `\t` is refused. One-line text is typed;
+/// text with `\n` or `\t` is pasted, because a typed `\n` is Enter and would
+/// submit the first line early. The paste is one bracketed block only when the
+/// program in the pane has bracketed paste on, as every agent harness does, so
+/// such text is refused for a pane no harness runs.
 async fn tuios_send(
     settings: &Settings,
     found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
@@ -913,21 +1155,31 @@ async fn tuios_send(
     if !queued && let Some(refusal) = voice_meets_a_waiting_agent(asked, &agent) {
         return refusal;
     }
-    if ayeaye_core::agent::carries_control(text) {
+    let text = match ayeaye_core::agent::sendable(text) {
+        Ok(text) => text,
+        Err(why) => return refused(StatusCode::BAD_REQUEST, why),
+    };
+    let pasted = ayeaye_core::agent::spans_lines(&text);
+    if pasted && agent.harness.is_empty() {
         return refused(
             StatusCode::BAD_REQUEST,
-            ayeaye_core::agent::refused::CONTROL_IN_TEXT,
+            ayeaye_core::agent::refused::NO_HARNESS_FOR_LINES,
         );
     }
     // Queued: tuios types it once the agent is at rest, never over a prompt it
     // waits on. Without `queue`, typing stays direct (phone, prompt answers).
     if queued {
-        return match settings.tuios.queue(&agent, text).await {
+        return match settings.tuios.queue(&agent, &text).await {
             Ok(()) => body_of(StatusCode::OK, r#"{"ok":true,"queued":true}"#.to_string()),
             Err(trouble) => refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
         };
     }
-    if let Err(trouble) = settings.tuios.send_text(&agent, text).await {
+    let typed = if pasted {
+        settings.tuios.paste_text(&agent, &text).await
+    } else {
+        settings.tuios.send_text(&agent, &text).await
+    };
+    if let Err(trouble) = typed {
         return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
     }
     // If this fails the text is already typed; the client sees the refusal.
@@ -1602,6 +1854,10 @@ struct Query {
     /// The line a preview should centre on, still text: the validation is the
     /// endpoint's, and it distinguishes "absent" from "nonsense".
     line: Option<String>,
+    /// Which changes a diff is about: `branch`, `uncommitted` or `turn`.
+    scope: Option<String>,
+    /// When the turn a `turn` diff is about started, in epoch seconds.
+    since: Option<String>,
 }
 
 impl Query {
@@ -1616,6 +1872,8 @@ impl Query {
             ext: None,
             path: None,
             line: None,
+            scope: None,
+            since: None,
         };
         for (key, value) in form_urlencoded::parse(raw.unwrap_or("").as_bytes()) {
             if value.is_empty() {
@@ -1632,6 +1890,8 @@ impl Query {
                 "ext" if query.ext.is_none() => query.ext = Some(value.into_owned()),
                 "path" if query.path.is_none() => query.path = Some(value.into_owned()),
                 "line" if query.line.is_none() => query.line = Some(value.into_owned()),
+                "scope" if query.scope.is_none() => query.scope = Some(value.into_owned()),
+                "since" if query.since.is_none() => query.since = Some(value.into_owned()),
                 _ => {}
             }
         }
@@ -1739,6 +1999,18 @@ if (JSON.stringify(groups) !== JSON.stringify([['Å/00000001-0000-0000-0000-0000
         let overview = function("async function loadOverview", "\n\n// ---- swipe-to-kill");
         let projects = function("async function loadProjects", "\n\nasync function spawn");
         let spawn = function("async function spawn", "\n\nfunction togglePicker");
+        // loadOverview fetches through the shared script; only that helper, since
+        // the stubs below define their own `esc`.
+        let common = include_str!("../../../share/common.js");
+        let fetch_overview = {
+            let start = common
+                .find("async function fetchOverview")
+                .expect("shared fetchOverview starts");
+            let end = common[start..]
+                .find("// ---- end overview")
+                .expect("shared fetchOverview ends");
+            &common[start..start + end]
+        };
         let harness = format!(
             r#"let overviewHost='', overviewHosts=[], overviewRequest=0, overviewApplied=0, pqSeq=0, agent='codex', sel=null, appSection='work', overviewCards=new Map(), paneStates=new Map();
 let panes=[], buttons=[];
@@ -1759,6 +2031,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
   setMode=mode=>calls.push(['mode',mode]), renderHome=()=>{{}}, askTyping=()=>false, BUTLER_SESSION='butler', enterFrom=()=>{{}};
 {same_host}
 }}
+{fetch_overview}
 {overview}
 {projects}
 {spawn}
@@ -1997,6 +2270,11 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
             ),
             (
                 Method::GET,
+                "/api/diff?pane=spoke%2F00000007-0000-0000-0000-000000000000&scope=turn&since=5",
+                "",
+            ),
+            (
+                Method::GET,
                 "/api/message?pane=spoke%2F00000007-0000-0000-0000-000000000000&ref=0%3A0",
                 "",
             ),
@@ -2038,7 +2316,7 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
         ];
         let spoke = tokio::spawn(async move {
             let mut requests = Vec::new();
-            for _ in 0..12 {
+            for _ in 0..13 {
                 let (mut stream, _) = listener.accept().await.expect("hub connects");
                 let mut request = Vec::new();
                 loop {

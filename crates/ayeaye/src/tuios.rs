@@ -10,6 +10,7 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use ayeaye_core::agent::Agent as Spawnable;
@@ -279,6 +280,36 @@ impl Tuios {
         ])
         .await
         .map(drop)
+    }
+
+    /// Paste text into the agent's window. tuios brackets it when the program
+    /// in the pane has bracketed paste on (every agent harness does), so its
+    /// newlines arrive as text and not as Enter; otherwise each would be Enter. The buffer is deleted by the
+    /// paste, or here when the paste fails, so none is left behind.
+    pub async fn paste_text(&self, agent: &Agent, text: &str) -> Result<(), Trouble> {
+        static SENDS: AtomicU64 = AtomicU64::new(0);
+        let buffer = format!(
+            "ayeaye-{}-{}",
+            std::process::id(),
+            SENDS.fetch_add(1, Ordering::Relaxed)
+        );
+        self.ask(&["set-buffer", "-b", &buffer, "--", text]).await?;
+        let pasted = self
+            .ask(&[
+                "paste-buffer",
+                "-b",
+                &buffer,
+                "-d",
+                "-s",
+                &agent.session,
+                "-w",
+                &agent.window,
+            ])
+            .await;
+        if pasted.is_err() {
+            let _ = self.ask(&["delete-buffer", "-b", &buffer]).await;
+        }
+        pasted.map(drop)
     }
 
     /// Press Enter in the agent's window.

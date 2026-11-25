@@ -1,4 +1,3 @@
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
@@ -25,7 +24,7 @@ fn private_key(state_dir: &Path) -> std::io::Result<p256::SecretKey> {
             std::fs::create_dir_all(state_dir)?;
             let secret = p256::SecretKey::random(&mut rand_core::OsRng);
             let temporary = path.with_extension(format!("tmp{}", std::process::id()));
-            atomic_write(&temporary, secret.to_bytes().as_ref())?;
+            crate::config::atomic_write(&temporary, secret.to_bytes().as_ref())?;
             std::fs::rename(temporary, &path)?;
             secret
         }
@@ -98,29 +97,9 @@ impl Store {
     }
 
     fn save(&self) -> std::io::Result<()> {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let temporary = self
-            .path
-            .with_extension(format!("tmp{}", std::process::id()));
         let bytes = serde_json::to_vec(&self.subscriptions).map_err(std::io::Error::other)?;
-        atomic_write(&temporary, &bytes)?;
-        std::fs::rename(temporary, &self.path)
+        crate::config::write_atomically(&self.path, &bytes)
     }
-}
-
-fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
 }
 
 #[derive(Deserialize)]

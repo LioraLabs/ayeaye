@@ -123,6 +123,16 @@ daemon is down; fix **local** and **authorised** first and this resolves.
 the panel. Installing one is the user's call; ayeaye detects it at runtime, no
 re-setup needed.
 
+**prwatch** — *PR watch wakes agents on red CI and new reviews.*
+`ok` ("on"): the daemon queues an agent each new CI failure, review or comment
+on its open PR. `skipped`: off, the default — `AYEAYE_PR_WATCH=on` in the
+environment or the settings file, then restart the daemon, turns it on.
+On GitHub every review and comment wakes the agent, even the `gh` account's
+own; `AYEAYE_GITHUB_ME=<login>` names a login to skip (Gitea always skips
+`agents`).
+`FAILED`: `AYEAYE_PR_WATCH` holds something other than on/off (or
+true/false, yes/no, 1/0), and the daemon refuses to start until it is fixed.
+
 **every network check `unknown` at once, "no curl"** — the checks ask over
 HTTP through curl, and this machine has none. Install curl with the platform's
 package command; nothing is wrong with ayeaye itself, and nothing has been

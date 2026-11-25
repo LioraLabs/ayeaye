@@ -14,13 +14,22 @@ fn share_dir() -> PathBuf {
         .join("share")
 }
 
+// Names relative to share/, with `/` between directories, as the embedded
+// table keys them: share/desktop/work.js is "desktop/work.js".
 fn files_on_disk() -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(share_dir())
-        .expect("share/ should be readable from the workspace")
-        .map(|entry| entry.expect("a readable directory entry"))
-        .filter(|entry| entry.path().is_file())
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect();
+    fn walk(dir: &std::path::Path, prefix: &str, names: &mut Vec<String>) {
+        for entry in fs::read_dir(dir).expect("share/ should be readable from the workspace") {
+            let entry = entry.expect("a readable directory entry");
+            let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            if entry.path().is_dir() {
+                walk(&entry.path(), &format!("{name}/"), names);
+            } else if entry.path().is_file() {
+                names.push(name);
+            }
+        }
+    }
+    let mut names = Vec::new();
+    walk(&share_dir(), "", &mut names);
     names.sort();
     names
 }
@@ -190,9 +199,8 @@ fn notification_case(mode: &str) {
             "// ---- notifications -------------------------------------------------------\n",
         )
         .and_then(|(_, rest)| {
-            rest.split_once(
-                "// ---- ticket links ---------------------------------------------------------",
-            )
+            // The ticket-link helpers that followed moved to common.js (AYEAYE-210).
+            rest.split_once("// A failure has to own the canvas")
         })
         .map(|(source, _)| source)
         .expect("the notification block is bounded");
@@ -451,8 +459,17 @@ fn drop_uploads_keep_the_captured_draft_and_allow_retry() {
         .split_once("// There used to be")
         .unwrap()
         .0;
+    // dropFilename lives in common.js (AYEAYE-222); the page uses that global.
+    let common = fs::read_to_string(share_dir().join("common.js")).unwrap();
+    let drop_filename = common
+        .split_once("// ---- drops")
+        .unwrap()
+        .1
+        .split_once("// ---- overview")
+        .unwrap()
+        .0;
     run_ui_behavior(
-        &format!("// Drafts stay with their target{source}"),
+        &format!("// Drafts stay with their target{source}\n// ---- drops{drop_filename}"),
         r#"
 renderComposer(); $('#draft').value='original'; rememberDraft();
 let finish, calls=0, sent;
@@ -658,7 +675,8 @@ fn the_microphone_stops_speech_without_cancelling_a_pending_answer() {
 #[test]
 fn every_state_draws_a_labelled_shape() {
     let page = fs::read_to_string(share_dir().join("app.html")).unwrap();
-    let esc = page
+    let common = fs::read_to_string(share_dir().join("common.js")).unwrap();
+    let esc = common
         .lines()
         .find(|line| line.starts_with("const esc = "))
         .unwrap();
@@ -728,4 +746,147 @@ fn notification_taps_open_the_target_conversation() {
         .status()
         .expect("Node runs the shipped notification navigation");
     assert!(status.success());
+}
+
+// AYEAYE-210, generalised in AYEAYE-211 — every page that loads the shared
+// script runs it first and then its own scripts in one global scope, as the
+// browser does. A duplicate top-level `const`/`let` across two classic
+// scripts is a SyntaxError that kills the page; a duplicate `function` is
+// worse, because it silently replaces the earlier one for every script.
+#[test]
+fn every_page_runs_its_scripts_after_the_shared_one_without_clashing() {
+    let mut checked = Vec::new();
+    for page_name in ["app.html", "board.html", "desktop.html"] {
+        let page = fs::read_to_string(share_dir().join(page_name)).unwrap();
+        if !page.contains("<script src=\"/common.js\"></script>") {
+            continue;
+        }
+        checked.push(page_name);
+        // Every <script> in document order: a src'd one read from share/, an
+        // inline one as written.
+        let mut scripts: Vec<(String, String)> = Vec::new();
+        let mut rest = page.as_str();
+        while let Some(at) = rest.find("<script") {
+            let tag_end = at + rest[at..].find('>').unwrap() + 1;
+            let body_end = tag_end + rest[tag_end..].find("</script>").unwrap();
+            let tag = &rest[at..tag_end];
+            if let Some(src) = tag.split("src=\"/").nth(1) {
+                let file = &src[..src.find('"').unwrap()];
+                let code = fs::read_to_string(share_dir().join(file))
+                    .unwrap_or_else(|_| panic!("{page_name} loads /{file}, which share/ lacks"));
+                scripts.push((file.to_string(), code));
+            } else {
+                scripts.push((
+                    format!("{page_name} inline #{}", scripts.len()),
+                    rest[tag_end..body_end].to_string(),
+                ));
+            }
+            rest = &rest[body_end..];
+        }
+        assert_eq!(
+            scripts.first().map(|(name, _)| name.as_str()),
+            Some("common.js"),
+            "{page_name} must load the shared script before any of its own"
+        );
+        if let Err(clash) = scripts_clash(&scripts) {
+            panic!("{page_name}'s scripts clash: {clash}");
+        }
+    }
+    assert_eq!(
+        checked,
+        ["app.html", "desktop.html"],
+        "the pages that load common.js changed; keep this list honest"
+    );
+}
+
+// The guard itself, on stub scripts: it must catch a top-level redeclaration
+// of any earlier script's name and let a nested helper of the same name pass.
+#[test]
+fn the_clash_guard_catches_top_level_redeclarations_only() {
+    let stubs = |view: &str| {
+        vec![
+            (
+                "common.js".to_string(),
+                "function esc(s){ return s; }\nconst KEYS = 1;\n".to_string(),
+            ),
+            (
+                "registry".to_string(),
+                "function registerView(name, view){}\n".to_string(),
+            ),
+            ("view".to_string(), view.to_string()),
+        ]
+    };
+    let nested = "registerView('work', {mount(){ function esc(){} function registerView(){} }});\n";
+    assert_eq!(
+        scripts_clash(&stubs(nested)),
+        Ok(()),
+        "a nested helper is not a clash"
+    );
+    for top in [
+        "function esc(){}\n",
+        "async function registerView(){}\n",
+        "var KEYS = 2;\n",
+    ] {
+        let err = scripts_clash(&stubs(top)).expect_err(top);
+        assert!(err.contains("view redeclares"), "{top}: {err}");
+    }
+}
+
+// Runs `scripts` in order in one node vm context. Err names the first script
+// that redeclares, at top level, a name an earlier script declared, or that
+// does not parse.
+fn scripts_clash(scripts: &[(String, String)]) -> Result<(), String> {
+    let script = format!(
+        r#"const vm = require('vm');
+const scripts = {};
+const context = vm.createContext({{}});
+// Top level is line start, so a nested helper indented inside a function is not counted.
+const declared = code => [...code.matchAll(/^(?:async\s+)?function\s*\*?\s*(\w+)|^(?:const|let|var|class)\s+(\w+)/gm)].map(m => m[1] || m[2]);
+const earlier = new Set();
+for (const [name, code] of scripts) {{
+  const clash = declared(code).filter(n => earlier.has(n));
+  if (clash.length) throw new Error(name + ' redeclares ' + clash.join(', ') + ' from an earlier script');
+  declared(code).forEach(n => earlier.add(n));
+  // Missing DOM fails at the first touch, which is fine: a redeclaration is
+  // a SyntaxError raised before any of the script runs.
+  try {{ vm.runInContext(code, context, {{filename: name}}); }}
+  catch (e) {{ if (e.name === 'SyntaxError') throw new Error(name + ': ' + e.message); }}
+}}"#,
+        serde_json::to_string(scripts).unwrap()
+    );
+    // Too big for one argv entry, so node reads it from stdin.
+    let mut node = Command::new("node")
+        .stdin(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut node.stdin.take().unwrap(), script.as_bytes()).unwrap();
+    let result = node.wait_with_output().unwrap();
+    if result.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&result.stderr).into_owned())
+    }
+}
+
+#[test]
+fn the_shared_script_evaluates_cleanly_and_defines_its_globals() {
+    let common = fs::read_to_string(share_dir().join("common.js")).unwrap();
+    let script = format!(
+        r#"const vm = require('vm');
+const context = vm.createContext({{}});
+vm.runInContext({}, context);
+const names = ['KEYS_RE','loadKeys','esc','linkify','ansiHTML','markdownHTML','markdownInline','fileLinkify','fileReference','fileButton','FILE_EXT_RE','fetchOverview'];
+const missing = names.filter(n => vm.runInContext('typeof '+n, context) === 'undefined');
+if(missing.length) throw new Error('missing '+missing.join(', '));
+if(vm.runInContext('KEYS_RE', context) !== null) throw new Error('KEYS_RE starts null');
+if(vm.runInContext("esc('<a>')", context) !== '&lt;a&gt;') throw new Error('esc');"#,
+        serde_json::to_string(&common).unwrap()
+    );
+    let result = Command::new("node").args(["-e", &script]).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
 }

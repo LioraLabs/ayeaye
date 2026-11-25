@@ -2,7 +2,8 @@
 //! page and the notification settings share.
 //!
 //! The question behind every state is who the agent is waiting on. You:
-//! [`State::Waiting`] or [`State::Done`]. Itself: [`State::Working`].
+//! [`State::Waiting`] or [`State::Done`]. Itself: [`State::Working`]. Its own
+//! child agents: [`State::Delegating`].
 //!
 //! There is deliberately no state for "quiet for a while". How long it has
 //! been quiet is what `age` is, and the card carries it next to the state: an
@@ -22,6 +23,9 @@ pub enum State {
     /// TuiOS says the agent finished: drawn as a filled disc, distinct from
     /// the idle ring.
     Done,
+    /// Finished its own turn while a child agent in the TuiOS tree still works
+    /// (or is blocked): the orchestrator is waiting on its delegates, not you.
+    Delegating,
     /// Stopped at a prompt.
     Blocked,
     /// The agent could not be read. Distinct from working and from blocked,
@@ -42,6 +46,7 @@ impl State {
             State::Working => "working",
             State::Waiting => "waiting",
             State::Done => "done",
+            State::Delegating => "delegating",
             State::Blocked => "blocked",
             State::Gone => "gone",
         }
@@ -50,13 +55,14 @@ impl State {
     /// The state this name means, or `None`.
     ///
     /// What `VOICE_NOTIFY_STATES` is read through: an unknown name in the
-    /// setting (an old `running` or `delegating` included) configures nothing,
+    /// setting (an old `running` included) configures nothing,
     /// exactly as it matched nothing when the daemon compared raw strings.
     pub fn of(name: &str) -> Option<State> {
         match name {
             "working" => Some(State::Working),
             "waiting" => Some(State::Waiting),
             "done" => Some(State::Done),
+            "delegating" => Some(State::Delegating),
             "blocked" => Some(State::Blocked),
             "gone" => Some(State::Gone),
             _ => None,
@@ -157,6 +163,7 @@ mod tests {
             State::Working,
             State::Waiting,
             State::Done,
+            State::Delegating,
             State::Blocked,
             State::Gone,
         ] {

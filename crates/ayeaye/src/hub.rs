@@ -21,6 +21,10 @@ const MAX_EVENT: usize = 1 << 20;
 pub struct Hub {
     started: AtomicBool,
     hosts: Mutex<Vec<Host>>,
+    /// Epoch seconds of each spoke's last good snapshot, by lowercased name.
+    seen: Mutex<std::collections::HashMap<String, u64>>,
+    /// Why each spoke the hub cannot reach is down, by lowercased name.
+    down: Mutex<std::collections::HashMap<String, String>>,
 }
 
 impl Hub {
@@ -58,6 +62,25 @@ impl Hub {
             .lock()
             .unwrap_or_else(|held| held.into_inner())
             .clone()
+    }
+
+    /// When this spoke last sent a good snapshot, if it ever has.
+    pub fn last_seen(&self, name: &str) -> Option<u64> {
+        self.seen
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .get(&name.to_ascii_lowercase())
+            .copied()
+    }
+
+    /// Why this spoke cannot be reached, while the hub holds it as down. A
+    /// spoke still connecting, or reporting its own tuios trouble, is not down.
+    pub fn down(&self, name: &str) -> Option<String> {
+        self.down
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .get(&name.to_ascii_lowercase())
+            .cloned()
     }
 
     async fn watch(hub: Weak<Hub>, name: HostName, base: String, token: String) {
@@ -202,6 +225,15 @@ impl Hub {
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned);
         }
+        drop(hosts);
+        self.seen
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .insert(expected.as_str().to_ascii_lowercase(), crate::crew::now());
+        self.down
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .remove(&expected.as_str().to_ascii_lowercase());
         Ok(true)
     }
 
@@ -216,6 +248,10 @@ impl Hub {
             host.panes.clear();
             host.error = Some(why.to_string());
         }
+        self.down
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .insert(name.to_ascii_lowercase(), why.to_string());
     }
 }
 
@@ -239,6 +275,8 @@ mod tests {
                 panes: Vec::new(),
                 error: Some("connecting".into()),
             }]),
+            seen: Default::default(),
+            down: Default::default(),
         }
     }
 
@@ -257,11 +295,17 @@ mod tests {
             [r#"{"id":"spoke/00000001-0000-0000-0000-000000000000"}"#]
         );
         assert_eq!(hub.hosts()[0].error, None);
+        let seen = hub.last_seen("SPOKE").expect("a snapshot is a sighting");
         hub.failed("spoke", "peer connection failed: refused");
         assert!(hub.hosts()[0].panes.is_empty());
         assert_eq!(
             hub.hosts()[0].error.as_deref(),
             Some("peer connection failed: refused")
+        );
+        assert_eq!(
+            hub.last_seen("spoke"),
+            Some(seen),
+            "a failure keeps the last sighting"
         );
         assert!(
             hub.event(

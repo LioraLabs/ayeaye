@@ -22,6 +22,7 @@ await page.addInitScript(()=>{
 await page.route('**/*',async route=>{
   const request=route.request(),path=new URL(request.url()).pathname;requests.push(path);
   if(path==='/')return route.fulfill({contentType:'text/html',body:fs.readFileSync(root+'/share/app.html','utf8')});
+  if(path==='/common.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(root+'/share/common.js','utf8')});
   if(/^\/icon-\d+\.png$/.test(path))return route.fulfill({contentType:'image/png',body:fs.readFileSync(root+'/share'+path)});
   if(path==='/api/butler/speech'){
     calls.push(JSON.parse(request.postData()));

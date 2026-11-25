@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#181616">
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<title>Aye, Aye</title>
+<style>
+  :root{
+    --bg0:#181616; --bg1:#1d1c19;
+    --panel:#282727; --panel2:#1d1c19; --well:#12120f;
+    --line:#393836; --line2:#625e5a;
+    --fg:#c5c9c5; --muted:#9e9b93; --sub:#9e9b93;
+    --green:#87a987; --orange:#b6927b; --yellow:#c4b28a;
+    --red:#c4746e; --danger-text:#E46876; --blue:#8ba4b0; --mauve:#8992a7;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,
+           "Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,
+           "Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+  body{margin:0;color:var(--fg);background:var(--bg0);font:14px/1.5 var(--sans);
+       display:grid;grid-template-columns:280px minmax(0,1fr) 320px;
+       -webkit-font-smoothing:antialiased}
+  #agents,#context{overflow-y:auto;background:var(--bg1)}
+  #agents{border-right:1px solid var(--line)}
+  #context{border-left:1px solid var(--line)}
+  #focus{overflow:hidden;display:flex;flex-direction:column}
+  h1,h2{margin:0;font-weight:700}
+  h1{font-size:15px;padding:12px 16px;border-bottom:1px solid var(--line)}
+  #agents h1{display:flex;justify-content:space-between}
+  #status{margin:8px 12px;color:var(--danger-text)}
+  #status:empty{display:none}
+  .host{margin:10px 0}
+  .host h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;
+           color:var(--muted);padding:4px 16px}
+  .host-error{padding:2px 16px;color:var(--danger-text);font-size:12.5px}
+  .empty{padding:2px 16px;color:var(--muted);font-size:12.5px}
+  button.agent{display:grid;grid-template-columns:1fr auto;gap:0 8px;width:100%;
+               padding:7px 16px;border:0;border-left:3px solid transparent;
+               background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+  button.agent:hover{background:var(--panel)}
+  button.agent[aria-pressed="true"]{background:var(--panel);border-left-color:var(--blue)}
+  .agent .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .agent .kind{grid-column:1;color:var(--muted);font:12px/1.4 var(--mono);
+               overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .agent .state{grid-row:1/3;grid-column:2;align-self:center;font-size:12px;color:var(--muted)}
+  .state.blocked,.state.waiting{color:var(--yellow)}
+  .state.working,.state.delegating{color:var(--blue)}
+  .state.done{color:var(--green)}
+  .state.gone{color:var(--red)}
+  /* The agent tree: a row per agent under the one that started it. */
+  .tree-line{display:flex;align-items:center}
+  .tree-line>button.agent{flex:1;min-width:0}
+  button.twisty,.twisty-gap{flex:none;width:18px;padding:0;border:0;background:none;color:var(--muted);font:12px/1 var(--mono);cursor:pointer}
+  button.closed{flex:1;min-width:0;display:grid;padding:7px 16px;border:0;border-left:3px solid transparent;
+                background:none;color:var(--muted);font:inherit;text-align:left;cursor:pointer;opacity:.6}
+  button.closed .kind{color:var(--muted);font:12px/1.4 var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tree-count{color:var(--muted);font-size:12px;padding:0 16px 4px}
+  .peek{position:fixed;z-index:5;max-width:260px;padding:8px 12px;font-size:12.5px;
+        background:var(--panel);border:1px solid var(--line2);border-radius:6px}
+  [data-view]:empty{display:none}
+  /* An overlay, so a filled palette never takes a row of the body grid. */
+  [data-view="palette"]{position:fixed;top:0;left:0;z-index:10}
+  [data-view="palette"] .pl{position:fixed;top:12vh;left:50%;transform:translateX(-50%);width:min(640px,90vw);
+    max-height:70vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line2);
+    border-radius:8px;box-shadow:0 12px 40px #0008}
+  [data-view="palette"] .pl[hidden]{display:none}
+  [data-view="palette"] .pl-head{padding:8px 12px 0;color:var(--muted);font-size:12px}
+  [data-view="palette"] .pl-input{margin:8px 12px;font:inherit;color:var(--fg);background:var(--well);
+    border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+  [data-view="palette"] .pl-note{padding:0 12px 6px;color:var(--danger-text);font-size:12.5px}
+  [data-view="palette"] .pl-note:empty{display:none}
+  [data-view="palette"] .pl-list{list-style:none;margin:0;padding:0 0 6px;overflow-y:auto}
+  [data-view="palette"] .pl-item{display:flex;gap:10px;align-items:baseline;padding:4px 12px;cursor:pointer}
+  [data-view="palette"] .pl-item[aria-selected="true"]{background:var(--bg1);box-shadow:inset 3px 0 var(--blue)}
+  [data-view="palette"] .pl-item.off .pl-text{color:var(--muted)}
+  [data-view="palette"] .pl-group{flex:0 0 auto;color:var(--muted);font:11.5px var(--mono)}
+  [data-view="palette"] .pl-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  [data-view="palette"] kbd{color:var(--blue);font:12px var(--mono)}
+  [data-view="palette"] .pl-empty{padding:4px 12px;color:var(--muted)}
+  /* The which-key panel and key hints: an overlay that never takes focus. */
+  [data-view="keymap"]{position:fixed;right:16px;bottom:16px;z-index:11;max-width:420px;padding:8px 12px;
+                       background:var(--panel);border:1px solid var(--line2);border-radius:8px;font-size:12.5px}
+  [data-view="keymap"] .km-pending{color:var(--muted);font:12px/1.6 var(--mono)}
+  [data-view="keymap"] kbd{display:inline-block;min-width:1.6em;color:var(--blue);font:12px/1.6 var(--mono)}
+  /* Space z hides the side columns; Space Z shows only the column focus was in.
+     Columns shrink to nothing rather than display:none, so their fixed overlays (the board) still show. */
+  body.zen{grid-template-columns:0 minmax(0,1fr) 0}
+  body.zoom[data-zoom="agents"]{grid-template-columns:minmax(0,1fr) 0 0}
+  body.zoom[data-zoom="focus"]{grid-template-columns:0 minmax(0,1fr) 0}
+  body.zoom[data-zoom="context"]{grid-template-columns:0 0 minmax(0,1fr)}
+  body:is(.zen,.zoom) :is(#agents,#focus,#context){overflow:hidden;border:0}
+  body.zoom[data-zoom="context"] #context{overflow-y:auto}
+  /* Transcript markup the shared helpers emit, for the views that render it. */
+  a.tick{color:var(--blue);text-decoration:none;border-bottom:1px dotted rgba(139,164,176,.6)}
+  .file-ref{display:inline;padding:0;border:0;background:none;color:var(--blue);
+            font:inherit;text-align:inherit;text-decoration:underline;
+            text-decoration-style:dotted;text-underline-offset:2px;cursor:pointer}
+  .md h3,.md h4,.md h5{margin:14px 0 5px;line-height:1.25;color:#dcd7ba;font-weight:700}
+  .md h3{font-size:16px}.md h4{font-size:14.5px}.md h5{font-size:13.5px}
+  .md code{font:12px/1.45 var(--mono);background:rgba(139,164,176,.11);
+           border:1px solid rgba(139,164,176,.16);border-radius:5px;padding:1px 4px;color:#dcd7ba}
+  .md pre{margin:9px 0;padding:10px 11px;overflow-x:auto;white-space:pre;
+          background:var(--well);border:1px solid var(--line);border-radius:8px}
+  .md pre code{padding:0;border:0;background:none;color:var(--fg)}
+  .md ul,.md ol{margin:7px 0;padding-left:22px}.md li{margin:3px 0;padding-left:2px}
+  .md blockquote{margin:8px 0;padding:2px 0 2px 11px;border-left:3px solid var(--blue);color:var(--sub)}
+  .md-table{overflow-x:auto;margin:10px 0;border:1px solid var(--line);border-radius:8px}
+  .md table{width:100%;border-collapse:collapse;font-size:12.5px;white-space:nowrap}
+  .md th,.md td{padding:7px 9px;text-align:left;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .md th{background:rgba(139,164,176,.09);color:#dcd7ba;font-weight:700}
+  .md tr:last-child td{border-bottom:0}.md th:last-child,.md td:last-child{border-right:0}
+  /* The work view: the focused agent's transcript scrolls in the centre column. */
+  [data-view="work"]{flex:1;min-height:0;display:flex;flex-direction:column}
+  .work-bar{display:flex;gap:12px;padding:6px 16px;font-size:12px;color:var(--muted);border-bottom:1px solid var(--line)}
+  .work-bar{align-items:center}
+  .work-new{margin-left:auto}
+  [data-view="work"] button:not(.file-ref,.work-file-close,.work-spawn-close,.full-message,.work-spawn-project),
+  [data-view="work"] select,[data-view="work"] input,[data-view="work"] textarea{
+    font:inherit;font-size:12.5px;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 10px}
+  [data-view="work"] button:disabled{opacity:.6}
+  .work-spawn{display:flex;flex-direction:column;gap:6px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel2);max-height:45%}
+  .work-spawn[hidden],.work-compose[hidden]{display:none}
+  .work-spawn-head{display:flex;gap:8px;align-items:center}
+  .work-spawn-head b{margin-right:auto}
+  .work-spawn-close{border:0;background:none;color:var(--fg);font-size:18px;cursor:pointer}
+  .work-spawn-msg{color:var(--muted);font-size:12.5px}.work-spawn-msg:empty{display:none}
+  .work-spawn-list{overflow-y:auto}
+  .work-spawn-project{display:block;width:100%;text-align:left;margin:1px 0;padding:3px 0;border:0;background:none;color:var(--blue);font:12px/1.6 var(--mono);cursor:pointer}
+  .full-message{border:0;padding:0;background:none;color:var(--blue);font:inherit;font-size:12.5px;cursor:pointer;text-decoration:underline}
+  .work-compose{display:flex;flex-direction:column;gap:6px;padding:8px 16px 12px;border-top:1px solid var(--line)}
+  .work-compose textarea{width:100%;resize:vertical;font-family:var(--sans)}
+  .work-compose div{display:flex;gap:10px;align-items:center}
+  .work-compose-msg{color:var(--muted);font-size:12.5px}
+  /* The right rail's sections for the focused agent. */
+  .work-section{padding:10px 16px;border-bottom:1px solid var(--line)}
+  .work-section h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:4px}
+  .work-section a.work-pr{display:block;color:var(--blue);text-decoration:none;font-size:12.5px;margin:2px 0}
+  .work-section .work-task,.work-section div.work-pr,.work-section div.work-crew{font-size:12.5px}
+  button.work-crew{display:block;border:0;padding:2px 0;background:none;color:var(--blue);font:12.5px var(--sans);text-align:left;cursor:pointer}
+  .work-empty{color:var(--muted);font-size:12.5px}
+  .work-error{color:var(--danger-text);font-size:12.5px}
+  .work-live.on{color:var(--green)}.work-live.off{color:var(--danger-text)}
+  .work-file{max-height:45%;display:flex;flex-direction:column;border-bottom:1px solid var(--line);background:var(--panel2)}
+  .work-file[hidden]{display:none}
+  .work-file-head{display:flex;justify-content:space-between;align-items:center;padding:6px 16px;font:12px/1.5 var(--mono)}
+  .work-file-close{border:0;background:none;color:var(--fg);font-size:18px;cursor:pointer}
+  .work-file-body{overflow:auto;padding:0 16px 10px}
+  .work-file-body pre{margin:0;font:12px/1.5 var(--mono);white-space:pre}
+  .work-file-body .file-line.focus{background:rgba(196,178,138,.15)}
+  .work-file-body img{max-width:100%}
+  .work-file-msg{color:var(--muted);font-size:12.5px}
+  .work-file-matches button{display:block;margin:2px 0;border:0;background:none;color:var(--blue);font:12px/1.6 var(--mono);cursor:pointer}
+  #transcript{flex:1;overflow-y:auto;padding:8px 16px 24px}
+  /* The last rows always lay out for real, so a scroll to the end lands at the true end. */
+  #transcript>:not(:nth-last-child(-n+40)){content-visibility:auto;contain-intrinsic-size:auto 60px}
+  #transcript .m{margin:10px 0}
+  #transcript .m>.h{font-size:11.5px;color:var(--muted)}
+  #transcript .m.user .md{color:#dcd7ba}
+  #transcript .m details pre{white-space:pre-wrap;word-break:break-word;font:11.5px/1.5 var(--mono);color:var(--muted)}
+  #transcript .m details>summary{font:12px/1.6 var(--mono);color:var(--muted);cursor:pointer}
+  .fold{margin:10px 0}
+  .fold>summary{border:1px solid var(--line);border-radius:8px;padding:6px 12px;
+                color:var(--muted);font:12px/1.5 var(--mono);cursor:pointer;list-style:none;
+                white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fold>summary::-webkit-details-marker,.fold .call>summary::-webkit-details-marker{display:none}
+  .fold>summary::before{content:'›';display:inline-block;width:1.4em;transition:transform .15s}
+  .fold[open]>summary::before{transform:rotate(90deg)}
+  .fold .calls{margin:6px 0 2px 16px;padding-left:12px;border-left:1px solid var(--line2)}
+  .fold .call>summary{color:var(--fg);font:12px/1.75 var(--mono);list-style:none;cursor:pointer;
+                      white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fold .call pre{white-space:pre-wrap;word-break:break-word;margin:2px 0 8px;
+                  font:11.5px/1.5 var(--mono);color:var(--muted)}
+  .tx-images{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px}
+  .tx-images img{max-width:min(100%,480px);max-height:360px;border:1px solid var(--line);border-radius:6px}
+</style>
+</head>
+<body>
+<nav id="agents" aria-label="Agents">
+  <h1>Agents <span id="count"></span></h1>
+  <div id="status" role="status"></div>
+  <div id="list"></div>
+</nav>
+<main id="focus">
+  <h1 id="focusName">No agent focused</h1>
+  <div data-view="work"></div>
+</main>
+<aside id="context" aria-label="Context">
+  <div data-view="work-context"></div>
+  <div data-view="inbox"></div>
+  <div data-view="drops"></div>
+  <div data-view="board"></div>
+  <div data-view="machines"></div>
+</aside>
+<div data-view="palette"></div>
+<div data-view="keymap"></div>
+<script src="/common.js"></script>
+<script>
+// The view registry. Each /desktop/<name>.js calls registerView(name, view)
+// once. After every view script has loaded and the page is set up, the page
+// calls view.mount?.(slot, ctx) once: slot is this page's [data-view="<name>"]
+// element. ctx:
+//   focused()      the focused overview pane, or null
+//   onFocus(fn)    fn(pane) runs each time an agent is focused
+//   focus(id)      focuses that agent, as clicking its row does; an id not in
+//                  the overview changes nothing and says so in the status line
+//   overview()     the last /api/overview answer, or null before the first
+//   onOverview(fn) fn(overview) runs after each changed overview is drawn, and
+//                  at once with the current one if there is one
+//   slot(name)     another [data-view="<name>"] element; the work view draws
+//                  the agent's ticket, PRs and crew into slot('work-context'),
+//                  the top of the right column
+//                  A centre panel (a diff, say) goes into slot('work') before
+//                  #transcript, and closes itself on ctx.onFocus
+//   action({id, label, run, when?})
+//                  publishes a keyboard/palette action; a later one with the
+//                  same id replaces it. A missing id, label or run, or a when
+//                  that is not a function, throws a TypeError naming it. A
+//                  view's own keys field is ignored: keys come from the table
+//   actions()      copies of the published actions whose when?.() is not
+//                  false, in registration order, each with keys set from
+//                  views.get('keymap').keysFor(id) ('' if unbound); a when that
+//                  throws leaves its action out and logs the error
+// Keys (keymap.js): one table, views.get('keymap').table, maps key sequences
+// to action ids. Normal mode everywhere; insert mode while a text field has
+// focus, where only Escape (leave the field) and C-i (compose.editor) are
+// handled. A view's own keydown handler that consumes a key calls
+// preventDefault, and the engine then skips that key. A completed sequence
+// resolves to a table row's id, a string or an ordered array of ids: the
+// first id actions() holds has its run() run; if it holds none, the engine
+// dispatches, with the last (generic) id, new CustomEvent('desk:action', {bubbles: true,
+// cancelable: true, detail: {id}}) on document.activeElement (or body). A
+// view that handles it calls preventDefault. Unhandled, the completing key is
+// not prevented, so it keeps its native default (arrows still scroll), and for
+// every key but the arrows the keymap slot says "<keys>: <id> is not
+// available here"; keys consumed earlier as a prefix stay eaten. A pending
+// sequence clears on Escape, a mousedown or focus into a text field. Motion
+// ids (list.*, scroll.*, and tree.collapse-or-parent / tree.expand-or-child
+// off a tree row) are handled that way, by whatever holds focus, so no view
+// clobbers another's id; the agent tree's own tree.down/up/first/last (and
+// the two above) are registered, with a when that holds only on a tree row,
+// and come first in their rows' arrays. The engine never moves focus.
+// A held key repeats only a motion row (list.*, tree.*, scroll.*, pane.*);
+// any other repeat is prevented and runs nothing, also in the text field its
+// first press moved focus into (a held a).
+// The page itself publishes pane.left/right (between #agents, #focus and
+// #context), pane.up/down (between the panels in #context), view.zen
+// (body.zen) and view.zoom (body.zoom). A column's [data-entry] element is
+// where pane.left/right land when focus has not been in that column yet.
+// Columns zen or zoom hides are inert (focus cannot reach them), except a
+// [role=dialog] inside one, such as the board's fixed overlay.
+// The agent rows are button.agent[data-pane=<id>], rebuilt on each changed
+// overview: listen on a parent (delegation), not on the rows.
+// Links carry no target (a new window does nothing in the desktop shell); a plain
+// http(s) link navigates the window, and the shell opens it in the browser.
+// View scripts share one global scope: wrap each in an IIFE so its names stay
+// its own (tests/assets.rs fails a top-level name an earlier script declared).
+// markdownHTML output goes inside an element with class "md"; the transcript
+// CSS is scoped to it. The palette slot is a fixed overlay at the top left;
+// the keymap slot (which-key panel and key hints) one at the bottom right.
+const views = new Map();
+function registerView(name, view){ views.set(name, view); }
+</script>
+<script src="/desktop/work.js"></script>
+<script src="/desktop/inbox.js"></script>
+<script src="/desktop/drops.js"></script>
+<script src="/desktop/board.js"></script>
+<script src="/desktop/keymap.js"></script>
+<script src="/desktop/palette.js"></script>
+<script src="/desktop/machines.js"></script>
+<script>
+// One function scope, so nothing here is a global a view could collide with.
+(() => {
+  const statusLine = document.getElementById('status');
+  let panes = new Map(), focusedId = null, lastOverview = '', overview = null, disconnecting = false, latest = 0;
+  const focusListeners = [], overviewListeners = [], deskActions = new Map();
+  const desk = {
+    focused: () => panes.get(focusedId) || null,
+    onFocus: fn => { focusListeners.push(fn); },
+    focus: id => {
+      if(panes.has(id)){ unhide(id); focusPane(id); }
+      else statusLine.textContent = 'No agent '+id+' in the overview.';
+    },
+    overview: () => overview,
+    onOverview: fn => { overviewListeners.push(fn); if(overview) fn(overview); },
+    slot: name => document.querySelector(`[data-view="${CSS.escape(name)}"]`),
+    action: a => {
+      for(const [k, t] of [['id', 'string'], ['label', 'string'], ['run', 'function']])
+        if(typeof a?.[k] !== t || a[k] === '') throw new TypeError(`ctx.action: missing or bad ${k} (wants a ${t})`);
+      if(a.when !== undefined && typeof a.when !== 'function') throw new TypeError(`ctx.action ${a.id}: when must be a function`);
+      deskActions.set(a.id, a);
+    },
+    actions: () => [...deskActions.values()].filter(a => {
+      try { return a.when?.() !== false; }
+      catch(e){ console.error('action '+a.id+' when threw', e); return false; }
+    }).map(a => ({...a, keys: views.get('keymap')?.keysFor(a.id) || ''})),
+  };
+
+  // Columns, and the panels within #context, remember where focus last was in them.
+  const columns = ['agents', 'focus', 'context'].map(id => document.getElementById(id));
+  const panelsOf = () => [...document.querySelectorAll('#context>[data-view]')].filter(p => p.checkVisibility());
+  const lastFocus = new WeakMap();
+  document.addEventListener('focusin', ev => {
+    for(let el = ev.target.parentElement; el; el = el.parentElement)
+      if(columns.includes(el) || el.parentElement?.id === 'context') lastFocus.set(el, ev.target);
+  });
+  const FOCUSABLE = 'button,[href],input,select,textarea,summary,[tabindex]:not([tabindex="-1"])';
+  // A user's key moves focus into a box: where it last was there, else its [data-entry], else its first focusable element.
+  function enter(box){
+    const last = lastFocus.get(box);
+    const to = last?.isConnected && box.contains(last) && last.checkVisibility() ? last
+      : [...box.querySelectorAll('[data-entry]'), ...box.querySelectorAll(FOCUSABLE)].find(el => !el.disabled && el.checkVisibility());
+    to?.focus();
+  }
+  const columnIndex = () => columns.findIndex(c => c.contains(document.activeElement));
+  const sideways = step => () => { const i = columnIndex(); enter(columns[i < 0 ? 0 : Math.max(0, Math.min(2, i+step))]); };
+  const upDown = step => () => {
+    const panels = panelsOf(), i = panels.findIndex(p => p.contains(document.activeElement));
+    if(i >= 0 && panels[i+step]) enter(panels[i+step]);
+  };
+  desk.action({id: 'pane.left', label: 'Column left', run: sideways(-1)});
+  desk.action({id: 'pane.right', label: 'Column right', run: sideways(1)});
+  desk.action({id: 'pane.up', label: 'Panel up', run: upDown(-1)});
+  desk.action({id: 'pane.down', label: 'Panel down', run: upDown(1)});
+  // Inert everything in a hidden box except a dialog (a fixed overlay stays usable) and its ancestors.
+  const setInert = (el, on) => {
+    if(el.matches('[role=dialog]')) return;
+    if(!on || !el.querySelector('[role=dialog]')){ el.inert = on; if(on) return; }
+    for(const c of el.children) setInert(c, on);
+  };
+  function hideColumns(){
+    const body = document.body, was = document.activeElement;
+    // Zoom's CSS wins over zen's, so with both on, zoom alone says what is hidden.
+    for(const c of columns)
+      setInert(c, body.classList.contains('zoom') ? c.id !== body.dataset.zoom : body.classList.contains('zen') && c.id !== 'focus');
+    if(was?.closest('[inert]')) enter(columns[1]);
+  }
+  desk.action({id: 'view.zen', label: 'Zen: hide the side columns', run: () => { document.body.classList.toggle('zen'); hideColumns(); }});
+  desk.action({id: 'view.zoom', label: 'Zoom: only the focused column', run: () => {
+    const i = columnIndex();
+    document.body.dataset.zoom = columns[i < 0 ? 1 : i].id;
+    document.body.classList.toggle('zoom');
+    hideColumns();
+  }});
+
+  // The host is the part of the id before '/'; an id without one is still
+  // listed, under a heading that says so, rather than dropped.
+  const hostOf = p => p.id.includes('/') ? p.id.slice(0, p.id.indexOf('/')) : '(no host in id)';
+  const nameOf = p => p.name || p.cmd || p.id;
+
+  function focusPane(id){
+    focusedId = id;
+    document.querySelectorAll('button.agent').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pane === id)));
+    showFocus();
+    const pane = panes.get(id);
+    focusListeners.forEach(fn => fn(pane));
+  }
+
+  function showFocus(){
+    const pane = panes.get(focusedId);
+    document.getElementById('focusName').textContent =
+      pane ? nameOf(pane) : focusedId ? focusedId+' (no longer in the overview)' : 'No agent focused';
+  }
+
+  // Who started whom, from each card's tree.parent / tree.root. Every pane ends
+  // up exactly once: a parent not in the overview becomes a placeholder node,
+  // and a link that would make a node its own ancestor leaves it a root.
+  function forest(list){
+    const nodes = new Map(), up = new Map(), seq = [];
+    for(const p of list) if(!nodes.has(p.id)) nodes.set(p.id, {id: p.id, pane: p, kids: []});
+    const loops = (id, parent) => { for(let x = parent; x; x = up.get(x)) if(x === id) return true; return false; };
+    for(const n of new Set(nodes.values())){
+      const t = n.pane.tree, par = t?.parent;
+      const pid = typeof par?.id === 'string' && par.id ? par.id : null;
+      if(pid && !nodes.has(pid)){
+        nodes.set(pid, {id: pid, gone: par.gone === true, kids: []});
+        seq.push(nodes.get(pid));
+        const root = t.root?.id;
+        if(typeof root === 'string' && root !== pid && nodes.get(root)?.pane && !loops(pid, root)) up.set(pid, root);
+      }
+      if(pid && !loops(n.id, pid)) up.set(n.id, pid);
+      seq.push(n);
+    }
+    const roots = [];
+    for(const n of seq) (up.has(n.id) ? nodes.get(up.get(n.id)).kids : roots).push(n);
+    return roots;
+  }
+  // The inbox's "needs Alex": the Butler's own pane never does.
+  const needsYou = p => ['waiting', 'done', 'blocked'].includes(p.state) && p.session !== 'ayeaye-butler';
+  const under = n => n.kids.flatMap(k => [k, ...under(k)]);
+  // Collapsed node ids: page memory, so a collapse survives overview refreshes.
+  const collapsed = new Set();
+  // Every tree node of the last draw, shown or collapsed away: id -> {node, up}.
+  let nodeOf = new Map();
+
+  function agentRow(p){
+    const row = document.createElement('button');
+    row.className = 'agent'; row.dataset.pane = p.id;
+    row.setAttribute('aria-pressed', String(p.id === focusedId));
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = nameOf(p);
+    const kind = document.createElement('span'); kind.className = 'kind';
+    kind.textContent = [p.kind || 'shell', p.cmd && p.cmd !== p.kind ? p.cmd : ''].filter(Boolean).join(' · ');
+    // An unknown or missing state is shown as such, not hidden.
+    const state = document.createElement('span'); state.className = 'state '+(p.state || '');
+    state.textContent = p.state || 'no state';
+    row.append(name, state, kind);
+    return row;
+  }
+
+  function treeItem(n, level){
+    const item = document.createElement('div');
+    item.setAttribute('role', 'treeitem'); item.setAttribute('aria-level', String(level));
+    item.dataset.node = n.id;
+    const line = document.createElement('div');
+    line.className = 'tree-line'; line.style.paddingLeft = (level-1)*14+'px';
+    const open = !collapsed.has(n.id);
+    let twisty;
+    if(n.kids.length){
+      item.setAttribute('aria-expanded', String(open));
+      twisty = document.createElement('button');
+      twisty.className = 'twisty'; twisty.tabIndex = -1; twisty.textContent = open ? '▾' : '▸';
+      twisty.setAttribute('aria-label', open ? 'Collapse' : 'Expand');
+    } else { twisty = document.createElement('span'); twisty.className = 'twisty-gap'; }
+    let row;
+    if(n.pane) row = agentRow(n.pane);
+    else {
+      row = document.createElement('button'); row.className = 'closed';
+      const name = document.createElement('span'); name.className = 'name';
+      name.textContent = n.gone ? 'closed agent' : 'not in the overview';
+      const kind = document.createElement('span'); kind.className = 'kind'; kind.textContent = n.id;
+      row.append(name, kind);
+    }
+    line.append(twisty, row);
+    item.append(line);
+    if(n.kids.length && open){
+      const group = document.createElement('div'); group.setAttribute('role', 'group');
+      group.append(...n.kids.map(k => treeItem(k, level+1)));
+      item.append(group);
+    } else if(n.kids.length){
+      // Collapsed: say what is hidden, so a waiting grandchild is never hidden silently.
+      const agents = under(n).filter(k => k.pane), need = agents.filter(k => needsYou(k.pane)).length;
+      const count = document.createElement('div'); count.className = 'tree-count';
+      count.textContent = agents.length+(agents.length === 1 ? ' agent' : ' agents')+(need ? ' · '+need+' need you' : '');
+      item.append(count);
+    }
+    return item;
+  }
+
+  function drawList(d){
+    // The overview's own order (needs-you first) is kept within each host.
+    const groups = new Map((d.hosts || [{host: d.host}]).map(h => [h.host, {error: h.error, roots: []}]));
+    const roots = forest(d.panes);
+    nodeOf = new Map();
+    const walk = (n, up) => { nodeOf.set(n.id, {node: n, up}); n.kids.forEach(k => walk(k, n)); };
+    roots.forEach(n => walk(n, null));
+    closePeek();
+    for(const n of roots){
+      const host = hostOf(n);
+      if(!groups.has(host)) groups.set(host, {roots: []});
+      groups.get(host).roots.push(n);
+    }
+    const list = document.getElementById('list');
+    // A tree control with keyboard focus keeps it across the rebuild, so a walk survives a poll.
+    const active = list.contains(document.activeElement) ? document.activeElement : null;
+    const had = active?.closest('[role="treeitem"]') && [active.closest('[role="treeitem"]').dataset.node, active.classList[0]];
+    list.replaceChildren(...[...groups].map(([host, g]) => {
+      const section = document.createElement('section');
+      section.className = 'host';
+      const title = document.createElement('h2');
+      title.textContent = host === d.host ? host+' (daemon)' : host;
+      section.append(title);
+      if(g.error){
+        const error = document.createElement('div');
+        error.className = 'host-error'; error.textContent = g.error;
+        section.append(error);
+      }
+      if(!g.roots.length && !g.error){
+        const empty = document.createElement('div');
+        empty.className = 'empty'; empty.textContent = 'no agents';
+        section.append(empty);
+      }
+      if(g.roots.length){
+        const tree = document.createElement('div');
+        tree.setAttribute('role', 'tree'); tree.setAttribute('aria-label', 'Agents on '+host);
+        tree.append(...g.roots.map(n => treeItem(n, 1)));
+        section.append(tree);
+      }
+      return section;
+    }));
+    if(had){
+      const item = [...list.querySelectorAll('[role="treeitem"]')].find(t => t.dataset.node === had[0]);
+      item?.querySelector(':scope > .tree-line > .'+CSS.escape(had[1]))?.focus();
+    }
+  }
+
+  // One delegated listener: rows are rebuilt on each overview.
+  document.getElementById('list').addEventListener('click', ev => {
+    const row = ev.target.closest('button.agent');
+    if(row) return focusPane(row.dataset.pane);
+    if(!ev.target.closest('button.twisty, button.closed')) return;
+    toggle(ev.target.closest('[role="treeitem"]').dataset.node);
+  });
+  function toggle(id){
+    if(!collapsed.delete(id)) collapsed.add(id);
+    if(overview) drawList(overview);
+  }
+
+  // Keyboard over the tree. Rows are the buttons beside the twisties: agents and placeholders.
+  const list = document.getElementById('list');
+  const rowIn = item => item?.querySelector(':scope > .tree-line > button:not(.twisty)') || null;
+  const shownRows = () => [...list.querySelectorAll('[role="treeitem"] > .tree-line > button:not(.twisty)')];
+  // The tree item whose row (or twisty) has DOM focus, else null.
+  const focusedItem = () => {
+    const a = document.activeElement;
+    return a && list.contains(a) && a.parentElement?.classList.contains('tree-line') ? a.closest('[role="treeitem"]') : null;
+  };
+  const itemOf = id => [...list.querySelectorAll('[role="treeitem"]')].find(t => t.dataset.node === id) || null;
+  const step = by => { const rows = shownRows(), row = rowIn(focusedItem()); rows[rows.indexOf(row)+by]?.focus(); };
+  const edge = last => { const rows = shownRows(); rows[last ? rows.length-1 : 0]?.focus(); };
+  // Uncollapse whatever hides id's row.
+  function unhide(id){
+    let hidden = false;
+    for(let n = nodeOf.get(id)?.up; n; n = nodeOf.get(n.id).up) if(collapsed.delete(n.id)) hidden = true;
+    if(hidden && overview) drawList(overview);
+  }
+  // Uncollapse whatever hides id, then focus its row.
+  function reveal(id){
+    unhide(id);
+    rowIn(itemOf(id))?.focus();
+  }
+  function collapseOrParent(){
+    const item = focusedItem();
+    if(item?.getAttribute('aria-expanded') === 'true') toggle(item.dataset.node);
+    else rowIn(item?.parentElement.closest('[role="treeitem"]'))?.focus();
+  }
+  function expandOrChild(){
+    const item = focusedItem(), open = item?.getAttribute('aria-expanded');
+    if(open === 'false') toggle(item.dataset.node);
+    else if(open === 'true') rowIn(item.querySelector(':scope > [role="group"] > [role="treeitem"]'))?.focus();
+  }
+  // The current node: the tree row with DOM focus, else the focused agent.
+  const current = () => nodeOf.get(focusedItem()?.dataset.node) || nodeOf.get(focusedId) || null;
+  let peek = null;
+  // Cleared before removal: removing the focused peek fires its own focusout.
+  function closePeek(){ const box = peek; peek = null; box?.remove(); }
+  function openPeek(){
+    const p = current()?.node.pane;
+    if(!p) return;
+    closePeek();
+    const row = rowIn(itemOf(p.id));
+    const box = document.createElement('div');
+    box.className = 'peek'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Peek at '+nameOf(p)); box.tabIndex = -1;
+    for(const [k, v] of [['', nameOf(p)], ['state', p.state || 'no state'], ['ticket', p.tree?.ticket || 'none'],
+                          ['task', p.tree?.task ? [p.tree.task.title, p.tree.task.stage].filter(Boolean).join(' · ') : 'none']]){
+      const line = document.createElement('div');
+      line.textContent = k ? k+': '+v : v;
+      box.append(line);
+    }
+    const at = (row || list).getBoundingClientRect();
+    box.style.top = at.bottom+'px'; box.style.left = at.left+16+'px';
+    box.addEventListener('keydown', ev => { if(ev.key === 'Escape'){ ev.stopPropagation(); row?.focus(); closePeek(); } });
+    box.addEventListener('focusout', () => { if(peek === box) closePeek(); });
+    document.getElementById('agents').append(box);
+    peek = box;
+    box.focus();
+  }
+
+  const onRow = () => !!focusedItem();
+  for(const a of [
+    // The keymap's j/k/arrows, g g and G try these first; Enter stays the row button's own click.
+    {id: 'tree.down', label: 'Next agent in the list', run: () => step(1), when: onRow},
+    {id: 'tree.up', label: 'Previous agent in the list', run: () => step(-1), when: onRow},
+    {id: 'tree.first', label: 'First agent in the list', run: () => edge(false), when: onRow},
+    {id: 'tree.last', label: 'Last agent in the list', run: () => edge(true), when: onRow},
+    {id: 'tree.collapse-or-parent', label: 'Collapse, or go to the parent', run: collapseOrParent, when: onRow},
+    {id: 'tree.expand-or-child', label: 'Expand, or go to the first child', run: expandOrChild, when: onRow},
+    {id: 'agent.parent', label: 'Go to the agent that started this one', run: () => { const up = current()?.up; if(up) reveal(up.id); }, when: () => !!current()?.up},
+    {id: 'agent.children', label: 'Go to the agents this one started', when: () => !!current()?.node.kids.length,
+     run: () => { const n = current()?.node; if(n?.kids.length) reveal(n.kids[0].id); }},
+    {id: 'agent.peek', label: 'Peek at the agent', run: openPeek, when: () => !!current()?.node.pane},
+  ]) desk.action(a);
+
+  function render(d){
+    panes = new Map(d.panes.map(p => [p.id, p]));
+    document.getElementById('count').textContent = d.panes.length;
+    drawList(d);
+    showFocus();
+    overview = d;
+    overviewListeners.forEach(fn => fn(d));
+  }
+
+  async function load(){
+    // A slow answer must not overwrite a newer one.
+    const request = ++latest;
+    try{
+      const d = await fetchOverview();
+      if(request !== latest) return;
+      statusLine.textContent = '';
+      const key = JSON.stringify(d);
+      if(key !== lastOverview){ lastOverview = key; render(d); }
+    }catch(e){
+      if(request !== latest) return;
+      if(e.status === 401){
+        const invoke = window.__TAURI__?.core?.invoke;
+        if(!invoke){ statusLine.textContent = 'wrong or expired token'; return; }
+        // The shell navigates away to its setup screen; ask it once.
+        if(disconnecting) return;
+        disconnecting = true;
+        invoke('disconnect', {reason: 'wrong or expired token'})
+          .catch(err => { disconnecting = false; statusLine.textContent = 'wrong or expired token ('+err+')'; });
+        return;
+      }
+      // Keep the last list on screen; the next poll may recover.
+      statusLine.textContent = e.message+' Retrying automatically.';
+    }
+  }
+
+  // A file reference no view handled (the work view opens its own): copy it to paste into an editor.
+  document.addEventListener('click', ev => {
+    const ref = ev.target.closest('.file-ref');
+    if(!ref || ev.defaultPrevented) return;
+    ev.preventDefault();
+    const shown = () => { statusLine.textContent = ref.dataset.reference; };
+    // No clipboard on a plain-http daemon: show the reference to copy by hand.
+    if(!navigator.clipboard) return shown();
+    navigator.clipboard.writeText(ref.dataset.reference).then(
+      () => { statusLine.textContent = 'Copied '+ref.dataset.reference; }, shown);
+  });
+
+  for(const [name, view] of views){
+    const slot = document.querySelector(`[data-view="${CSS.escape(name)}"]`);
+    if(!slot){ statusLine.textContent = 'The '+name+' view has no place on this page.'; continue; }
+    try{ view.mount?.(slot, desk); }
+    catch(e){ statusLine.textContent = 'The '+name+' view failed to start: '+e.message; }
+  }
+
+  loadKeys();
+  load();
+  // The phone's overview cadence.
+  setInterval(() => { if(!document.hidden) load(); }, 5000);
+})();
+</script>
+</body>
+</html>

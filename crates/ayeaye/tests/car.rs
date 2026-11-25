@@ -25,7 +25,8 @@ fn car_source() -> String {
 
 // `stateGlyph`, its `STATE_SHAPE` table and the `esc` it calls live outside
 // the car block (the card grid shares them), so they are cut out of the
-// shipped page by their own anchors, the way `msg_source` does.
+// shipped page (and `esc` out of the shared script) by their own anchors,
+// the way `msg_source` does.
 fn shipped_glyph_source() -> String {
     let page =
         String::from_utf8_lossy(ayeaye::assets::bytes("app.html").expect("the app is embedded"))
@@ -38,9 +39,20 @@ fn shipped_glyph_source() -> String {
             .expect("end anchor present");
         page[start..end].to_string()
     };
+    let common = String::from_utf8_lossy(
+        ayeaye::assets::bytes("common.js").expect("the shared script is embedded"),
+    )
+    .into_owned();
+    let start = common
+        .find("const esc = s =>")
+        .expect("esc in the shared script");
+    let end = start
+        + common[start..]
+            .find("function linkify(")
+            .expect("linkify follows esc");
     format!(
         "{}\n{}",
-        cut("const esc = s =>", "function linkify("),
+        &common[start..end],
         cut("const STATE_SHAPE = {", "\n// Registry host identity")
     )
 }
@@ -52,7 +64,7 @@ fn shipped_glyph_source() -> String {
 // quietly going stale.
 const PANE_LABEL_BODY: &str = "return p.session + ':' + (p.name || p.cmd);";
 const STATE_LABEL_LITERAL: &str = "{working:'working',
-                      waiting:'waiting on you', done:'done',
+                      waiting:'waiting on you', done:'done', delegating:'delegating',
                       blocked:'needs you', gone:'gone'}";
 
 // A drift check for the two hand-copies above: if the page's `paneLabel` or

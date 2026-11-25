@@ -148,7 +148,7 @@ async fn pane_lines(ctx: &Ctx) -> Result<Panes, String> {
             Some(s) if s.turn_is_yours() => {
                 waiting.extend(line.map(|l| (card["age"].as_u64().unwrap_or(u64::MAX), l)))
             }
-            Some(s @ State::Working) => {
+            Some(s @ (State::Working | State::Delegating)) => {
                 let when = card["age"].as_u64().map(ago).unwrap_or_default();
                 let who = format!(
                     "{} {}{}",

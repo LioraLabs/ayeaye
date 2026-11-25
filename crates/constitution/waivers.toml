@@ -27,6 +27,38 @@ key = 'duplicate-literal/"board.html"/ayeaye+ayeaye-core'
 justification = "same shape as app.html: route table and embed table each name the file"
 
 [[waiver]]
+key = 'duplicate-literal/"desktop.html"/ayeaye+ayeaye-core'
+justification = "same shape as app.html: route table and embed table each name the file"
+
+[[waiver]]
+key = 'duplicate-literal/"desktop/board.js"/ayeaye+ayeaye-core'
+justification = "same shape as app.html: route table and embed table each name the file"
+
+[[waiver]]
+key = 'duplicate-literal/"desktop/drops.js"/ayeaye+ayeaye-core'
+justification = "same shape as app.html: route table and embed table each name the file"
+
+[[waiver]]
+key = 'duplicate-literal/"desktop/inbox.js"/ayeaye+ayeaye-core'
+justification = "same shape as app.html: route table and embed table each name the file"
+
+[[waiver]]
+key = 'duplicate-literal/"desktop/machines.js"/ayeaye+ayeaye-core'
+justification = "same shape as app.html: route table and embed table each name the file"
+
+[[waiver]]
+key = 'duplicate-literal/"desktop/keymap.js"/ayeaye+ayeaye-core'
+justification = "same shape as app.html: route table and embed table each name the file"
+
+[[waiver]]
+key = 'duplicate-literal/"desktop/palette.js"/ayeaye+ayeaye-core'
+justification = "same shape as app.html: route table and embed table each name the file"
+
+[[waiver]]
+key = 'duplicate-literal/"desktop/work.js"/ayeaye+ayeaye-core'
+justification = "same shape as app.html: route table and embed table each name the file"
+
+[[waiver]]
 key = 'duplicate-literal/"favicon.ico"/ayeaye+ayeaye-core'
 justification = "same shape as app.html: route table and embed table each name the file"
 

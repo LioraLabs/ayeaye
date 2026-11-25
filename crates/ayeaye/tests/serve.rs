@@ -274,6 +274,7 @@ fn settings_with(port: u16, cliban: &str) -> Settings {
         // the overview's own assertion of it stays hermetic no matter what
         // is set in the environment the suite happens to run under.
         notify_states: ayeaye_core::notify::wanted(ayeaye_core::notify::DEFAULT_STATES),
+        pr_watch: None,
         satellite: false,
     }
 }
@@ -321,6 +322,109 @@ async fn push_subscriptions_and_vapid_key_use_the_gated_browser_api() {
     assert_eq!(
         stored.subscriptions()[0].endpoint,
         "https://push.example/two"
+    );
+}
+
+#[tokio::test]
+async fn settled_keys_are_gated_validated_and_survive_a_restart() {
+    let state = scratch().join(format!("settled-api-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&state);
+    let mut settings = settings_on_port(0);
+    settings.drops_dir = Some(state.clone());
+    let server = Server::start(settings).await;
+
+    assert_eq!(server.get("/api/settled").await.status, 401);
+    let body = r#"{"key":"inbox:7:p1","settled":true}"#;
+    assert_eq!(server.post("/api/settled", body, &[]).await.status, 401);
+    let cross_site = server
+        .request(
+            "POST",
+            "/api/settled",
+            &[("Origin", "https://evil.example"), ("X-Voice-Token", TOKEN)],
+        )
+        .await;
+    assert_eq!(cross_site.status, 403);
+
+    for (bad, why) in [
+        ("nope", "bad json"),
+        (r#"{"settled":true}"#, "key must be a non-empty string"),
+        (
+            r#"{"key":"a","settled":1}"#,
+            "settled must be true or false",
+        ),
+    ] {
+        let refused = server.post_as_us("/api/settled", bad).await;
+        assert_eq!(refused.status, 400, "{bad}");
+        assert!(refused.body_text().contains(why), "{}", refused.body_text());
+    }
+
+    let added = server.post_as_us("/api/settled", body).await;
+    assert_eq!(added.status, 200, "{}", added.body_text());
+    assert_eq!(added.body_text(), r#"{"settled":["inbox:7:p1"]}"#);
+
+    let mut restarted = settings_on_port(0);
+    restarted.drops_dir = Some(state.clone());
+    let restarted = Server::start(restarted).await;
+    assert_eq!(
+        restarted.api("/api/settled").await.body_text(),
+        r#"{"settled":["inbox:7:p1"]}"#
+    );
+    let removed = restarted
+        .post_as_us("/api/settled", r#"{"key":"inbox:7:p1","settled":false}"#)
+        .await;
+    assert_eq!(removed.body_text(), r#"{"settled":[]}"#);
+}
+
+#[tokio::test]
+async fn pins_are_gated_validated_ordered_separate_and_survive_a_restart() {
+    let state = scratch().join(format!("pins-api-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&state);
+    let mut settings = settings_on_port(0);
+    settings.drops_dir = Some(state.clone());
+    let server = Server::start(settings).await;
+
+    assert_eq!(server.get("/api/pins").await.status, 401);
+    let pin = |key: &str, pinned: bool| format!(r#"{{"key":"{key}","pinned":{pinned}}}"#);
+    assert_eq!(
+        server.post("/api/pins", &pin("p1", true), &[]).await.status,
+        401
+    );
+
+    for (bad, why) in [
+        ("nope", "bad json"),
+        (r#"{"pinned":true}"#, "key must be a non-empty string"),
+        (r#"{"key":"a","pinned":1}"#, "pinned must be true or false"),
+        (
+            r#"{"key":"a","settled":true}"#,
+            "pinned must be true or false",
+        ),
+    ] {
+        let refused = server.post_as_us("/api/pins", bad).await;
+        assert_eq!(refused.status, 400, "{bad}");
+        assert!(refused.body_text().contains(why), "{}", refused.body_text());
+    }
+
+    for key in ["p2", "p1", "p3"] {
+        let added = server.post_as_us("/api/pins", &pin(key, true)).await;
+        assert_eq!(added.status, 200, "{}", added.body_text());
+    }
+    let removed = server.post_as_us("/api/pins", &pin("p1", false)).await;
+    assert_eq!(removed.body_text(), r#"{"pins":["p2","p3"]}"#);
+    let settled = server
+        .post_as_us("/api/settled", r#"{"key":"inbox:1","settled":true}"#)
+        .await;
+    assert_eq!(settled.body_text(), r#"{"settled":["inbox:1"]}"#);
+
+    let mut restarted = settings_on_port(0);
+    restarted.drops_dir = Some(state.clone());
+    let restarted = Server::start(restarted).await;
+    assert_eq!(
+        restarted.api("/api/pins").await.body_text(),
+        r#"{"pins":["p2","p3"]}"#
+    );
+    assert_eq!(
+        restarted.api("/api/settled").await.body_text(),
+        r#"{"settled":["inbox:1"]}"#
     );
 }
 
@@ -596,6 +700,48 @@ async fn the_service_worker_is_served_as_javascript_with_root_scope() {
         answer.body,
         ayeaye::assets::bytes("service-worker.js").expect("the worker is embedded")
     );
+}
+
+// AYEAYE-210 — the helpers the daemon's pages share are one embedded script,
+// served as JavaScript so a page's plain <script src> runs it.
+#[tokio::test]
+async fn the_shared_script_is_served_as_javascript() {
+    let answer = Server::started().await.get("/common.js").await;
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.header("content-type"), Some("text/javascript"));
+    assert_eq!(
+        answer.body,
+        ayeaye::assets::bytes("common.js").expect("the shared script is embedded")
+    );
+}
+
+// AYEAYE-211 — the desktop page and every view script it loads are open like
+// the phone's pages: the Tauri window loads them before it has a cookie, and
+// each later view ticket fills only its own file.
+#[tokio::test]
+async fn the_desktop_page_and_its_view_scripts_are_served_without_a_token() {
+    let server = Server::started().await;
+    let page = server.get("/desktop").await;
+    assert_eq!(page.status, 200);
+    assert_eq!(
+        page.header("content-type"),
+        Some("text/html; charset=utf-8")
+    );
+    assert_eq!(page.body, ayeaye::assets::bytes("desktop.html").unwrap());
+    for view in ["work", "inbox", "drops", "board", "palette", "machines"] {
+        let answer = server.get(&format!("/desktop/{view}.js")).await;
+        assert_eq!(answer.status, 200, "status for {view}");
+        assert_eq!(
+            answer.header("content-type"),
+            Some("text/javascript"),
+            "type for {view}"
+        );
+        assert_eq!(
+            answer.body,
+            ayeaye::assets::bytes(&format!("desktop/{view}.js")).unwrap(),
+            "bytes for {view}"
+        );
+    }
 }
 
 // AYEAYE-42 — the Host gate applies to everything, pages included. A page on
@@ -2491,7 +2637,10 @@ async fn a_voice_named_key_to_a_blocked_agent_without_a_peekable_prompt_is_desk_
     assert_eq!(fake.pressed(), "", "send-keys was called");
     // A tap at the desk is not gated.
     let tapped = server
-        .write("/api/answer", &format!(r#"{{"pane":"{pane}","key":"enter"}}"#))
+        .write(
+            "/api/answer",
+            &format!(r#"{{"pane":"{pane}","key":"enter"}}"#),
+        )
         .await;
     assert_eq!(tapped.status, 200, "{}", tapped.body_text());
 }
@@ -3044,4 +3193,627 @@ async fn start_refuses_a_non_key_or_missing_dir_without_running_tuios() {
     }
     assert!(tuios_calls(&log).is_empty(), "{:?}", tuios_calls(&log));
     assert_eq!(server.request("GET", "/api/start", &[]).await.status, 401);
+}
+
+/// A tuios whose every call runs this shell text, so a test names its answer.
+fn tuios_saying(script: &str) -> ayeaye::tuios::Tuios {
+    ayeaye::tuios::Tuios::spelled(&["sh", "-c", script, "tuios"], Duration::from_secs(5))
+}
+
+const SESSIONS: &str = r#"[{"name":"work","id":"x","window_count":3,"attached":true,"windows":[]},{"name":"play","window_count":1,"attached":false}]"#;
+
+/// A spoke whose overview subscription keeps sending `snapshot` (or answers
+/// 503 when there is none) and which answers every `/api/machines` ask with `machines`
+/// (status line, body), counting the asks.
+async fn fake_spoke(
+    snapshot: Option<&'static str>,
+    machines: (&'static str, &'static str),
+) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a spoke port");
+    let base = format!("http://{}", listener.local_addr().expect("an address"));
+    let asks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = Arc::clone(&asks);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let counted = Arc::clone(&counted);
+            tokio::spawn(async move {
+                let mut request = [0; 4096];
+                let read = stream.read(&mut request).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]).into_owned();
+                if let Some(snapshot) = snapshot.filter(|_| request.starts_with("GET /api/events "))
+                {
+                    let _ = stream
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n")
+                        .await;
+                    while stream
+                        .write_all(format!("event: snapshot\ndata: {snapshot}\n\n").as_bytes())
+                        .await
+                        .is_ok()
+                    {
+                        tokio::time::sleep(Duration::from_secs(1)).await;
+                    }
+                    return;
+                }
+                let (status, body) = if request.starts_with("GET /api/events ") {
+                    ("503 Service Unavailable", "{}")
+                } else if request.starts_with("GET /api/machines?here=1 ")
+                    && request.contains(&format!("\r\nX-Voice-Token: {TOKEN}\r\n"))
+                {
+                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    machines
+                } else {
+                    ("404 Not Found", "{}")
+                };
+                let _ = stream
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+            });
+        }
+    });
+    (base, asks)
+}
+
+/// A spoke that sends one overview snapshot and then is gone for good.
+async fn dying_spoke() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("a spoke port");
+    let base = format!("http://{}", listener.local_addr().expect("an address"));
+    tokio::spawn(async move {
+        let Ok((mut stream, _)) = listener.accept().await else {
+            return;
+        };
+        drop(listener);
+        let mut request = [0; 4096];
+        let _ = stream.read(&mut request).await;
+        let _ = stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nevent: snapshot\ndata: {\"host\":\"spoke\",\"panes\":[]}\n\n")
+            .await;
+    });
+    base
+}
+
+fn with_spoke(base: &str) -> Settings {
+    let mut settings = settings_on_port(0);
+    settings.peers = Registry::new(vec![
+        Peer::here(HostName::new("desktop").expect("a host name")),
+        Peer::over(
+            HostName::new("spoke").expect("a host name"),
+            ayeaye_core::peer::Transport::Http(base.to_string()),
+        ),
+    ])
+    .expect("a registry");
+    settings.tuios = tuios_saying(&format!("printf '%s' '{SESSIONS}'"));
+    settings
+}
+
+fn machines_of(answer: &Answer) -> Vec<serde_json::Value> {
+    assert_eq!(answer.status, 200, "{}", answer.body_text());
+    let body: serde_json::Value = serde_json::from_slice(&answer.body).expect("json");
+    body["machines"]
+        .as_array()
+        .expect("a machines array")
+        .clone()
+}
+
+#[tokio::test]
+async fn machines_lists_this_host_first_with_its_sessions_version_and_llama() {
+    let mut settings = settings_on_port(0);
+    settings.tuios = tuios_saying(&format!(
+        "[ \"$1 $2\" = 'ls --json' ] && printf '%s' '{SESSIONS}'"
+    ));
+    let server = Server::start(settings).await;
+    let machines = machines_of(&server.api("/api/machines").await);
+    assert_eq!(machines.len(), 1);
+    let here = &machines[0];
+    assert_eq!(here["host"], "desktop");
+    assert_eq!(here["here"], true);
+    assert_eq!(here["up"], true);
+    assert_eq!(here["error"], serde_json::Value::Null);
+    assert_eq!(here["last_seen"], serde_json::Value::Null);
+    assert_eq!(here["version"], ayeaye_core::VERSION);
+    assert_eq!(
+        here["sessions"],
+        serde_json::json!([
+            {"name":"work","windows":3,"attached":true},
+            {"name":"play","windows":1,"attached":false}
+        ])
+    );
+    assert!(here["llama"].is_object(), "llama is the probe body: {here}");
+    assert!(here["llama"].get("speech_ready").is_some(), "{here}");
+}
+
+#[tokio::test]
+async fn a_failing_tuios_leaves_the_host_up_with_no_sessions_and_says_why() {
+    let mut settings = settings_on_port(0);
+    settings.tuios = tuios_saying("echo 'no server running' >&2; exit 1");
+    let server = Server::start(settings).await;
+    let machines = machines_of(&server.api("/api/machines").await);
+    assert_eq!(machines[0]["up"], true);
+    assert_eq!(machines[0]["sessions"], serde_json::json!([]));
+    assert_eq!(machines[0]["error"], "tuios: no server running");
+
+    let mut settings = settings_on_port(0);
+    settings.tuios = tuios_saying("printf '[{\"id\":\"no name\"}]'");
+    let server = Server::start(settings).await;
+    let machines = machines_of(&server.api("/api/machines").await);
+    assert_eq!(machines[0]["sessions"], serde_json::json!([]));
+    assert!(
+        machines[0]["error"]
+            .as_str()
+            .is_some_and(|why| why.starts_with("tuios: unreadable session list")),
+        "{}",
+        machines[0]
+    );
+}
+
+const SNAPSHOT: &str = r#"{"host":"spoke","panes":[]}"#;
+
+const MACHINE: &str = r#"{"machines":[{"host":"spoke","here":true,"up":true,"error":null,"last_seen":null,"version":"9.9.9","sessions":[{"name":"far","windows":2,"attached":false}],"llama":{"speech_ready":true}}]}"#;
+
+#[tokio::test]
+async fn a_reachable_spoke_is_listed_after_this_host_as_it_describes_itself() {
+    let (base, asks) = fake_spoke(Some(SNAPSHOT), ("200 OK", MACHINE)).await;
+    let server = Server::start(with_spoke(&base)).await;
+    let machines = machines_of(&server.api("/api/machines").await);
+    assert_eq!(machines.len(), 2);
+    assert_eq!(machines[0]["host"], "desktop");
+    assert_eq!(
+        machines[1],
+        serde_json::json!({"host":"spoke","here":false,"up":true,"error":null,"last_seen":null,"version":"9.9.9","sessions":[{"name":"far","windows":2,"attached":false}],"llama":{"speech_ready":true}})
+    );
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// Polls `/api/machines` until the spoke's entry meets `ready`.
+async fn spoke_entry(
+    server: &Server,
+    ready: impl Fn(&serde_json::Value) -> bool,
+) -> serde_json::Value {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let machines = machines_of(&server.api("/api/machines").await);
+            if ready(&machines[1]) {
+                return machines[1].clone();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the spoke's entry settles")
+}
+
+#[tokio::test]
+async fn an_unreachable_spoke_shows_down_with_when_it_was_last_seen() {
+    let server = Server::start(with_spoke(&dying_spoke().await)).await;
+    let spoke = spoke_entry(&server, |spoke| {
+        spoke["up"] == false && !spoke["last_seen"].is_null()
+    })
+    .await;
+    assert_eq!(spoke["host"], "spoke");
+    assert_eq!(spoke["here"], false);
+    assert_eq!(spoke["sessions"], serde_json::json!([]));
+    assert_eq!(spoke["llama"], serde_json::Value::Null);
+    assert_eq!(spoke["version"], serde_json::Value::Null);
+    assert!(
+        spoke["error"].as_str().is_some_and(|why| !why.is_empty()),
+        "{spoke}"
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970")
+        .as_secs();
+    let seen = spoke["last_seen"].as_u64().expect("epoch seconds");
+    assert!(now.abs_diff(seen) < 60, "{seen} is not about now ({now})");
+
+    let server = Server::start(with_spoke("http://127.0.0.1:1")).await;
+    let machines = machines_of(&server.api("/api/machines").await);
+    assert_eq!(machines[1]["up"], false);
+    assert_eq!(machines[1]["last_seen"], serde_json::Value::Null);
+    assert!(
+        machines[1]["error"]
+            .as_str()
+            .is_some_and(|why| !why.is_empty())
+    );
+}
+
+#[tokio::test]
+async fn a_spoke_the_hub_holds_as_down_is_answered_without_asking_it() {
+    let (base, asks) = fake_spoke(None, ("200 OK", MACHINE)).await;
+    let server = Server::start(with_spoke(&base)).await;
+    let spoke = spoke_entry(&server, |spoke| spoke["up"] == false).await;
+    assert_eq!(spoke["error"], "peer answered HTTP 503");
+    assert_eq!(spoke["last_seen"], serde_json::Value::Null);
+    let before = asks.load(std::sync::atomic::Ordering::SeqCst);
+    machines_of(&server.api("/api/machines").await);
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), before);
+}
+
+#[tokio::test]
+async fn a_spoke_too_old_to_list_its_machines_is_still_up() {
+    let (base, _) = fake_spoke(Some(SNAPSHOT), ("404 Not Found", "{}")).await;
+    let server = Server::start(with_spoke(&base)).await;
+    let machines = machines_of(&server.api("/api/machines").await);
+    assert_eq!(
+        machines[1],
+        serde_json::json!({"host":"spoke","here":false,"up":true,"error":"ayeaye on spoke is too old to list its machines","last_seen":null,"version":null,"sessions":[],"llama":null})
+    );
+}
+
+#[tokio::test]
+async fn a_spoke_answering_its_machines_with_an_error_status_is_down() {
+    let (base, _) = fake_spoke(Some(SNAPSHOT), ("503 Service Unavailable", "{}")).await;
+    let server = Server::start(with_spoke(&base)).await;
+    let spoke = spoke_entry(&server, |spoke| !spoke["last_seen"].is_null()).await;
+    assert_eq!(spoke["up"], false);
+    assert_eq!(
+        spoke["error"],
+        "ayeaye on spoke answered HTTP 503 when asked for its machines"
+    );
+    assert_eq!(spoke["sessions"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn a_spoke_whose_own_tuios_fails_is_still_asked_and_up() {
+    let (base, asks) = fake_spoke(
+        Some(r#"{"host":"spoke","panes":[],"error":"tuios down"}"#),
+        ("200 OK", MACHINE),
+    )
+    .await;
+    let server = Server::start(with_spoke(&base)).await;
+    // Wait until the hub holds the spoke's own tuios error from a good snapshot.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !server
+            .api("/api/overview")
+            .await
+            .body_text()
+            .contains("tuios down")
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the hub hears the spoke's snapshot");
+    let before = asks.load(std::sync::atomic::Ordering::SeqCst);
+    let machines = machines_of(&server.api("/api/machines").await);
+    assert_eq!(machines[1]["up"], true, "{}", machines[1]);
+    assert_eq!(machines[1]["version"], "9.9.9");
+    assert!(asks.load(std::sync::atomic::Ordering::SeqCst) > before);
+}
+
+#[tokio::test]
+async fn machines_here_answers_only_this_host_and_asks_no_spoke() {
+    let (base, asks) = fake_spoke(Some(SNAPSHOT), ("200 OK", MACHINE)).await;
+    let server = Server::start(with_spoke(&base)).await;
+    let machines = machines_of(&server.api("/api/machines?here=1").await);
+    assert_eq!(machines.len(), 1);
+    assert_eq!(machines[0]["host"], "desktop");
+    assert_eq!(asks.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn machines_needs_a_token() {
+    let server = Server::started().await;
+    let answer = server.get("/api/machines").await;
+    assert_eq!(answer.status, 401);
+    assert!(!answer.body_text().contains("machines"));
+    assert_eq!(server.api("/api/machines").await.status, 200);
+}
+
+// AYEAYE-239 — multi-line text reaches an agent as one bracketed paste, never
+// as typed newlines: a typed `\n` is Enter and would submit the first line.
+// The fake logs each argv word on its own line, so a two-line word is two
+// logged lines; the raw log is read where that matters.
+
+/// The calls whose verb is one of these, in the order tuios was asked.
+fn tuios_verbs(log: &std::path::Path, verbs: &[&str]) -> Vec<Vec<String>> {
+    tuios_calls(log)
+        .into_iter()
+        .filter(|call| verbs.contains(&call[0].as_str()))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_multi_line_send_is_one_paste_then_one_enter() {
+    let (server, log) = server_on_fake_tuios("send-multi").await;
+    let sent = server
+        .post_as_us(
+            "/api/send",
+            &format!(
+                r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"-first line\n\tsecond","enter":true}}"#
+            ),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.body_text());
+    let calls = tuios_verbs(
+        &log,
+        &["set-buffer", "paste-buffer", "send-keys", "send-text"],
+    );
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    let name = calls[0][2].clone();
+    assert_eq!(
+        calls[0],
+        ["set-buffer", "-b", &name, "--", "-first line", "\tsecond"],
+        "{calls:?}"
+    );
+    assert_eq!(
+        calls[1],
+        [
+            "paste-buffer",
+            "-b",
+            &name,
+            "-d",
+            "-s",
+            "probe",
+            "-w",
+            TUIOS_PARENT
+        ],
+        "{calls:?}"
+    );
+    assert_eq!(
+        calls[2][..7],
+        [
+            "send-keys",
+            "-s",
+            "probe",
+            "-w",
+            TUIOS_PARENT,
+            "--",
+            "Enter"
+        ]
+    );
+
+    // Each send gets its own buffer, and no Enter unless asked.
+    let _ = std::fs::remove_file(&log);
+    let again = server
+        .post_as_us(
+            "/api/send",
+            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"a\nb"}}"#),
+        )
+        .await;
+    assert_eq!(again.status, 200, "{}", again.body_text());
+    let calls = tuios_verbs(
+        &log,
+        &["set-buffer", "paste-buffer", "send-keys", "send-text"],
+    );
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert_ne!(calls[0][2], name, "a second send reuses the buffer name");
+
+    // A tab alone, on one line, still pastes: a typed tab could complete.
+    let _ = std::fs::remove_file(&log);
+    let tab = server
+        .post_as_us(
+            "/api/send",
+            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"a\tb"}}"#),
+        )
+        .await;
+    assert_eq!(tab.status, 200, "{}", tab.body_text());
+    let calls = tuios_verbs(&log, &["set-buffer", "paste-buffer", "send-text"]);
+    assert_eq!(
+        calls[0][..5],
+        ["set-buffer", "-b", calls[0][2].as_str(), "--", "a\tb"],
+        "{calls:?}"
+    );
+    assert_eq!(calls[1][0], "paste-buffer", "{calls:?}");
+    assert_eq!(calls.len(), 2, "{calls:?}");
+}
+
+#[tokio::test]
+async fn a_multi_line_queued_send_goes_through_queue_and_pastes_nothing() {
+    let (server, log) = server_on_fake_tuios("queue-multi").await;
+    let sent = server
+        .post_as_us(
+            "/api/send",
+            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"one\ntwo","queue":true}}"#),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.body_text());
+    assert!(
+        tuios_was_asked(
+            &log,
+            &[
+                "queue",
+                "--session=probe",
+                &format!("--window={TUIOS_PARENT}"),
+                "--json",
+                "--",
+                "one",
+                "two"
+            ]
+        ),
+        "{:?}",
+        tuios_calls(&log)
+    );
+    for verb in ["send-text", "set-buffer", "paste-buffer", "send-keys"] {
+        assert!(!tuios_ran(&log, verb), "{verb}: {:?}", tuios_calls(&log));
+    }
+}
+
+#[tokio::test]
+async fn crlf_arrives_as_lf_on_both_paths() {
+    for queue in [false, true] {
+        let (server, log) = server_on_fake_tuios(&format!("crlf-{queue}")).await;
+        let sent = server
+            .post_as_us(
+                "/api/send",
+                &format!(
+                    r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"one\r\ntwo","queue":{queue}}}"#
+                ),
+            )
+            .await;
+        assert_eq!(sent.status, 200, "queue {queue}: {}", sent.body_text());
+        let raw = std::fs::read_to_string(&log).expect("the argv log");
+        assert!(raw.contains("--\none\ntwo\n---"), "queue {queue}: {raw:?}");
+        assert!(!raw.contains('\r'), "queue {queue}: {raw:?}");
+    }
+}
+
+#[tokio::test]
+async fn every_other_control_character_is_refused_and_nothing_is_typed() {
+    for (name, text) in [
+        ("esc", "a\u{1b}b"),
+        ("cr", "a\rb"),
+        ("nul", "a\u{0}b"),
+        ("bs", "a\u{8}b"),
+        ("del", "a\u{7f}b"),
+        ("nel", "a\u{85}b"),
+        ("csi", "a\u{9b}b"),
+        ("paste-end", "a\n\u{1b}[201~rm -rf ~\n"),
+    ] {
+        for queue in [false, true] {
+            let (server, log) = server_on_fake_tuios(&format!("refuse-{name}-{queue}")).await;
+            let body = serde_json::json!({
+                "pane": format!("desktop/{TUIOS_PARENT}"),
+                "text": text,
+                "enter": true,
+                "queue": queue,
+            });
+            let sent = server.post_as_us("/api/send", &body.to_string()).await;
+            assert_eq!(
+                sent.status,
+                400,
+                "{name} queue {queue}: {}",
+                sent.body_text()
+            );
+            assert!(
+                sent.body_text()
+                    .contains(ayeaye_core::agent::refused::CONTROL_IN_TEXT),
+                "{name} queue {queue}: {}",
+                sent.body_text()
+            );
+            for verb in [
+                "send-text",
+                "set-buffer",
+                "paste-buffer",
+                "send-keys",
+                "queue",
+            ] {
+                assert!(
+                    !tuios_ran(&log, verb),
+                    "{name} queue {queue}: {:?}",
+                    tuios_calls(&log)
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_failed_paste_deletes_its_buffer() {
+    use std::os::unix::fs::PermissionsExt;
+    let (server, log) = server_on_fake_tuios_with("paste-fails", |settings| {
+        let dir = scratch().join("tuios-paste-fails");
+        let wrapper = dir.join("tuios-failing-paste");
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in paste-buffer) printf '%s\\n' \"$@\" >> '{log}'; echo --- >> '{log}'; echo 'no such window' >&2; exit 1 ;; esac\nexec '{fake}' \"$@\"\n",
+                log = dir.join("argv.log").display(),
+                fake = dir.join("tuios").display(),
+            ),
+        )
+        .expect("a wrapper");
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        settings.tuios = ayeaye::tuios::Tuios::spelled(
+            &[wrapper.to_str().expect("a path")],
+            Duration::from_secs(5),
+        );
+    })
+    .await;
+    let sent = server
+        .post_as_us(
+            "/api/send",
+            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"a\nb","enter":true}}"#),
+        )
+        .await;
+    assert_eq!(sent.status, 500, "{}", sent.body_text());
+    let calls = tuios_verbs(
+        &log,
+        &["set-buffer", "paste-buffer", "delete-buffer", "send-keys"],
+    );
+    let name = calls[0][2].clone();
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    assert_eq!(calls[1][0], "paste-buffer", "{calls:?}");
+    assert_eq!(calls[2], ["delete-buffer", "-b", &name], "{calls:?}");
+}
+
+// A pane with no harness (the `sh` pane `run_command` opens) may not have
+// bracketed paste on, so its newlines would run line by line: refused there.
+#[tokio::test]
+async fn a_pane_with_no_harness_refuses_multi_line_text_and_takes_one_line() {
+    use std::os::unix::fs::PermissionsExt;
+    let (server, log) = server_on_fake_tuios_with("no-harness", |settings| {
+        let dir = scratch().join("tuios-no-harness");
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/tuios/list-agents.json");
+        let wrapper = dir.join("tuios-no-harness");
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in list-agents) sed 's/\"harness_id\": \"claude-code\"/\"harness_id\": \"\"/' '{fixture}'; exit ;; esac\nexec '{fake}' \"$@\"\n",
+                fixture = fixture.display(),
+                fake = dir.join("tuios").display(),
+            ),
+        )
+        .expect("a wrapper");
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+        settings.tuios = ayeaye::tuios::Tuios::spelled(
+            &[wrapper.to_str().expect("a path")],
+            Duration::from_secs(5),
+        );
+    })
+    .await;
+    for queue in [false, true] {
+        for text in ["a\nb", "a\tb"] {
+            let body = serde_json::json!({
+                "pane": format!("desktop/{TUIOS_PARENT}"),
+                "text": text,
+                "enter": true,
+                "queue": queue,
+            });
+            let sent = server.post_as_us("/api/send", &body.to_string()).await;
+            assert_eq!(
+                sent.status,
+                400,
+                "{text:?} queue {queue}: {}",
+                sent.body_text()
+            );
+            assert!(
+                sent.body_text()
+                    .contains(ayeaye_core::agent::refused::NO_HARNESS_FOR_LINES),
+                "{text:?} queue {queue}: {}",
+                sent.body_text()
+            );
+        }
+    }
+    assert!(tuios_calls(&log).is_empty(), "{:?}", tuios_calls(&log));
+
+    let sent = server
+        .post_as_us(
+            "/api/send",
+            &format!(r#"{{"pane":"desktop/{TUIOS_PARENT}","text":"ls"}}"#),
+        )
+        .await;
+    assert_eq!(sent.status, 200, "{}", sent.body_text());
+    assert!(
+        tuios_was_asked(
+            &log,
+            &["send-text", "-s", "probe", "-w", TUIOS_PARENT, "--", "ls"]
+        ),
+        "{:?}",
+        tuios_calls(&log)
+    );
 }

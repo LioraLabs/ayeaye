@@ -28,6 +28,7 @@ await page.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname,body=req.postData();
   requests.push({path,body,query:url.search,method:req.method()});
   if(path==='/')return route.fulfill({contentType:'text/html',body:html});
+  if(path==='/common.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(root+'/share/common.js','utf8')});
   if(path==='/board')return route.fulfill({contentType:'text/html',body:boardHtml});
   if(path==='/api/cliban/board')return route.fulfill({status:boardStatus,contentType:'application/json',body:JSON.stringify(boardData)});
   let data={};

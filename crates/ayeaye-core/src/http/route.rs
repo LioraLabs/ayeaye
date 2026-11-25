@@ -79,7 +79,9 @@ pub enum Gate {
 
 const HTML: &str = "text/html; charset=utf-8";
 const PNG: &str = "image/png";
+const JS: &str = "text/javascript";
 pub const SERVICE_WORKER_FILE: &str = "service-worker.js";
+pub const SHARED_SCRIPT_FILE: &str = "common.js";
 
 /// Everything below this is the API. The trailing slash matters: `/apifake` is
 /// not the API, and must not be gated as though it were.
@@ -168,12 +170,21 @@ pub const ASSET_ROUTES: &[(&str, Asset)] = &[
     ("/", asset("app.html", HTML)),
     ("/index.html", asset("app.html", HTML)),
     ("/message", asset("app.html", HTML)),
-    (
-        "/service-worker.js",
-        asset(SERVICE_WORKER_FILE, "text/javascript"),
-    ),
+    ("/service-worker.js", asset(SERVICE_WORKER_FILE, JS)),
+    // The helpers every page shares, loaded as a plain script before its own.
+    ("/common.js", asset(SHARED_SCRIPT_FILE, JS)),
     ("/board", asset("board.html", HTML)),
     ("/board.html", asset("board.html", HTML)),
+    // The desktop app's page, and one script per view it mounts; each view's
+    // ticket fills only its own file.
+    ("/desktop", asset("desktop.html", HTML)),
+    ("/desktop/work.js", asset("desktop/work.js", JS)),
+    ("/desktop/inbox.js", asset("desktop/inbox.js", JS)),
+    ("/desktop/drops.js", asset("desktop/drops.js", JS)),
+    ("/desktop/board.js", asset("desktop/board.js", JS)),
+    ("/desktop/palette.js", asset("desktop/palette.js", JS)),
+    ("/desktop/machines.js", asset("desktop/machines.js", JS)),
+    ("/desktop/keymap.js", asset("desktop/keymap.js", JS)),
     // Static, data-free, and needed before login: the manifest is what makes
     // "add to home screen" install a named, icon'd app.
     (
@@ -333,8 +344,25 @@ mod tests {
             ("/index.html", "app.html", "text/html; charset=utf-8"),
             ("/message", "app.html", "text/html; charset=utf-8"),
             ("/service-worker.js", "service-worker.js", "text/javascript"),
+            ("/common.js", "common.js", "text/javascript"),
             ("/board", "board.html", "text/html; charset=utf-8"),
             ("/board.html", "board.html", "text/html; charset=utf-8"),
+            ("/desktop", "desktop.html", "text/html; charset=utf-8"),
+            ("/desktop/work.js", "desktop/work.js", "text/javascript"),
+            ("/desktop/inbox.js", "desktop/inbox.js", "text/javascript"),
+            ("/desktop/drops.js", "desktop/drops.js", "text/javascript"),
+            ("/desktop/board.js", "desktop/board.js", "text/javascript"),
+            (
+                "/desktop/palette.js",
+                "desktop/palette.js",
+                "text/javascript",
+            ),
+            (
+                "/desktop/machines.js",
+                "desktop/machines.js",
+                "text/javascript",
+            ),
+            ("/desktop/keymap.js", "desktop/keymap.js", "text/javascript"),
             (
                 "/manifest.webmanifest",
                 "manifest.webmanifest",
@@ -412,6 +440,8 @@ mod tests {
             "/message",
             "/board",
             "/board.html",
+            "/desktop",
+            "/desktop/work.js",
             "/manifest.webmanifest",
             "/favicon.ico",
             "/icon-maskable-512.png",

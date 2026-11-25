@@ -39,6 +39,7 @@ fn settings() -> Settings {
         drops_dir: None,
         summaries: Arc::new(Mutex::new(ayeaye::overview::SummaryCache::new())),
         notify_states: ayeaye_core::notify::wanted(ayeaye_core::notify::DEFAULT_STATES),
+        pr_watch: None,
         satellite: false,
     }
 }

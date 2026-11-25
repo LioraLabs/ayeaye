@@ -172,3 +172,17 @@ chore bump version
 
 chore clean
     rm -rf dist
+
+# --- the desktop app ----------------------------------------------------
+
+# Bundles the desktop app for this platform: the AppImage and .deb on Linux,
+# the unsigned .dmg on macOS, under desktop/target/release/bundle/. A chore, not
+# a recipe: it downloads linuxdeploy and runs the platform packager, so it must
+# never sit under `cook test`. desktop/ builds on its own toolchain
+# (desktop/rust-toolchain.toml), which current tauri-cli needs.
+# NO_STRIP: linuxdeploy's bundled strip predates `.relr.dyn` and fails on the
+# libraries of a current distro (Arch); the AppImage is only a little bigger.
+# CI: the .dmg skips its Finder window layout, an AppleScript that times out
+# over ssh or without Automation permission; the image is otherwise the same.
+chore desktop-bundle
+    cd desktop && CI=true NO_STRIP=true cargo tauri build
