@@ -87,6 +87,13 @@
                        background:var(--panel);border:1px solid var(--line2);border-radius:8px;font-size:12.5px}
   [data-view="keymap"] .km-pending{color:var(--muted);font:12px/1.6 var(--mono)}
   [data-view="keymap"] kbd{display:inline-block;min-width:1.6em;color:var(--blue);font:12px/1.6 var(--mono)}
+  /* Hint labels: above everything, never hit by the pointer, never focused. */
+  [data-view="hints"]{position:fixed;inset:0;z-index:12;pointer-events:none}
+  [data-view="hints"] .hint{position:absolute;padding:0 3px;border-radius:3px;background:var(--yellow);color:var(--bg0);
+                            font:bold 11px/1.4 var(--mono);text-transform:uppercase;pointer-events:none}
+  [data-view="hints"] .hint b{opacity:.4}
+  [data-view="hints"] .hint-msg{position:absolute;right:16px;bottom:16px;padding:8px 12px;background:var(--panel);
+                                border:1px solid var(--line2);border-radius:8px;font-size:12.5px}
   /* Space z hides the side columns; Space Z shows only the column focus was in.
      Columns shrink to nothing rather than display:none, so their fixed overlays (the board) still show. */
   body.zen{grid-template-columns:0 minmax(0,1fr) 0}
@@ -198,6 +205,7 @@
 </aside>
 <div data-view="palette"></div>
 <div data-view="keymap"></div>
+<div data-view="hints"></div>
 <script src="/common.js"></script>
 <script>
 // The view registry. Each /desktop/<name>.js calls registerView(name, view)
@@ -262,6 +270,19 @@
 // markdownHTML output goes inside an element with class "md"; the transcript
 // CSS is scoped to it. The palette slot is a fixed overlay at the top left;
 // the keymap slot (which-key panel and key hints) one at the bottom right.
+// Hint mode (hints.js, action hint.open, key f): the hints slot is a fixed,
+// pointer-events:none layer above the which-key panel. It labels every
+// enabled, non-inert, visible element in the viewport that is on top at its
+// centre (inside the open [role=dialog] if there is one), all labels the same
+// length from asdfghjkl and aria-hidden. While open, a window capture-phase
+// keydown handler swallows every key: letters (either case, no Ctrl/Alt/Meta)
+// narrow, Backspace undoes one, Esc, a mousedown or window blur end it. A
+// scroll or resize re-places the labels (one hides while its element is out
+// of view). While open, body has class hinting and the page holds back its
+// overview repaint (the first poll after it closes draws). A full label ends
+// it and gives its element one focus() (a text field) or one click(); an
+// element some other re-render detached gets neither, and the hints slot says
+// the label went stale.
 const views = new Map();
 function registerView(name, view){ views.set(name, view); }
 </script>
@@ -272,6 +293,7 @@ function registerView(name, view){ views.set(name, view); }
 <script src="/desktop/keymap.js"></script>
 <script src="/desktop/palette.js"></script>
 <script src="/desktop/machines.js"></script>
+<script src="/desktop/hints.js"></script>
 <script>
 // One function scope, so nothing here is a global a view could collide with.
 (() => {
@@ -601,7 +623,8 @@ function registerView(name, view){ views.set(name, view); }
       if(request !== latest) return;
       statusLine.textContent = '';
       const key = JSON.stringify(d);
-      if(key !== lastOverview){ lastOverview = key; render(d); }
+      // body.hinting (hint mode is open): hold the repaint so labelled rows stay attached; the next poll draws it.
+      if(key !== lastOverview && !document.body.classList.contains('hinting')){ lastOverview = key; render(d); }
     }catch(e){
       if(request !== latest) return;
       if(e.status === 401){

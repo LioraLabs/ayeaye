@@ -34,6 +34,7 @@
     {keys: 'Escape', id: 'overlay.close', label: 'Close the board, issue or file panel, disarm an inbox answer, leave the field, clear pending keys', local: true},
     {keys: 'i', id: 'work.compose', label: 'Message the agent'},
     {keys: 'a', id: 'work.compose', label: 'Message the agent'},
+    {keys: 'f', id: 'hint.open', label: 'Label every clickable thing'},
     {keys: ':', id: 'palette.open', label: 'Command palette'},
     {keys: 'C-k', id: 'palette.open', label: 'Command palette'},
     {keys: 'K', id: 'agent.peek', label: 'Peek at the agent'},

@@ -113,10 +113,10 @@ try{
     assert.equal(await page.locator('#focusName').textContent(), 'writer', 'clicking an agent focuses it');
     assert.equal(await page.locator('[data-pane="laptop/three"]').getAttribute('aria-pressed'), 'true');
     assert.equal(await page.locator('[data-pane="desk/one"]').getAttribute('aria-pressed'), 'false');
-    assert.deepEqual(await page.evaluate(()=>[...views.keys()]), ['work','inbox','drops','board','keymap','palette','machines'], 'every view script registered');
+    assert.deepEqual(await page.evaluate(()=>[...views.keys()]), ['work','inbox','drops','board','keymap','palette','machines','hints'], 'every view script registered');
     assert.deepEqual(errors, [], 'no page errors');
     await page.close();
-    console.log('ok agents grouped by host, click focuses, seven views registered');
+    console.log('ok agents grouped by host, click focuses, eight views registered');
   }
   {
     // The real views, each mounted with a ctx whose action() records the id first: no id is published twice.
@@ -675,7 +675,7 @@ try{
     assert.deepEqual(await ids(), ['tree.down:Next agent in the list','tree.up:Previous agent in the list','tree.first:First agent in the list',
       'tree.last:Last agent in the list','tree.collapse-or-parent:Collapse, or go to the parent','tree.expand-or-child:Expand, or go to the first child',
       'agent.peek:Peek at the agent','work.compose:Message the agent','work.spawn:New agent','drop.new:Drop a file to the agent',
-      'diff.uncommitted:Diff: uncommitted changes','diff.branch:Diff: the whole branch','diff.turn:Diff: this turn']);
+      'diff.uncommitted:Diff: uncommitted changes','diff.branch:Diff: the whole branch','diff.turn:Diff: this turn','hint.open:Label every clickable thing']);
     assert.equal(await page.evaluate(()=>window.ctx.actions().find(a=>a.id==='work.compose').keys), 'i / a', 'work.compose keys come from the table');
     await page.evaluate(()=>window.ctx.actions().find(a=>a.id==='work.compose').run());
     assert.equal(await page.evaluate(()=>document.activeElement.matches('.work-compose textarea')), true, 'work.compose focuses the composer');
@@ -685,7 +685,7 @@ try{
     await page.close();
     const fresh = await open({views:{board:`registerView('board', {});`, inbox:`registerView('inbox', {});`, drops:`registerView('drops', {});`, machines:`registerView('machines', {});`, palette:`registerView('palette', {mount(s, ctx){ window.ctx = ctx; }});`}});
     await fresh.page.locator('button.agent').nth(2).waitFor();
-    assert.deepEqual(await fresh.page.evaluate(()=>window.ctx.actions().filter(a=>!/^(pane|view)\./.test(a.id)).map(a=>a.id)), ['work.spawn'], 'work.compose only with an agent focused');
+    assert.deepEqual(await fresh.page.evaluate(()=>window.ctx.actions().filter(a=>!/^(pane|view)\./.test(a.id)).map(a=>a.id)), ['work.spawn','hint.open'], 'work.compose only with an agent focused');
     await fresh.page.close();
     console.log('ok Up/Down move across agent rows, Enter focuses, work.compose and work.spawn are published');
   }

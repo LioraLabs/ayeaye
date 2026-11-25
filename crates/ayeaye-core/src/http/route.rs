@@ -185,6 +185,7 @@ pub const ASSET_ROUTES: &[(&str, Asset)] = &[
     ("/desktop/palette.js", asset("desktop/palette.js", JS)),
     ("/desktop/machines.js", asset("desktop/machines.js", JS)),
     ("/desktop/keymap.js", asset("desktop/keymap.js", JS)),
+    ("/desktop/hints.js", asset("desktop/hints.js", JS)),
     // Static, data-free, and needed before login: the manifest is what makes
     // "add to home screen" install a named, icon'd app.
     (
@@ -363,6 +364,7 @@ mod tests {
                 "text/javascript",
             ),
             ("/desktop/keymap.js", "desktop/keymap.js", "text/javascript"),
+            ("/desktop/hints.js", "desktop/hints.js", "text/javascript"),
             (
                 "/manifest.webmanifest",
                 "manifest.webmanifest",

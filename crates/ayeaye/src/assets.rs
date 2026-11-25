@@ -45,6 +45,10 @@ const EMBEDDED: &[(&str, &[u8])] = &[
         include_bytes!("../../../share/desktop/machines.js"),
     ),
     (
+        "desktop/hints.js",
+        include_bytes!("../../../share/desktop/hints.js"),
+    ),
+    (
         "desktop/keymap.js",
         include_bytes!("../../../share/desktop/keymap.js"),
     ),

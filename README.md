@@ -164,6 +164,7 @@ Bindings live in one table, `share/desktop/keymap.js`. Ctrl also accepts ⌘.
 | | `Ctrl-D` / `Ctrl-U` | scroll half a page |
 | | `Ctrl-H` / `Ctrl-J` / `Ctrl-L` | column left / panel down / column right |
 | | `Enter` / `Esc` | open the row / close the overlay or panel |
+| | `f` | label every visible clickable thing; type a label to click it (or focus a field), Esc cancels |
 | Find | `:` or `Ctrl-K` | command palette (in it: Up/Down or Ctrl-N/Ctrl-P move, Enter runs, Esc closes) |
 | | `Space p b` / `Space f p` / `Space f w` | find an agent / agents by project / by worktree |
 | | `Space p k` | the board |

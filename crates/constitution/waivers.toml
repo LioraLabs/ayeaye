@@ -51,6 +51,10 @@ key = 'duplicate-literal/"desktop/keymap.js"/ayeaye+ayeaye-core'
 justification = "same shape as app.html: route table and embed table each name the file"
 
 [[waiver]]
+key = 'duplicate-literal/"desktop/hints.js"/ayeaye+ayeaye-core'
+justification = "same shape as app.html: route table and embed table each name the file"
+
+[[waiver]]
 key = 'duplicate-literal/"desktop/palette.js"/ayeaye+ayeaye-core'
 justification = "same shape as app.html: route table and embed table each name the file"
 
