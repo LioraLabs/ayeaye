@@ -145,9 +145,10 @@ pub(super) fn folder_reply(text: &str) -> Option<(&str, bool)> {
             "spawn", "cancel", "stop", "send",
         ]
         .contains(&tail.split_whitespace().next()?)
-            || normalise(text)
-                .iter()
-                .any(|w| matches!(w.as_str(), "agent" | "codex" | "claude" | "pi")))
+            || tail
+                .split_whitespace()
+                .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '/'))
+                .any(|w| matches!(w, "agent" | "codex" | "claude" | "pi")))
     {
         return None;
     }
@@ -601,9 +602,13 @@ pub(super) mod tests {
         ] {
             assert_eq!(folder_reply(text), None, "{text}");
         }
-        for path in ["~/dev/ppu-toys", "/home/alex/dev/claude"] {
+        for path in ["~/dev/ppu-toys", "/home/alex/dev/claude", "dev/claude"] {
             assert_eq!(folder_reply(path), Some((path, true)));
         }
+        assert_eq!(
+            folder_reply("folder dev/claude"),
+            Some(("dev/claude", true))
+        );
         assert_eq!(
             folder_reply("in the folder PPU Toys"),
             Some(("PPU Toys", true))
