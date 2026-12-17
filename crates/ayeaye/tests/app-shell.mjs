@@ -120,7 +120,30 @@ try{
     await page.waitForTimeout(160); // Settle the drag before lifting so Chromium does not treat it as a fling.
     await send('touchEnd');
   }
+  async function tapAcrossRefresh(target,change,refresh=()=>loadOverview()){
+    await target.scrollIntoViewIfNeeded();
+    const {x,y,width,height}=await target.boundingBox();
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x+width/2,y:y+height/2}]});
+    change();
+    await page.evaluate(refresh);
+    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await page.evaluate(()=>loadOverview()); // Flush requests from the native click.
+  }
   const home=page.locator('#homeSessions'), desk=home.locator('[data-host="desk"]');
+  const permission={kind:'permission',options:[{key:'1',label:'Yes',effect:'once'}]};
+  panes[0].prompt={...permission,id:'Q1'};
+  panes[1].prompt={...permission,id:'Q2'};
+  await page.evaluate(()=>loadOverview());
+  await tapAcrossRefresh(desk.locator('.yes').first(),()=>panes.reverse());
+  assert.deepEqual(requests.filter(r=>r.path==='/api/answer'),[],'a replacement Yes must not answer another pane');
+  panes.reverse();
+  delete panes[0].prompt; delete panes[1].prompt;
+  await page.evaluate(()=>loadOverview());
+  await desk.locator('.ib-actions').last().tap();
+  await desk.locator('.open .ib-card').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+  await tapAcrossRefresh(desk.locator('.ib-actions').first(),()=>{panes[0].state='done';});
+  assert.deepEqual(requests.filter(r=>r.path==='/api/kill'),[],'a reordered Kill must not receive the actions tap');
+  panes[0].state='waiting';
   const laptop=home.locator('[data-host="laptop"]');
   extraHosts=[{host:'laptop'},{host:'spare'}];
   panes.push({...panes[0],id:'laptop/one',tree:null,state:'done',last:'Finished tests'});
@@ -197,6 +220,15 @@ try{
   await page.locator('#draft').filter({visible:true}).waitFor();
   assert.equal(await page.locator('#draft').inputValue(),'other target stays untouched');
   await page.locator('#mOv').click();
+  const firstPane=panes[0];
+  firstPane.prompt={...permission,id:'Q1'};
+  panes[1].prompt={...permission,id:'Q2'};
+  await page.evaluate(()=>loadOverview());
+  await tapAcrossRefresh(page.locator('#ovlist .once').first(),()=>panes.shift(),()=>reconcileOv());
+  assert.deepEqual(requests.filter(r=>r.path==='/api/answer'),[],'pruning a Work row must not transfer its approval');
+  panes.unshift(firstPane);
+  delete panes[0].prompt; delete panes[1].prompt;
+  await page.evaluate(()=>loadOverview());
   await page.getByRole('button',{name:'open ayeaye:shell, waiting on you',exact:true}).click();
   assert.match(await page.locator('#draft').inputValue(),/spoken addition$/);
   holdSend=true;
@@ -248,6 +280,7 @@ try{
       assert.ok(nav.y>=0 && nav.y+nav.height<=viewport.height+1,'the sections button fits inside the viewport');
       assert.equal(await page.locator('#spaces').isVisible(),false,'picking a section closes the menu');
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'no horizontal document overflow');
+      if(id==='#spaceInbox') assert.ok(await page.locator('#inboxHome').evaluate(el=>el.scrollWidth<=el.clientWidth),'no horizontal Inbox overflow');
       if(id==='#spaceAgents'){
         await page.getByRole('button',{name:'Keys',exact:true}).click();
         await page.getByRole('button',{name:'Full',exact:true}).click();

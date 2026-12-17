@@ -778,7 +778,10 @@
   #dropTargetHint{font-size:12px;overflow-wrap:anywhere}
   #dropsRambleStatus.err{color:var(--danger-text)}
   body.car #spaces,body.car .shell-page,body.car #remoteArea,body.car #recordingDock{display:none}
-  @media(max-width:350px){.shell-page{padding-left:12px;padding-right:12px}}
+  @media(max-width:350px){
+    .shell-page{padding-left:12px;padding-right:12px}
+    #inboxBar{margin-inline:-12px;padding-inline:12px}
+  }
   [data-work-scope]{max-width:145px;min-height:44px;font:13px var(--sans);color:var(--fg);background:var(--panel2);border:1px solid var(--line2);border-radius:6px;padding:0 8px}#workHeading{flex-wrap:wrap} .section-heading{flex-wrap:wrap}
   /* ---- where an agent sits: the tree in its sheet --------------------------- */
   /* A pending question is the agent screen (q1): the card takes the room, the transcript waits. */
@@ -1247,8 +1250,11 @@ function inboxCard(p, workers){
   open.dataset.f = p.id+'|open';
   who.innerHTML = stateGlyph(p.state);
   who.append(ibEl('b', '', p.name || p.session), ibEl('span', 'age', ago(p.age).replace(' ago','')));
-  const meta = ibEl('span', 'ib-meta'), state = STATE_LABEL[p.state] || p.state;
-  if(state) meta.append(ibEl(needsInput(p) || ['working','delegating','toolbound'].includes(p.state) ? 'strong' : 'span', '', state), ' · ');
+  const meta = ibEl('span', 'ib-meta');
+  if(p.state){
+    const tag = needsInput(p) || ['working','delegating','toolbound'].includes(p.state) ? 'strong' : 'span';
+    meta.innerHTML = `<${tag} aria-hidden="true">${esc(STATE_LABEL[p.state] || p.state)}</${tag}> · `;
+  }
   meta.append([ibKind(p), t?.task?.stage, p.session!==p.name && p.session].filter(Boolean).join(' · '));
   open.append(who, meta);
   const line = p.prompt?.command || p.prompt?.question || p.last || p.summary;
@@ -3097,10 +3103,41 @@ async function loadOverview(){
 }
 
 // ---- swipe-to-kill ---------------------------------------------------------
-// One reveal at a time, remembered across redraws by pane id. swipeDrag is
-// true from the moment a press turns into a drag until just after the click
-// that follows it, so a drag never doubles as a tap on whatever it crossed.
-let swipeOpen = null, swipeDrag = false;
+// Polls can move a different button under a finger before the native click.
+// Only the original control can receive that tap, even across a redraw.
+let swipeOpen = null, swipeDrag = false, swipePress = null;
+const swipeControl = el => el.closest('button, input, a, .card, .swipe');
+document.addEventListener('pointerdown', ev=>{
+  if(!ev.isPrimary || ev.button!==0 || swipeDrag) return;
+  const row = ev.target.closest('.swipe');
+  swipePress = row && {pointer:ev.pointerId, control:swipeControl(ev.target), x:ev.clientX,
+    start:row.classList.contains('open') ? -84 : 0};
+}, true);
+function endSwipe(ev){
+  const press = swipePress;
+  if(!press || (ev.type!=='blur' && press.pointer!==ev.pointerId)) return;
+  if(swipeDrag){
+    press.settle(ev.type==='pointerup' ? press.start + ev.clientX - press.x < -42 : press.start < 0);
+    swipeDrag = false;
+    press.control = null; // a drag cannot also activate a control
+  }
+  if(ev.type!=='pointerup'){ swipePress = null; return; }
+  press.pointer = null;
+  // A release outside the row may produce no click.
+  setTimeout(()=>{ if(swipePress===press) swipePress = null; }, 1000);
+}
+document.addEventListener('pointerup', endSwipe, true);
+document.addEventListener('pointercancel', endSwipe, true);
+window.addEventListener('blur', endSwipe);
+document.addEventListener('click', ev=>{
+  if(!ev.detail) return; // keyboard and assistive activation
+  const press = swipePress;
+  if(!press && !ev.target.closest('.swipe')) return;
+  if(press?.pointer===null) swipePress = null;
+  if(press?.pointer!==null || !press.control || press.control!==swipeControl(ev.target)){
+    ev.stopPropagation(); ev.preventDefault();
+  }
+}, true);
 
 function closeSwipe(){
   swipeOpen = null;
@@ -3130,47 +3167,29 @@ function swipeRow(p, card, open, actions){
     wrap.classList.add('open');
     card.style.transform = 'translateX(-84px)';
   }
-  let down = false, x0 = 0, start = 0;
   const place = px => { card.style.transform = px ? `translateX(${px}px)` : ''; };
   const settle = open => {
     card.style.transition = '';
     if(open){ closeSwipe(); swipeOpen = id; wrap.classList.add('open'); place(-84); }
     else { if(swipeOpen === id) swipeOpen = null; wrap.classList.remove('open'); place(0); }
   };
-  card.addEventListener('pointerdown', ev=>{
-    if(!ev.isPrimary || ev.button !== 0 || ev.target.closest('input')) return;
-    down = true; x0 = ev.clientX;
-    start = wrap.classList.contains('open') ? -84 : 0;
-  });
   card.addEventListener('pointermove', ev=>{
-    if(!down) return;
-    const dx = ev.clientX - x0;
-    if(!swipeDrag && Math.abs(dx) < 6) return;   // still could be a tap
-    // Captured only once it is a drag: capturing on press retargets the
-    // tap's pointerup and click to the card, so a prompt option never saw it.
-    if(!swipeDrag) card.setPointerCapture(ev.pointerId);
-    swipeDrag = true;
-    card.style.transition = 'none';
-    place(Math.max(-96, Math.min(0, start + dx)));
+    const press = swipePress;
+    if(press?.pointer!==ev.pointerId || !card.contains(press.control) || press.control.matches('input')) return;
+    const dx = ev.clientX - press.x;
+    if(!swipeDrag){
+      if(Math.abs(dx) < 6) return; // Capturing a tap would retarget prompt options to the card.
+      card.setPointerCapture(ev.pointerId);
+      swipeDrag = true;
+      press.settle = settle;
+      card.style.transition = 'none';
+    }
+    place(Math.max(-96, Math.min(0, press.start + dx)));
   });
-  card.addEventListener('pointerup', ev=>{
-    if(!down) return; down = false;
-    if(swipeDrag) settle(start + ev.clientX - x0 < -42);
-    // The click this press produces fires next; let it see the drag flag,
-    // then clear it for the taps that follow.
-    setTimeout(()=>{ swipeDrag = false; }, 0);
-  });
-  card.addEventListener('pointercancel', ()=>{
-    if(!down) return; down = false;
-    settle(wrap.classList.contains('open'));
-    swipeDrag = false;
-  });
-  // A drag that started on a prompt-option button must not also answer the
-  // prompt when the finger lifts over it.
   wrap.addEventListener('click', ev=>{
-    if(swipeDrag || (swipeOpen && ev.target!==kill)){
+    if(swipeOpen && ev.target!==kill){
       ev.stopPropagation(); ev.preventDefault();
-      if(!swipeDrag) closeSwipe();
+      closeSwipe();
     }
   }, true);
   return wrap;
@@ -3198,6 +3217,7 @@ async function killPane(id, label){
 // them, and redraw properly only when the set actually changed.
 async function reconcileOv(){
   await loadPanes();                 // one cheap fetch: strip, sel check, diff
+  if(swipeDrag) return;
   const live = new Set(panes.map(p=>p.id));
   let changed = false;
   const shown = new Set();
