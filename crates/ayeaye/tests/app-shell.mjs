@@ -112,6 +112,7 @@ try{
   const report=page.getByRole('region',{name:'While you were away'});
   assert.equal(await report.isVisible(),true,'Inbox starts with a change report');
   assert.match(await report.innerText(),/Waiting/);
+  const touch=await page.context().newCDPSession(page);
   const review=report.getByRole('button',{name:'Mark reviewed'});
   const archived={...panes[1],id:'desk/old',name:'archive',state:'done'};
   const remote={...panes[1],id:'laptop/two',name:'remote'};
@@ -130,10 +131,16 @@ try{
   assert.doesNotMatch(await page.evaluate(()=>JSON.stringify(localStorage)),/Choose the next step|Running checks|git.example|archive/);
   assert.equal(requests.some(r=>r.path.startsWith('/api/butler') || r.path==='/api/work/context'),false);
   if(shots)await page.screenshot({path:shots+'/changes.png'});
+  await tapAcrossRefresh(review,()=>{panes[1].tree.pr.state='merged';});
+  await page.reload();
+  await page.locator('#homeSessions summary').first().waitFor();
+  assert.match(await report.innerText(),/PR merged/,'a review tap cannot acknowledge a merge that arrived under the finger');
+  panes[1].tree.pr.state='open';
+  await page.evaluate(()=>loadOverview());
   const scope=page.getByLabel('Dashboard host');
   await scope.selectOption('desk');
   await report.getByText(/remote/).waitFor({state:'hidden'});
-  await review.click();
+  await review.press('Enter');
   assert.doesNotMatch(await report.innerText(),/finished/i);
   assert.match(await report.innerText(),/Waiting/,'review leaves outstanding decisions visible');
   await page.reload();
@@ -142,7 +149,7 @@ try{
   panes[1].tree.pr.state='merged';
   await page.evaluate(()=>loadOverview());
   await report.getByText(/PR merged/).waitFor();
-  await report.getByRole('link',{name:/remote/}).click();
+  await report.getByRole('link',{name:/remote/}).tap();
   await page.waitForURL('**/#pane=laptop%2Ftwo');
   await page.locator('#mOv').click();
   await report.getByText(/remote/).waitFor();
@@ -194,7 +201,6 @@ try{
   await review.click();
   panes[0].state='waiting';panes[1].state='working';
   await page.evaluate(()=>loadOverview());
-  const touch=await page.context().newCDPSession(page);
   async function swipeLeft(target){
     await target.scrollIntoViewIfNeeded();
     const {x,y,width,height}=await target.boundingBox();
@@ -220,6 +226,11 @@ try{
   panes[1].prompt={...permission,id:'Q2'};
   await page.evaluate(()=>loadOverview());
   assert.equal(await report.getByText(/Decision needed/).count(),2,'live prompts remain actionable regardless of previous activity');
+  const inboxUrl=page.url();
+  await tapAcrossRefresh(report.locator('.source').first(),()=>panes.reverse());
+  assert.equal(page.url(),inboxUrl,'a reordered report must not open the replacement pane');
+  panes.reverse();
+  await page.evaluate(()=>loadOverview());
   await tapAcrossRefresh(desk.locator('.yes').first(),()=>panes.reverse());
   assert.deepEqual(requests.filter(r=>r.path==='/api/answer'),[],'a replacement Yes must not answer another pane');
   panes.reverse();

@@ -3245,11 +3245,14 @@ async function loadOverview(){
 // Polls can move a different button under a finger before the native click.
 // Only the original control can receive that tap, even across a redraw.
 let swipeOpen = null, swipeDrag = false, swipePress = null;
-const swipeControl = el => el.closest('button, input, a, .card, .swipe');
+const pressArea = '.swipe, #changes, #homeSummary button';
+const swipeControl = el => el.closest('button, input, a, summary, .card, .swipe');
 document.addEventListener('pointerdown', ev=>{
   if(!ev.isPrimary || ev.button!==0 || swipeDrag) return;
-  const row = ev.target.closest('.swipe');
-  swipePress = row && {pointer:ev.pointerId, control:swipeControl(ev.target), x:ev.clientX,
+  const row = ev.target.closest(pressArea);
+  // Report buttons keep their DOM nodes but get fresh handlers for each snapshot.
+  const control = row && swipeControl(ev.target);
+  swipePress = row && {pointer:ev.pointerId, control, handler:control?.onclick, x:ev.clientX,
     start:row.classList.contains('open') ? -84 : 0};
 }, true);
 function endSwipe(ev){
@@ -3271,9 +3274,10 @@ window.addEventListener('blur', endSwipe);
 document.addEventListener('click', ev=>{
   if(!ev.detail) return; // keyboard and assistive activation
   const press = swipePress;
-  if(!press && !ev.target.closest('.swipe')) return;
+  if(!press && !ev.target.closest(pressArea)) return;
   if(press?.pointer===null) swipePress = null;
-  if(press?.pointer!==null || !press.control || press.control!==swipeControl(ev.target)){
+  if(press?.pointer!==null || !press.control || press.control!==swipeControl(ev.target) ||
+     press.handler!==press.control.onclick){
     ev.stopPropagation(); ev.preventDefault();
   }
 }, true);
