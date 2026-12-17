@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 use ayeaye_core::confirm::{Clarification, Confirmed, Write};
 use ayeaye_core::http::route::OVERVIEW as OVERVIEW_PATH;
 use ayeaye_core::route::{
-    ASK_BELOW, CANCEL, CHECKOUT, HOST, LAST_ANSWER, MILESTONE, PANE, SCHEDULE, SERVICE, Target,
-    UNREAD, asked, choose, heard, intent, normalise, should_ask, spoken,
+    ASK_BELOW, CANCEL, CHECKOUT, HOST, LAST_ANSWER, MILESTONE, PANE, SCHEDULE, SERVICE, TELL_AGENT,
+    Target, UNREAD, asked, choose, heard, intent, normalise, should_ask, spoken,
 };
 use ayeaye_core::turns::follow_up;
 use serde_json::Value;
@@ -1271,7 +1271,9 @@ impl Pipeline {
         let unsure = routed.target_p < ASK_BELOW;
         // A declined write target must not be filled from history ("fix it").
         let declined = self.router.shared() && !reads && !targetless && routed.target.is_none();
-        let followed = if targetless || declined {
+        // "Other" in the dictated message must not change the validated recipient.
+        let shared_tell = self.router.shared() && routed.intent == TELL_AGENT;
+        let followed = if targetless || declined || shared_tell {
             None
         } else {
             follow_up(
