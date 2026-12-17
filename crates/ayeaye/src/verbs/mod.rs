@@ -1221,6 +1221,33 @@ impl Pipeline {
         out.trace.targets = routed.targets.clone();
         out.trace.shortlist = routed.shortlist.clone();
 
+        if routed.intent == spawn::WRITER.intent && routed.intent_p >= ASK_BELOW {
+            let unresolved = self.router.shared() && routed.target.is_none();
+            if let Some((name, request)) = spawn::destination(text, turns, unresolved) {
+                let app = self.app.get().and_then(Option::as_ref);
+                let mut options =
+                    match spawn::directories(app, self.devices.bin.as_deref(), name).await {
+                        Ok(options) => options,
+                        Err(why) => return why,
+                    };
+                if options.len() > 1 {
+                    return self.ask_which(&routed.intent, &request, options, out);
+                }
+                let Some(target) = options.pop() else {
+                    return format!("I couldn't match that folder. {}", spawn::ASK_DIR);
+                };
+                out.trace.target = Some(target.id.clone());
+                out.trace.target_p = Some(1.0);
+                let ctx = self.ctx(&request, &[], targets, material, deadline);
+                return self
+                    .act(&routed.intent, Some(target), &ctx, &failed, deadline, out)
+                    .await;
+            }
+            if unresolved {
+                return spawn::ASK_DIR.into();
+            }
+        }
+
         if fumbled::hands_off(&routed, turns) {
             let ctx = self.ctx(text, turns, targets.clone(), material, deadline);
             let looping = Instant::now();

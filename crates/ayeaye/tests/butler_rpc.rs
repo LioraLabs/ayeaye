@@ -180,6 +180,10 @@ def conf():
  return json.loads((root/'route.json').read_text()) if (root/'route.json').exists() else {}
 class H(BaseHTTPRequestHandler):
  def log_message(self,*a):pass
+ def do_GET(self):
+  result={'panes':[]} if self.path=='/api/overview' else conf().get('projects',{}) if self.path.startswith('/api/projects?q=') else {}
+  data=json.dumps(result).encode()
+  self.send_response(200);self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
  def do_POST(self):
   body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
   c=conf()
@@ -1993,5 +1997,130 @@ async fn shared_model_cli_eval_keeps_the_host_and_can_decline_a_required_target(
         let row: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(row["target"], expected, "{who} {pick}");
     }
+    f.close().await;
+}
+
+#[tokio::test]
+async fn shared_model_finds_a_spoken_directory_before_offering_unrelated_tickets() {
+    let (f, fake) = routed(None).await;
+    let dir = fake.root.join("toy-cart/revA");
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    let projects = json!({"projects":[
+        {"dir":dir,"short":"~/toy-cart/revA","git":true},
+        {"dir":fake.root.join("other/revA"),"short":"~/other/revA","git":true}
+    ]});
+    let app = ayeaye::verbs::App::new(
+        format!("http://127.0.0.1:{}", fake.port),
+        Some("test".into()),
+    );
+    let pipeline =
+        shared_pipeline(&fake)
+            .with_app(Some(app))
+            .with_devices(ayeaye::verbs::Devices {
+                bin: Some(fake.root.clone()),
+                ..Default::default()
+            });
+    let task = "Spawn a codex in the Toy Cart RevA directory. The printed shell needs two notches to fit the console. Fix the model and check the dimensions.";
+    for (text, turns) in [
+        (task, vec![]),
+        (
+            "I need you to spawn a new agent. This has nothing to do with a GitHub ticket.",
+            vec![
+                format!("user: {task}"),
+                "butler: Did you mean an issue, or a project?".into(),
+            ],
+        ),
+    ] {
+        fake.script(json!({"projects":projects,"first":{"intent":"spawn_agent","agent":"none"},"second":{"target":"none"},"reply":"Fix the printed shell by adding two notches and check its dimensions."}));
+        let answer = pipeline
+            .answer(
+                text,
+                &turns,
+                None,
+                std::time::Instant::now() + Duration::from_secs(30),
+            )
+            .await;
+        let Some(ayeaye_core::confirm::Write::Spawn {
+            dir: got,
+            agent,
+            place,
+            prompt,
+            ..
+        }) = answer.proposal
+        else {
+            panic!("missing confirmation: {}", answer.reply);
+        };
+        assert_eq!(std::path::Path::new(&got), dir);
+        assert!(place.ends_with("/toy-cart/revA"));
+        assert_eq!(agent, "codex");
+        assert!(prompt.contains("notches"));
+    }
+    f.close().await;
+}
+
+#[tokio::test]
+async fn zoxide_matches_a_whole_directory_and_clarifies_before_spawning() {
+    let (f, fake) = routed(None).await;
+    let root = &fake.root;
+    let cart = root.join("toy-cart/revA");
+    let other = root.join("other/revA");
+    for folder in [&cart, &other] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    write_executable(
+        &root.join("zoxide"),
+        r#"#!/bin/sh
+[ "$*" = 'query --list --all' ] || exit 1
+root=$(dirname "$0")
+printf '%s\n' "$root/toy-cart" "$root/missing/revA" "$root/toy-cart/revA" "$root/other/revA"
+"#,
+    );
+    let pipeline = shared_pipeline(&fake)
+        .with_app(None)
+        .with_devices(ayeaye::verbs::Devices {
+            bin: Some(root.clone()),
+            ..Default::default()
+        });
+    fake.script(json!({"first":{"intent":"spawn_agent","agent":"none"},"second":{"target":"none"},"reply":"Fix the broken hinge."}));
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    let task = "Start Codex in the Toy Cart Rev A folder to fix the broken hinge.";
+    let answer = pipeline.answer(task, &[], None, deadline).await;
+    assert!(answer.trace.shortlist.is_empty());
+    assert!(
+        matches!(answer.proposal, Some(ayeaye_core::confirm::Write::Spawn{dir,..}) if std::path::Path::new(&dir)==cart)
+    );
+    let task = "Start Codex in rev A to fix the broken hinge.";
+    let answer = pipeline.answer(task, &[], None, deadline).await;
+    assert!(answer.proposal.is_none());
+    assert!(answer.reply.contains("toy-cart/revA") && answer.reply.contains("other/revA"));
+    let chosen = pipeline
+        .resume(
+            answer.clarify.unwrap(),
+            "the second one",
+            &[],
+            None,
+            deadline,
+        )
+        .await;
+    assert!(
+        matches!(chosen.proposal, Some(ayeaye_core::confirm::Write::Spawn{dir,..}) if std::path::Path::new(&dir)==other)
+    );
+    let missing = "Start Codex in the missing Rev A directory to fix the broken hinge.";
+    let answer = pipeline.answer(missing, &[], None, deadline).await;
+    assert!(answer.proposal.is_none() && answer.reply.contains("Which project directory"));
+    let turns = [
+        format!("user: {missing}"),
+        format!("butler: {}", answer.reply),
+    ];
+    let answer = pipeline
+        .answer("Toy Cart Rev A", &turns, None, deadline)
+        .await;
+    assert!(
+        matches!(answer.proposal, Some(ayeaye_core::confirm::Write::Spawn{dir,agent,..}) if std::path::Path::new(&dir)==cart && agent=="codex")
+    );
+    let calls = std::fs::read_to_string(root.join("phrase.jsonl")).unwrap();
+    assert!(!calls.contains("missing/revA"));
+    let composed = calls.lines().last().unwrap();
+    assert!(composed.contains("broken hinge") && !composed.contains("missing Rev A"));
     f.close().await;
 }

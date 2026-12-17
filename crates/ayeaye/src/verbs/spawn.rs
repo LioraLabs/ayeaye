@@ -33,6 +33,142 @@ fn propose<'a>(
     Box::pin(spawn(ctx, target))
 }
 
+const DIRECTORY: &str = "directory";
+pub(super) const ASK_DIR: &str = "Which project directory should I start the agent in?";
+
+/// Keep the task (including numbers like "3D") out of the folder name.
+pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
+    let lower = text.to_ascii_lowercase();
+    // Only the first destination can select the working directory. A later
+    // "in the source folder" can be part of a task on an explicit issue.
+    let (before, rest) = [" in ", " inside ", " under ", " at ", " on "]
+        .iter()
+        .filter_map(|prefix| lower.split_once(prefix))
+        .min_by_key(|(before, _)| before.len())?;
+    let rest = rest.strip_prefix("the ").unwrap_or(rest);
+    let start = text.len() - rest.len();
+    let end = [
+        " to ", " and ", " with ", " for ", " that ", ". ", ",", "?", "!", ";", "\n",
+    ]
+    .iter()
+    .filter_map(|w| rest.find(w))
+    .min()
+    .unwrap_or(rest.len());
+    let phrase = rest[..end].trim_end_matches(['.', ' ']);
+    for noun in ["directory", "folder", "repo"] {
+        if let Some(name) = phrase.strip_suffix(&format!(" {noun}")) {
+            return Some(&text[start..start + name.len()]);
+        }
+        if let Some(name) = phrase.strip_prefix(&format!("{noun} ")) {
+            return Some(&text[start + phrase.len() - name.len()..start + phrase.len()]);
+        }
+    }
+    if phrase.starts_with("~/")
+        || phrase.starts_with('/')
+        || (implicit
+            && ["agent", "codex", "claude"]
+                .contains(&before.split_whitespace().next_back().unwrap_or("")))
+    {
+        return Some(&text[start..start + phrase.len()]);
+    }
+    None
+}
+
+/// A correction can supply just the missing folder. Replace a mistaken name
+/// so the composer does not send the agent looking for the rejected folder.
+pub(super) fn destination<'a>(
+    text: &'a str,
+    turns: &'a [String],
+    unresolved: bool,
+) -> Option<(&'a str, String)> {
+    if let Some(name) = directory(text, unresolved) {
+        return Some((name, text.into()));
+    }
+    let [.., user, question] = turns else {
+        return None;
+    };
+    let previous = user.strip_prefix("user: ")?;
+    if question.ends_with(ASK_DIR) {
+        let request = match directory(previous, true) {
+            Some(old) if !old.is_empty() => previous.replacen(old, text, 1),
+            _ => format!("{previous} {text}"),
+        };
+        return Some((text, request));
+    }
+    if unresolved && question.starts_with("butler: ") && question.ends_with('?') {
+        return Some((directory(previous, false)?, format!("{previous} {text}")));
+    }
+    None
+}
+
+/// Only complete path components can match. A frequent parent or sibling
+/// must never win over a specifically named nested directory.
+fn matching<'a>(paths: impl Iterator<Item = &'a str>, name: &str) -> Vec<Target> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let wanted = normal(name);
+    paths
+        .filter_map(|path| {
+            let dir = std::path::Path::new(path);
+            if !dir.is_absolute()
+                || path.contains(char::is_control)
+                || path.split('/').any(|s| s.starts_with('.'))
+            {
+                return None;
+            }
+            let matches = if name.starts_with('/') || name.starts_with("~/") {
+                path == name || ayeaye_core::projects::rank::shorten(path, &home) == name
+            } else {
+                path.match_indices('/')
+                    .any(|(i, _)| normal(&path[i + 1..]) == wanted)
+            };
+            (matches && dir.is_dir()).then(|| Target {
+                id: format!("{DIRECTORY}:{path}"),
+                kind: DIRECTORY.into(),
+                label: ayeaye_core::projects::rank::shorten(path, &home),
+            })
+        })
+        .take(2)
+        .collect()
+}
+
+pub(super) async fn directories(
+    app: Option<&App>,
+    bin: Option<&std::path::Path>,
+    name: &str,
+) -> Result<Vec<Target>, String> {
+    let query = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .max_by_key(|w| w.len())
+        .filter(|w| !w.is_empty() && w.len() <= 128)
+        .ok_or(ASK_DIR)?;
+    // Keep history local. --all leaves existence checks to us, after matching.
+    let zoxide = super::program_in(bin, "zoxide");
+    if let Ok(ran) = crate::command::run(
+        &[zoxide.as_str(), "query", "--list", "--all"],
+        std::time::Duration::from_secs(1),
+    )
+    .await
+        && ran.ok
+    {
+        let found = matching(ran.stdout.lines(), name);
+        if !found.is_empty() {
+            return Ok(found);
+        }
+    }
+    let response = app
+        .ok_or(ASK_DIR)?
+        .get(&format!("/api/projects?q={}", query.to_ascii_lowercase()))
+        .await
+        .map_err(|_| "I couldn't search your project folders. Please try again.")?;
+    let projects = response["projects"]
+        .as_array()
+        .ok_or("The project search was interrupted. Please try again.")?;
+    Ok(matching(
+        projects.iter().filter_map(|p| p["dir"].as_str()),
+        name,
+    ))
+}
+
 /// The agent the transcript names: the first of codex, claude, pi; claude when none.
 /// Words are whitespace-separated and trimmed of punctuation, so `pi-hole` is not `pi`.
 pub fn agent_of(text: &str) -> Result<&'static str, String> {
@@ -91,6 +227,7 @@ fn chosen(ctx: &Ctx, checkout: &str) -> bool {
 pub(super) fn place(ctx: &Ctx, target: Option<&Target>) -> Result<(String, String), String> {
     let target = target.ok_or("I couldn't tell which project you meant.")?;
     let (checkout, named) = match target.kind.as_str() {
+        DIRECTORY => return Ok((target.tail().to_string(), target.label.clone())),
         SERVICE | HOST => return homelab(ctx),
         CHECKOUT => (target.tail().to_string(), true),
         "project" => (alias(ctx, target.tail(), &spoken(target))?, false),
@@ -320,6 +457,21 @@ pub(super) mod tests {
 
     const SAID: &str = "spin up a codex on deadwood to look at the combat turn-order bug";
     const DRAFT: &str = "Look into the combat turn-order bug in deadwood.";
+
+    #[test]
+    fn the_task_cannot_redirect_an_issue_spawn() {
+        assert_eq!(
+            super::directory(
+                "Start Codex on PROJ-7 to fix a file in the source folder",
+                false
+            ),
+            None
+        );
+        assert_eq!(
+            super::directory("Spawn an agent in ~/toy-cart/revA to fix the shell", false),
+            Some("~/toy-cart/revA")
+        );
+    }
 
     #[test]
     fn only_allowlisted_agents_are_named() {
