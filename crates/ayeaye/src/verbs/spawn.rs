@@ -140,9 +140,14 @@ pub(super) fn folder_reply(text: &str) -> Option<(&str, bool)> {
     if tail == lower
         && !tail.starts_with('/')
         && !tail.starts_with("~/")
-        && normalise(text)
-            .iter()
-            .any(|w| matches!(w.as_str(), "agent" | "codex" | "claude" | "pi"))
+        && ([
+            "what", "which", "where", "who", "how", "show", "list", "tell", "brief", "start",
+            "spawn", "cancel", "stop", "send",
+        ]
+        .contains(&tail.split_whitespace().next()?)
+            || normalise(text)
+                .iter()
+                .any(|w| matches!(w.as_str(), "agent" | "codex" | "claude" | "pi")))
     {
         return None;
     }
@@ -586,6 +591,24 @@ pub(super) mod tests {
 
     const SAID: &str = "spin up a codex on deadwood to look at the combat turn-order bug";
     const DRAFT: &str = "Look into the combat turn-order bug in deadwood.";
+
+    #[test]
+    fn folder_reply_leaves_fresh_commands_to_the_router() {
+        for text in [
+            "show files in the dev folder",
+            "list ~/dev/ppu-toys",
+            "Start Claude in ~/dev/ppu-toys to write a readme",
+        ] {
+            assert_eq!(folder_reply(text), None, "{text}");
+        }
+        for path in ["~/dev/ppu-toys", "/home/alex/dev/claude"] {
+            assert_eq!(folder_reply(path), Some((path, true)));
+        }
+        assert_eq!(
+            folder_reply("in the folder PPU Toys"),
+            Some(("PPU Toys", true))
+        );
+    }
 
     #[test]
     fn the_task_cannot_redirect_an_issue_spawn() {
