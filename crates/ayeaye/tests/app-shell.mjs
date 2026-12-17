@@ -294,6 +294,16 @@ try{
   assert.ok(Math.abs((await anchor.boundingBox()).y-top)<2,'a nonoverlapping replay keeps the reader in history');
   await latest.click();
   await page.waitForFunction(()=>document.querySelector('#latest').hidden);
+  total=108;
+  holdHistory=true;
+  const gapRequest=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/history');
+  await page.evaluate(()=>startStream());
+  await gapRequest;
+  await tx.evaluate(t=>t.scrollTop=200);
+  holdHistory=false;
+  await heldHistory();
+  await tx.getByText('Reply 107',{exact:true}).waitFor();
+  assert.equal(await tx.evaluate(t=>t.scrollTop),200,'scrolling up while a gap loads stops following the tail');
   total=40;
   await page.reload();
   await tx.getByText('Reply 39',{exact:true}).waitFor();
