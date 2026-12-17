@@ -29,6 +29,7 @@ No markdown, no lists, no symbols.";
 pub struct Phraser {
     swap: Swap,
     model: String,
+    shared: bool,
 }
 
 const COMPOSE: &str = "You write the opening message for a coding agent. \
@@ -213,13 +214,47 @@ pub fn finish(brief: &str, drafted: Option<String>) -> (String, Option<Rejected>
 
 impl Phraser {
     pub fn new(swap: Swap, model: String) -> Phraser {
-        Phraser { swap, model }
+        Phraser {
+            swap,
+            model,
+            shared: false,
+        }
     }
 
-    /// The phraser the settings name: BUTLER_BACKEND serving BUTLER_PHRASER.
+    /// The selected chat model on BUTLER_BACKEND.
     pub fn from_settings(settings: &crate::butler::Settings) -> Result<Phraser, String> {
         let swap = Swap::at(&settings.backend).map_err(|why| format!("BUTLER_BACKEND: {why}"))?;
-        Ok(Phraser::new(swap, settings.phraser.clone()))
+        Ok(Phraser {
+            swap,
+            model: settings.phraser.clone(),
+            shared: settings.shared_model,
+        })
+    }
+
+    async fn draft(
+        &self,
+        system: &str,
+        user: &str,
+        tokens: usize,
+        left: Duration,
+    ) -> Result<(String, Option<u64>), Unreachable> {
+        let mut extra = serde_json::Map::new();
+        if self.shared {
+            extra.insert(
+                "chat_template_kwargs".into(),
+                serde_json::json!({"enable_thinking":false}),
+            );
+        }
+        self.swap
+            .complete_with(
+                &self.model,
+                system,
+                user,
+                tokens,
+                within(LIMIT, left),
+                extra,
+            )
+            .await
     }
 
     pub fn model(&self) -> &str {
@@ -236,9 +271,7 @@ impl Phraser {
         left: Duration,
     ) -> Result<(String, Option<u64>), Unreachable> {
         let (system, user) = prompt(question, turns, brief);
-        self.swap
-            .complete(&self.model, &system, &user, MAX_TOKENS, within(LIMIT, left))
-            .await
+        self.draft(&system, &user, MAX_TOKENS, left).await
     }
 
     /// One turn of a tool-calling chat: the message the model answered with and
@@ -334,14 +367,7 @@ impl Phraser {
         left: Duration,
     ) -> Result<String, Unreachable> {
         let (system, user) = compose_prompt(request, target, spec);
-        self.swap
-            .complete(
-                &self.model,
-                &system,
-                &user,
-                COMPOSE_TOKENS,
-                within(LIMIT, left),
-            )
+        self.draft(&system, &user, COMPOSE_TOKENS, left)
             .await
             .map(|(text, _)| text)
     }

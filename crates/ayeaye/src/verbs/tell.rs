@@ -126,7 +126,7 @@ pub(super) fn agent_id(card: &serde_json::Value) -> Result<&str, String> {
 }
 
 /// The message and the text naming who it is for, both from the original casing.
-fn message(text: &str) -> Option<(String, String)> {
+pub(crate) fn message(text: &str) -> Option<(String, String)> {
     let lower = text.to_ascii_lowercase(); // same byte offsets as `text`
     let (start, end, recipient) = if let Some(rest) = lower.trim_start().strip_prefix("type ") {
         let from = lower.len() - rest.len();

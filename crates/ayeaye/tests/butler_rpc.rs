@@ -202,6 +202,9 @@ class H(BaseHTTPRequestHandler):
   else:
    with open(root/'phrase.jsonl','a') as f:f.write(json.dumps(body)+'\n')
    said=c.get('grammar_reply') if 'grammar' in body and 'grammar_reply' in c else c.get('reply','SDF Kit has 2 issues in progress.')
+   if 'response_format' in body:
+    fields=body['response_format']['json_schema']['schema']['properties']
+    said=json.dumps(c['second' if 'target' in fields else 'first'])
    if c.get('slow') and 'Question:\n'+c['slow'] in body['messages'][1]['content']:
     time.sleep(c.get('phrase_delay',3));said=c.get('slow_reply',said)
    reply={'choices':[{'message':{'content':said}}],'usage':{'prompt_tokens':321}}
@@ -1782,5 +1785,172 @@ async fn a_change_answered_in_prose_falls_back_to_the_router() {
             .contains("without making it"),
         "{turn}"
     );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn shared_model_routes_and_phrases_without_kev() {
+    let (f, fake) = routed(None).await;
+    let pipeline = shared_pipeline(&fake).with_app(None);
+    fake.script(
+        json!({"first":{"intent":"status","agent":"none"}, "second":{"target":"project:SDFKIT"}}),
+    );
+    let answer = pipeline
+        .answer(
+            "how's sdf kit going",
+            &[],
+            None,
+            std::time::Instant::now() + Duration::from_secs(60),
+        )
+        .await;
+    assert_eq!(answer.reply, "SDF Kit has 2 issues in progress.");
+    assert!(fake.kev().is_empty());
+    let calls = fake.phrased();
+    assert_eq!(calls.len(), 3);
+    for call in &calls {
+        assert_eq!(call["model"], "qwen4-35b-a3b");
+        assert_eq!(call["chat_template_kwargs"]["enable_thinking"], false);
+    }
+    let schema = &calls[1]["response_format"]["json_schema"]["schema"];
+    assert_eq!(schema["additionalProperties"], false);
+    let offered = schema["properties"]["target"]["enum"].as_array().unwrap();
+    assert!(offered.contains(&json!("project:SDFKIT")) && offered.contains(&json!("none")));
+    f.close().await;
+}
+
+fn shared_pipeline(fake: &Fakes) -> ayeaye::verbs::Pipeline {
+    let settings = ButlerSettings::resolve(
+        |name| match name {
+            "BUTLER_BACKEND" => Some(format!("http://127.0.0.1:{}", fake.port)),
+            "BUTLER_MODEL" => Some("qwen4-35b-a3b".into()),
+            "BUTLER_PHRASER" => Some("old".into()),
+            _ => None,
+        },
+        "",
+    );
+    ayeaye::verbs::Pipeline::from_settings(
+        &settings,
+        fake.root.join("cliban").display().to_string(),
+    )
+    .unwrap()
+    .with_checkouts(None)
+}
+
+#[tokio::test]
+async fn shared_model_asks_about_unclear_recipients_and_holds_the_exact_message() {
+    let root = std::env::temp_dir().join(format!("ayeaye-shared-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let (tuios, log) = fake_tuios(&root, Some("list-agents.json"));
+    let fake = Fakes::new(&root);
+    let mut settings = settings();
+    settings.tuios = tuios;
+    let manager = Manager::route(shared_pipeline(&fake), Limits::default());
+    let f = Fixture::serve_settings(root, manager, settings).await;
+    fake.script(json!({"first":{"intent":"tell_agent","agent":"none"}, "second":{"target":"pane:probe:9cf206ec-841c-4920-a020-a4c7305d5bd0"}}));
+    let v = say(&f, "Tell the agent to run tests").await;
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    assert!(last(&v)["text"].as_str().unwrap().contains("or"), "{v}");
+    let v = say_again(&f, "Tell the claude in ocean to run tests").await;
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    let v = say_again(&f, "Tell the parent in probe to run tests for child").await;
+    assert_eq!(
+        v["confirmations"][0]["title"], "Send to the claude agent parent in probe session",
+        "{v}"
+    );
+    assert_eq!(v["confirmations"][0]["message"], "run tests for child");
+    assert!(
+        tuios_calls(&log)
+            .iter()
+            .all(|call| call.starts_with(&["task".to_string(), "ls".to_string()])),
+        "{:?}",
+        tuios_calls(&log)
+    );
+    f.close().await;
+}
+
+#[tokio::test]
+async fn shared_model_refuses_unlisted_choices_and_extra_fields() {
+    let (f, fake) = routed(None).await;
+    let pipeline = shared_pipeline(&fake).with_app(None);
+    for script in [
+        json!({"first":{"intent":"delete_all","agent":"none"}}),
+        json!({"first":{"intent":"status","agent":"invented"}}),
+        json!({"first":{"intent":"status","agent":"none","confidence":"1"}}),
+        json!({"first":{"intent":"status","agent":"none"},"second":{"target":"project:unknown"}}),
+    ] {
+        fake.script(script);
+        let answer = pipeline
+            .answer(
+                "how's sdf kit going",
+                &[],
+                None,
+                std::time::Instant::now() + Duration::from_secs(60),
+            )
+            .await;
+        assert!(
+            answer.reply.contains("can't reach my router"),
+            "{:?}",
+            answer.reply
+        );
+        assert!(answer.proposal.is_none());
+    }
+    assert!(fake.kev().is_empty());
+    f.close().await;
+}
+
+#[tokio::test]
+async fn shared_model_cli_eval_keeps_the_host_and_can_decline_a_required_target() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let (f, fake) = routed(None).await;
+    let path = fake.root.join("candidates.json");
+    std::fs::write(
+        &path,
+        json!({"targets":{
+            "pane:ocean:7":{"kind":"pane","label":"codex agent in ocean session"},
+            "pane:ocean:7@mini":{"kind":"pane","label":"codex agent in ocean session, on mini"}
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    for (who, pick, expected) in [
+        (
+            "in ocean on mini",
+            "pane:ocean:7@mini",
+            json!("pane:ocean:7@mini"),
+        ),
+        ("in ocean on mini", "pane:ocean:7", Value::Null),
+        ("in ocean on mini", "none", Value::Null),
+        ("in ocean", "pane:ocean:7", Value::Null),
+        ("in seahorse", "pane:ocean:7", Value::Null),
+    ] {
+        fake.script(
+            json!({"first":{"intent":"tell_agent","agent":"none"},"second":{"target":pick}}),
+        );
+        let mut child = Command::new(env!("CARGO_BIN_EXE_ayeaye"))
+            .args(["ask", "--eval"])
+            .env("XDG_CONFIG_HOME", &fake.root)
+            .env("BUTLER_EVAL_CANDIDATES", &path)
+            .env("AYEAYE_BUTLER_MODEL", "qwen4-35b-a3b")
+            .env("AYEAYE_BUTLER_ROUTER", "invalid://unused")
+            .env(
+                "AYEAYE_BUTLER_BACKEND",
+                format!("http://127.0.0.1:{}", fake.port),
+            )
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(
+            child.stdin.take().unwrap(),
+            "{}",
+            json!({"text":format!("Tell the codex {who} to check ocean")})
+        )
+        .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let row: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(row["target"], expected, "{who} {pick}");
+    }
     f.close().await;
 }

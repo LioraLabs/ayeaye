@@ -83,6 +83,7 @@ environment (AYEAYE_*, or the legacy VOICE_REMOTE_*):
   AYEAYE_LLAMA_SWAP     the backend serving both models (default http://127.0.0.1:8080)
   AYEAYE_LLAMA_SWAP_KEY bearer key that backend asks for, if it asks for one
   AYEAYE_BUTLER_BACKEND llama-swap for the butler (otherwise AYEAYE_LLAMA_SWAP)
+  AYEAYE_BUTLER_MODEL   one chat model for routing and phrasing, overrides both settings below
   AYEAYE_BUTLER_ROUTER  the router's address (default <butler backend>/upstream/kev-4b)
   AYEAYE_BUTLER_PHRASER model that phrases route answers (default qwen3.6-35b-a3b-iq4xs)
   AYEAYE_BUTLER_HOMELAB cook-managed homelab checkout (default ~/dev/nas-management)
@@ -107,9 +108,10 @@ fn ask_verb(args: &[String]) -> ExitCode {
     if args != ["--eval"] {
         return ask_once(&args.join(" "));
     }
-    let kev = match ayeaye::swap::Swap::at(&butler::Settings::from_env().router) {
-        Ok(kev) => kev,
-        Err(why) => return complain(&format!("ayeaye: BUTLER_ROUTER: {why}")),
+    let settings = butler::Settings::from_env();
+    let router = match ayeaye::router::Router::from_settings(&settings) {
+        Ok(router) => router,
+        Err(why) => return complain(&format!("ayeaye: {why}")),
     };
     let targets = match eval_targets() {
         Ok(targets) => targets,
@@ -119,8 +121,7 @@ fn ask_verb(args: &[String]) -> ExitCode {
         Ok(runtime) => runtime,
         Err(why) => return complain(&format!("ayeaye: could not start the async runtime: {why}")),
     };
-    let router = ayeaye::router::Router::new(kev);
-    let phraser = ayeaye::phrase::Phraser::from_settings(&butler::Settings::from_env());
+    let phraser = ayeaye::phrase::Phraser::from_settings(&settings);
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };

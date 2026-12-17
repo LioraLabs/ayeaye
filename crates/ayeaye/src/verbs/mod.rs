@@ -959,8 +959,7 @@ pub struct Trace {
     pub target: Option<String>,
     pub intent_p: Option<f64>,
     pub target_p: Option<f64>,
-    /// Kev's probabilities, best first, and the targets it was offered: what
-    /// a retrain needs to see where it was unsure.
+    /// Kev probabilities or binary choices from the shared model.
     pub intents: Vec<(String, f64)>,
     pub targets: Vec<(String, f64)>,
     pub shortlist: Vec<String>,
@@ -1057,9 +1056,8 @@ pub(crate) fn kept(text: &str) -> Option<String> {
 
 impl Pipeline {
     pub fn from_settings(settings: &Settings, cliban: String) -> Result<Pipeline, String> {
-        let swap = |base: &str, what: &str| Swap::at(base).map_err(|why| format!("{what}: {why}"));
         Ok(Pipeline {
-            router: Router::new(swap(&settings.router, "BUTLER_ROUTER")?),
+            router: Router::from_settings(settings)?,
             phraser: Phraser::from_settings(settings)?,
             cliban: Cliban::new(cliban),
             checkouts: std::env::var_os("HOME")
@@ -1271,7 +1269,9 @@ impl Pipeline {
         let targetless =
             kinds.is_empty() || (!reads && !WRITERS.iter().any(|w| w.intent == routed.intent));
         let unsure = routed.target_p < ASK_BELOW;
-        let followed = if targetless {
+        // A declined write target must not be filled from history ("fix it").
+        let declined = self.router.shared() && !reads && !targetless && routed.target.is_none();
+        let followed = if targetless || declined {
             None
         } else {
             follow_up(
@@ -1306,6 +1306,7 @@ impl Pipeline {
                     out.clarify = clarify;
                     said
                 }
+                None if declined && failed.is_empty() => STALE_WHICH.into(),
                 None if failed.is_empty() => "Sorry, I didn't catch what you meant.".into(),
                 None => format!(
                     "I couldn't list the {}, so I'm not sure what you mean.",

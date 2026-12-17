@@ -87,9 +87,19 @@ resulting text to the satellite.
 
 ## Run the room from your phone
 
-The app opens on **Butler**: a compact chat composer, waiting conversations,
-and live session rows. Opening the dashboard reads current state without
-starting a model. **Send** opens the remote conversation when needed; Enter
+The app opens on **Inbox** without starting a model. **While you were away**
+shows pending decisions, observed turn completions and pull request changes.
+Tap an agent to open its conversation, a ticket or PR to see the source, or
+**Read aloud** to hear the counts and up to five updates. The first visit
+establishes a baseline on this device. **Mark reviewed** acknowledges changes
+for visible online hosts. Pending decisions stay visible. Changes between
+observations can be missed.
+
+Tap **Ask or direct agents…** to type or use the microphone to talk to
+**Butler**. Both reach all hosts even when Inbox is filtered. Name the agent,
+session and host when needed, as in “Tell the codex in ocean on mini to run
+the tests.” Check the proposed recipient and exact message before confirming.
+**Send** opens the remote conversation when needed. Enter
 adds a line and Ctrl / ⌘ Enter sends. The composer keeps unaccepted or uncertain
 drafts, and never retries a prompt automatically. After an uncertain delivery,
 check recovered history before unlocking the draft for a manual retry.
@@ -99,7 +109,7 @@ can add to the draft. Messages, exact confirmations and the notice that models
 are loading appear as they arrive. **Interrupt** abandons the request in
 flight. Reset clears the conversation after confirmation.
 
-The bottom navigation keeps **Butler**, **Work**, and **Drops** within reach.
+The bottom navigation links **Inbox**, **Butler**, **Work** and **Drops**.
 Work holds the session remote, new-agent picker, cliban board link and Car mode.
 Drops has a Ramble/Upload/Share draft toolbar plus actual upload/share results
 from the current page. You can attach to the selected conversation or share its draft without
@@ -283,24 +293,37 @@ transcript, which is what it degrades to when the model is unreachable anyway.
 
 ## Butler
 
-The phone chat answers through the route path: the router
-(`AYEAYE_BUTLER_ROUTER`, default `<backend>/upstream/kev-4b`) picks an intent
-and a target from the live board, a verb does the work (cliban's `--brief` for a
-status), and a phraser model (`AYEAYE_BUTLER_PHRASER`, default
-`qwen3.6-35b-a3b-iq4xs`; its only tools are the read/propose loop for fumbled
-follow-ups) says it in one to three sentences the app speaks. Only the last few
-exchanges ride along. The backend is `AYEAYE_BUTLER_BACKEND`, then
-`AYEAYE_LLAMA_SWAP`, then `http://127.0.0.1:8080`.
+To use one local Qwen4 35B A3B for routing, phrasing and follow-ups, serve
+`qwen4-35b-a3b` on the hub’s llama-swap backend with OpenAI-compatible
+`/v1/chat/completions` and JSON schema support. Add this line to
+`~/.config/ayeaye/env` (or set it in the daemon environment) and restart the hub.
 
-Dictation cleanup uses the same entry, so one model serves both
-(`ayeaye model use cleanup qwen3.6-35b-a3b-iq4xs`); the big `qwen3.6-35b-a3b`
-is the fallback, loaded on demand, and evicts Butler while it runs. Speech to
-text is `parakeet` on the CPU (`ayeaye model use speech parakeet`). The Butler
-llama-swap group (Kev-4B router plus the phraser) takes 27.8G of the 32.6G
-card; its definition and runbook live in nas-management (`docs/runbook-butler.md`).
+```sh
+AYEAYE_BUTLER_MODEL=qwen4-35b-a3b
+```
 
-Gate router changes against the eval fixtures; `AYEAYE_BUTLER_ROUTER` must
-point at Kev, and the harness sets `BUTLER_EVAL_CANDIDATES` for the command:
+Typed and voice chat, `ayeaye ask` and `ayeaye ask --eval` use this setting.
+Butler connects to `AYEAYE_BUTLER_BACKEND`, then `AYEAYE_LLAMA_SWAP`, defaulting
+to `http://127.0.0.1:8080`. It validates the model’s intent and agent choices
+and offers up to five live targets. It can ask for clarification. Routing
+scores in this mode record a choice as 1 and an absent target as 0.
+The verb reads the source or proposes a change for confirmation. The model
+phrases the reply using the last few exchanges. **Brief me** bypasses both
+model calls.
+
+Dictation cleanup has a separate setting. To keep the same model resident,
+use the same llama-swap backend and run `ayeaye model use cleanup qwen4-35b-a3b`.
+Speech recognition can stay on the CPU with `ayeaye model use speech parakeet`.
+
+To roll back, remove `AYEAYE_BUTLER_MODEL` from the settings file and environment
+and restart the hub. This restores `AYEAYE_BUTLER_ROUTER` (default
+`<backend>/upstream/kev-4b`) and `AYEAYE_BUTLER_PHRASER` (default
+`qwen3.6-35b-a3b-iq4xs`). Restore the previous cleanup model separately if
+changed. The original two-model group is documented in nas-management
+(`docs/runbook-butler.md`).
+
+Gate router changes against the eval fixtures. The harness sets
+`BUTLER_EVAL_CANDIDATES` for the command.
 
 ```sh
 python3 scripts/butler-eval.py --router exec --cmd "ayeaye ask --eval" \
@@ -346,9 +369,8 @@ Butler does, and scores the loop's first action (the read is never run;
 answering from material with no tool call counts as `last_answer`; a grounded
 write counts as its action). A write call is only proposed, through its writer
 and the confirm slot, for a target the user clearly named; one that is not
-clearly named, or not live, is asked about. The
-eval therefore needs the phraser (`AYEAYE_BUTLER_BACKEND` and
-`AYEAYE_BUTLER_PHRASER`) reachable as well as Kev.
+clearly named, or not live, is asked about. The eval uses the shared model when
+configured. Otherwise it needs both the phraser and Kev reachable.
 
 A turn is fumbled when it has history and the router says `choose` or
 `out_of_scope`, or is under 0.7 sure of the intent. A `last_answer`, `cancel`
@@ -385,10 +407,9 @@ two minutes.
 
 Inbox and Work share an **All hosts / host** filter. Pane
 identities retain their host, including when a selection changes during a send.
-**Brief me** captures that scope and current raw observations, board rows,
-source links and read errors. The board is explicitly labelled with the daemon
-host: it is that machine's cliban board, not an aggregate of satellite boards.
-Board lists are queried per project; partial failures stay visible.
+Butler’s **Brief me** covers all hosts and the hub’s cliban board. It counts
+agents awaiting input and issues in review before naming a few, reports
+recent completions and flags unavailable sources.
 
 Open **Crew** on a selected session to inspect observed child metadata and a
 bounded conversation excerpt. Codex parent IDs and Claude subagent directories

@@ -11,6 +11,8 @@ pub struct Settings {
     pub backend: String,
     /// The Kev router's base address; defaults to the Butler backend's `upstream/kev-4b`.
     pub router: String,
+    /// When set, both stages use the phraser model on the Butler backend.
+    pub shared_model: bool,
     /// The model that phrases a route-path answer.
     pub phraser: String,
     /// The cook-managed homelab checkout; empty means no homelab checkout.
@@ -32,11 +34,15 @@ impl Settings {
         let backend = value("BUTLER_BACKEND")
             .or_else(|| value(LLAMA_SWAP))
             .unwrap_or_else(|| DEFAULT_BACKEND.to_string());
+        let model = value("BUTLER_MODEL");
         Settings {
             router: value("BUTLER_ROUTER")
                 .unwrap_or_else(|| format!("{}/upstream/kev-4b", backend.trim_end_matches('/'))),
             backend,
-            phraser: value("BUTLER_PHRASER").unwrap_or_else(|| DEFAULT_PHRASER.to_string()),
+            shared_model: model.is_some(),
+            phraser: model
+                .or_else(|| value("BUTLER_PHRASER"))
+                .unwrap_or_else(|| DEFAULT_PHRASER.to_string()),
             homelab: value("BUTLER_HOMELAB")
                 .or_else(|| (!home.is_empty()).then(|| format!("{home}/dev/nas-management")))
                 .unwrap_or_default(),
