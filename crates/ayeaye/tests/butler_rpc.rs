@@ -1818,6 +1818,27 @@ async fn shared_model_routes_and_phrases_without_kev() {
     f.close().await;
 }
 
+#[tokio::test]
+async fn shared_model_matches_reminders_with_spoken_ticket_numbers_as_digits() {
+    let (f, fake) = routed(None).await;
+    let pipeline = shared_pipeline(&fake).with_app(None);
+    fake.script(json!({"first":{"intent":"schedule","agent":"none"}, "second":{"target":"none"}}));
+    pipeline
+        .answer(
+            "Remind me to check SDF Kit one twenty",
+            &[],
+            None,
+            std::time::Instant::now() + Duration::from_secs(60),
+        )
+        .await;
+    let calls = fake.phrased();
+    assert_eq!(
+        calls[1]["messages"][1]["content"],
+        "remind me to check sdf kit 120"
+    );
+    f.close().await;
+}
+
 fn shared_pipeline(fake: &Fakes) -> ayeaye::verbs::Pipeline {
     let settings = ButlerSettings::resolve(
         |name| match name {
