@@ -1451,7 +1451,7 @@ function renderHome(d, error=''){
     $('#homeAvailability').textContent=error;
     return;
   }
-  const hosts=[...(d.hosts||[{host:d.host}])];
+  const hosts=[...d.hosts];
   for(const host of d.panes.map(paneHost)){
     if(!hosts.some(h=>sameHost(h.host,host))) hosts.push({host});
   }
@@ -3015,6 +3015,7 @@ async function loadOverview(){
   overviewApplied=request;
   overviewCards = new Map(d.panes.map(p=>[p.id, p]));
   if(swipeOpen && !overviewCards.has(swipeOpen)) closeSwipe();
+  d.hosts ||= [{host:d.host, error:d.error}];
   renderHome(d);
   if(appSection==='inbox' && Date.now()-readyAt > 30000) loadReady(); // the server rebuilds every card per call
   paneStates.clear(); d.panes.forEach(p=>paneStates.set(p.id, p.state));
@@ -3024,7 +3025,7 @@ async function loadOverview(){
   // no-op outside car mode, and guarded so a harness that only loads part of
   // this page never trips over a name it did not define.
   if(typeof carObserve === 'function') carObserve(d, at);
-  const hosts = d.hosts || [{host:d.host}];
+  const hosts = d.hosts;
   overviewHost = d.host;
   overviewHosts = hosts.map(h=>h.host);
   const pickerHost = $('#phost'), selectedHost = pickerHost.value || overviewHost;

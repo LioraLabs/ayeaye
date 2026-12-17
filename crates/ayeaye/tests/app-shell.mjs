@@ -264,6 +264,18 @@ try{
   assert.equal(await page.locator('#homeSessions .ib-card').count(),0,'offline must not retain actionable stale facts');
   if(shots)await page.screenshot({path:shots+'/overview-unavailable.png'});
   offline=false;
+  const singleHost={host:'desk',panes:[],error:'failed'};
+  await page.route('**/api/overview',route=>route.fulfill({json:singleHost}));
+  await page.evaluate(()=>loadOverview());
+  assert.match(await page.locator('#homeAvailability').textContent(),/desk: failed/);
+  assert.equal(await desk.locator('.offline').textContent(),'Offline');
+  assert.equal(await page.locator('#ovlist .host-error').textContent(),'failed');
+  delete singleHost.error;
+  await page.evaluate(()=>loadOverview());
+  assert.match(await page.locator('#homeAvailability').textContent(),/^Updated /);
+  assert.equal(await desk.locator('p').textContent(),'No agents running');
+  assert.equal(await page.locator('#ovlist .empty .t').textContent(),'no agents running');
+  await page.unroute('**/api/overview');
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.locator('#homeSessions .ib-card').first().waitFor();
   partial=true;
