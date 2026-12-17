@@ -230,12 +230,20 @@ pub enum Write {
     },
 }
 
+pub fn agent_label(agent: &str) -> &str {
+    match agent {
+        "codex" => "Codex",
+        "claude" => "Claude",
+        _ => agent,
+    }
+}
+
 impl Write {
     /// The confirmation card's heading.
     pub fn title(&self) -> String {
         match self {
             Write::Tell { to, .. } => format!("Send to the {to}"),
-            Write::Spawn { agent, place, .. } => format!("Start a {agent} in {place}"),
+            Write::Spawn { agent, place, .. } => format!("Start {} in {place}", agent_label(agent)),
             Write::Handoff {
                 pane: Some((_, to)),
                 ..
@@ -283,7 +291,7 @@ pub enum Pending {
 
 /// The question Butler asked, and the request it will finish once answered:
 /// `intent` and the user's original `text`. `options` are the two targets
-/// offered, best first; `heard` is the misheard name, when there was one.
+/// offered, best first (empty for an open folder question); `heard` is the misheard name, when there was one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clarification {
     pub intent: String,
@@ -296,6 +304,9 @@ impl Clarification {
     /// "Did you mean A, or B?", prefixed with what was heard when it was a name.
     /// Two options that sound alike are told apart by their kinds.
     pub fn question(&self) -> String {
+        if self.intent == route::SPAWN_AGENT && self.options.is_empty() {
+            return "I still need the folder name or path. Which one should I use?".into();
+        }
         let mut said = self.options.iter().map(route::spoken).collect::<Vec<_>>();
         if let [a, b] = &said[..]
             && route::normalise(a) == route::normalise(b)
@@ -486,7 +497,7 @@ mod tests {
             prompt: "Add a gyroid primitive. Keep it small.".into(),
             summary: "Add a gyroid primitive.".into(),
         };
-        assert_eq!(write.title(), "Start a codex in gyroid");
+        assert_eq!(write.title(), "Start Codex in gyroid");
         assert_eq!(write.body(), "Add a gyroid primitive. Keep it small.");
     }
 

@@ -1205,13 +1205,11 @@ async fn a_spawn_is_read_back_and_started_only_after_a_yes() {
     let v = say(&f, "start a codex on gyroid to add a gyroid primitive").await;
     assert_eq!(
         last(&v)["text"],
-        format!(
-            "Start a codex in gyroid with this task: {prompt} Say yes to start it, or no to cancel."
-        )
+        format!("Start Codex in gyroid? {prompt} Say yes to start or no to cancel.")
     );
     let held = v["confirmations"].as_array().unwrap();
     assert_eq!(held.len(), 1, "{v}");
-    assert_eq!(held[0]["title"], "Start a codex in gyroid");
+    assert_eq!(held[0]["title"], "Start Codex in gyroid");
     assert_eq!(held[0]["message"], prompt);
     assert!(tuios_starts(&log).is_empty(), "started before the yes");
 
@@ -1220,7 +1218,7 @@ async fn a_spawn_is_read_back_and_started_only_after_a_yes() {
         last(&v)["text"]
             .as_str()
             .unwrap()
-            .starts_with("Started a codex in gyroid"),
+            .starts_with("Started Codex in gyroid"),
         "{v}"
     );
     // The name is one word and so is the prompt, after `--`.
@@ -1260,7 +1258,7 @@ async fn a_handoff_new_one_beside_a_tuios_agent_delegates_under_it() {
         last(&v)["text"]
             .as_str()
             .unwrap()
-            .starts_with("Started a claude in probe"),
+            .starts_with("Started Claude in probe"),
         "{v}"
     );
     let starts = tuios_starts(&log);
@@ -1415,9 +1413,7 @@ async fn a_near_duplicate_checkout_is_asked_about_and_the_answer_finishes_the_sp
     let v = say(&f, "gyroid").await;
     assert_eq!(
         last(&v)["text"],
-        format!(
-            "Start a codex in gyroid with this task: {prompt} Say yes to start it, or no to cancel."
-        )
+        format!("Start Codex in gyroid? {prompt} Say yes to start or no to cancel.")
     );
     assert_eq!(v["confirmations"].as_array().unwrap().len(), 1, "{v}");
     assert_eq!(
@@ -1682,7 +1678,7 @@ async fn a_loop_spawn_takes_its_task_from_the_request_and_never_from_the_model()
     let v = say_again(&f, "I meant notes.").await;
     assert_eq!(v["confirmations"].as_array().unwrap().len(), 1, "{v}");
     assert_eq!(
-        v["confirmations"][0]["title"], "Start a codex in notes",
+        v["confirmations"][0]["title"], "Start Codex in notes",
         "{v}"
     );
     let trace = &fakes.logged_turns()[1]["trace"];
@@ -2108,7 +2104,8 @@ printf '%s\n' "$root/toy-cart" "$root/missing/revA" "$root/toy-cart/revA" "$root
     );
     let missing = "Start Codex in the missing Rev A directory to fix the broken hinge.";
     let answer = pipeline.answer(missing, &[], None, deadline).await;
-    assert!(answer.proposal.is_none() && answer.reply.contains("Which project directory"));
+    assert!(answer.proposal.is_none() && answer.reply.contains("Where should I start Codex"));
+    let pending = answer.clarify.unwrap();
     let turns = [
         format!("user: {missing}"),
         format!("butler: {}", answer.reply),
@@ -2118,7 +2115,9 @@ printf '%s\n' "$root/toy-cart" "$root/missing/revA" "$root/toy-cart/revA" "$root
         "in the Toy Cart Rev A folder",
         "No, start it in the Toy Cart Rev A folder",
     ] {
-        let answer = pipeline.answer(correction, &turns, None, deadline).await;
+        let answer = pipeline
+            .resume(pending.clone(), correction, &turns, None, deadline)
+            .await;
         assert!(answer.trace.shortlist.is_empty());
         assert!(
             matches!(answer.proposal, Some(ayeaye_core::confirm::Write::Spawn{dir,agent,..}) if std::path::Path::new(&dir)==cart && agent=="codex")
@@ -2128,5 +2127,91 @@ printf '%s\n' "$root/toy-cart" "$root/missing/revA" "$root/toy-cart/revA" "$root
         let composed = calls.lines().last().unwrap();
         assert!(composed.contains("broken hinge") && !composed.contains("missing Rev A"));
     }
+    f.close().await;
+}
+
+#[tokio::test]
+async fn spoken_folder_retries_keep_the_original_codex_assignment_until_canceled() {
+    let root = std::env::temp_dir().join(format!("ayeaye-spoken-folders-{}", std::process::id()));
+    let dev = root.join("dev");
+    let toys = dev.join("ppu-toys");
+    std::fs::create_dir_all(&toys).unwrap();
+    let fake = Fakes::new(&root);
+    write_executable(
+        &root.join("zoxide"),
+        r#"#!/bin/sh
+root=$(dirname "$0")
+printf '%s\n' "/dev" "$root/dev" "$root/dev/ppu-toys"
+"#,
+    );
+    let pipeline = shared_pipeline(&fake)
+        .with_app(None)
+        .with_checkouts(Some(dev.clone()))
+        .with_devices(ayeaye::verbs::Devices {
+            bin: Some(root.clone()),
+            ..Default::default()
+        });
+    let f = Fixture::serve(root, Manager::route(pipeline, Limits::default())).await;
+    let task = "Can we spawn a Codex agent to look at these in review tickets and maybe just clean up our Cliban in general?";
+    let script = json!({"first":{"intent":"spawn_agent","agent":"codex"},"second":{"target":"none"},"reply":"Review the tickets in Cliban."});
+    for (spoken, path) in [
+        ("Just do it in the dev directory right on home.", &dev),
+        ("Dev, dev.", &dev),
+        ("Just do it in ppu.toys, or ppu-toys.", &toys),
+        ("PPU toys.", &toys),
+    ] {
+        fake.script(script.clone());
+        let ask = say(&f, task).await;
+        assert!(
+            last(&ask)["text"].as_str().unwrap().contains("Codex"),
+            "{ask}"
+        );
+        assert!(ask["confirmations"].as_array().unwrap().is_empty());
+        // The original request falls outside the router's short history.
+        for _ in 0..3 {
+            let miss = say_again(&f, "in the missing folder").await;
+            assert!(miss["confirmations"].as_array().unwrap().is_empty());
+        }
+        let card = say_again(&f, spoken).await;
+        let title = card["confirmations"][0]["title"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(
+            title.contains("Codex") && title.ends_with(path.to_str().unwrap()),
+            "{card}"
+        );
+        assert_eq!(
+            card["confirmations"][0]["message"],
+            task.split_once(" to ").unwrap().1
+        );
+        say_again(&f, "no").await;
+    }
+    say(&f, task).await;
+    let two = say_again(&f, "dev or ppu-toys").await;
+    assert!(two["confirmations"].as_array().unwrap().is_empty());
+    assert!(
+        last(&two)["text"]
+            .as_str()
+            .unwrap()
+            .contains("pick one folder")
+    );
+    let repeat = say_again(&f, "yes").await;
+    assert!(
+        !last(&repeat)["text"]
+            .as_str()
+            .unwrap()
+            .contains("Did you mean")
+    );
+    assert!(repeat["confirmations"].as_array().unwrap().is_empty());
+    say_again(&f, "never mind").await;
+    let after = say_again(&f, "PPU toys.").await;
+    assert!(after["confirmations"].as_array().unwrap().is_empty());
+    let fresh = say_again(&f, "Start Claude in the PPU toys folder to write a readme").await;
+    assert!(
+        fresh["confirmations"][0]["title"]
+            .as_str()
+            .unwrap()
+            .contains("Claude")
+    );
     f.close().await;
 }

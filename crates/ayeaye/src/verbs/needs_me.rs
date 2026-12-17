@@ -39,7 +39,7 @@ fn run<'a>(
 
 /// The brief is truncated. Count the full list and fail on a bad row so
 /// a partial list never sounds like a complete count.
-async fn review_all(cliban: &Cliban, project: &str) -> Result<Vec<String>, String> {
+async fn review_all(cliban: &Cliban, project: &str) -> Result<Vec<(String, String)>, String> {
     let json = cliban
         .run(&["issue", "ls", "-p", project, "-s", "in-review", "--json"])
         .await?;
@@ -55,9 +55,9 @@ async fn review_all(cliban: &Cliban, project: &str) -> Result<Vec<String>, Strin
             .as_str()
             .filter(|s| !s.trim().is_empty())
             .ok_or(invalid)?;
-        all.push(format!(
-            "In review: {key} {}",
-            neutralise(&title.replace(['\r', '\n'], " "))
+        all.push((
+            key.to_string(),
+            neutralise(&title.replace(['\r', '\n'], " ")),
         ));
     }
     Ok(all)
@@ -68,8 +68,12 @@ fn issues(n: usize) -> String {
 }
 
 /// `all` named up to [`NAMED`] deep, the rest counted.
-fn named_review(all: &[String]) -> Vec<String> {
-    let mut named: Vec<String> = all.iter().take(NAMED).cloned().collect();
+fn named_review(all: &[(String, String)]) -> Vec<String> {
+    let mut named: Vec<String> = all
+        .iter()
+        .take(NAMED)
+        .map(|(key, title)| format!("In review: {key} {title}"))
+        .collect();
     if all.len() > NAMED {
         named.push(format!("plus {} more in review.", all.len() - NAMED));
     }
@@ -238,7 +242,28 @@ async fn needs_me(ctx: &Ctx) -> Result<String, String> {
         ),
     };
     match &board {
-        Ok(all) => lead += &format!(" {} in review.", issues(all.len())),
+        Ok(all) => {
+            lead += &format!(" {} in review", issues(all.len()));
+            if all.len() > NAMED {
+                let mut counts = std::collections::BTreeMap::new();
+                for (key, _) in all {
+                    if let Some((project, _)) = key.split_once('-') {
+                        *counts.entry(project).or_insert(0usize) += 1;
+                    }
+                }
+                if let Some((project, n)) = counts.iter().max_by_key(|(_, n)| *n) {
+                    if counts.len() == 1 {
+                        lead += &format!(" in {project}");
+                    } else {
+                        lead += &format!(
+                            " across {} projects, including {n} in {project}",
+                            counts.len()
+                        );
+                    }
+                }
+            }
+            lead.push('.');
+        }
         Err(_) => lead += " Couldn't read the board.",
     }
     match done {
@@ -443,12 +468,15 @@ for i in $(seq 1 30); do printf '{"ts":"t","key":"A-%s","project":"A","kind":"lo
         let (cliban, _) = fakes::cliban(
             "needs-review",
             r#"case "$*" in
-"issue ls -p * -s in-review --json") for i in $(seq 1 440); do printf '{"key":"P-%s","title":"Thing"}\n' "$i"; done;;
+"issue ls -p * -s in-review --json") echo '{"key":"Q-1","title":"Other"}'; for i in $(seq 1 439); do printf '{"key":"P-%s","title":"Thing"}\n' "$i"; done;;
 *--brief) for i in $(seq 1 24); do echo "In review: P-$i Thing"; done;; esac"#,
         );
         let ctx = fakes::ctx(cliban, None, "brief me");
         let out = (VERB.run)(&ctx, None).await.unwrap();
-        assert!(out.contains("440 issues in review"), "{out}");
+        assert!(
+            out.contains("440 issues in review across 2 projects, including 439 in P"),
+            "{out}"
+        );
         assert_eq!(out.matches("In review:").count(), 5, "{out}");
         assert!(out.ends_with("plus 435 more in review."), "{out}");
     }

@@ -8,7 +8,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Instant;
 
-use ayeaye_core::confirm::Write;
+use ayeaye_core::confirm::{Write, agent_label};
 use ayeaye_core::http::route::SPAWN;
 use ayeaye_core::route::{
     CHECKOUT, HOST, SERVICE, SPAWN_AGENT, Target, normalise, shortlist, spoken,
@@ -34,7 +34,6 @@ fn propose<'a>(
 }
 
 const DIRECTORY: &str = "directory";
-pub(super) const ASK_DIR: &str = "Which project directory should I start the agent in?";
 
 fn issue_word(word: &str) -> bool {
     ayeaye_core::board::is_issue_key(word.trim_matches(|c: char| !c.is_alphanumeric()))
@@ -90,8 +89,7 @@ pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
     None
 }
 
-/// A correction can supply just the missing folder. Replace a mistaken name
-/// so the composer does not send the agent looking for the rejected folder.
+/// A ticket rejection can refer to a folder named in the prior request.
 pub(crate) fn destination<'a>(
     text: &'a str,
     turns: &'a [String],
@@ -110,19 +108,78 @@ pub(crate) fn destination<'a>(
         {
             return Some((directory(previous, false)?, format!("{previous} {text}")));
         }
-        // A fresh agent request supersedes the question. "Start it in …" answers it.
-        if question.ends_with(ASK_DIR)
-            && !has(&["agent", "codex", "claude", "pi", "ticket", "issue"])
-        {
-            let name = named.unwrap_or(text);
-            let request = match directory(previous, true) {
-                Some(old) if !old.is_empty() => previous.replacen(old, name, 1),
-                _ => format!("{previous} {text}"),
-            };
-            return Some((name, request));
-        }
     }
     named.map(|name| (name, text.into()))
+}
+
+/// A reply to a pending folder question. Fresh requests go back to the router.
+pub(super) fn folder_reply(text: &str) -> Option<&str> {
+    let text = text.trim().trim_end_matches(['.', '!']);
+    let lower = text.to_ascii_lowercase();
+    if text.contains('?') || text.split_whitespace().any(issue_word) {
+        return None;
+    }
+    // Only strip lead-ins that answer the question. "What changed in X"
+    // and "start a different agent in X" must be routed as new requests.
+    let tail = [
+        "just do it in ",
+        "do it in ",
+        "no, start it in ",
+        "start it in ",
+        "in ",
+        "use ",
+    ]
+    .iter()
+    .find_map(|prefix| lower.strip_prefix(prefix))
+    .unwrap_or(&lower);
+    if tail == lower
+        && (matches!(
+            lower.split_whitespace().next()?,
+            "what"
+                | "which"
+                | "where"
+                | "who"
+                | "how"
+                | "show"
+                | "list"
+                | "tell"
+                | "brief"
+                | "start"
+                | "spawn"
+                | "cancel"
+                | "stop"
+                | "send"
+        ) || normalise(text)
+            .iter()
+            .any(|w| matches!(w.as_str(), "agent" | "codex" | "claude" | "pi")))
+    {
+        return None;
+    }
+    let tail = tail.strip_prefix("the ").unwrap_or(tail).trim_start();
+    let start = text.len() - tail.len();
+    let tail = [
+        " right on home",
+        " in my home directory",
+        " under home",
+        " in home",
+    ]
+    .iter()
+    .find_map(|suffix| tail.strip_suffix(suffix))
+    .unwrap_or(tail);
+    let tail = [" directory", " folder", " repo"]
+        .iter()
+        .find_map(|suffix| tail.strip_suffix(suffix))
+        .unwrap_or(tail);
+    // Dictation often repeats a name with different punctuation.
+    let (first, second) = tail
+        .split_once(',')
+        .or_else(|| tail.split_once(" or "))
+        .unwrap_or((tail, ""));
+    let second = second.trim_start();
+    if !second.is_empty() && normal(second.strip_prefix("or ").unwrap_or(second)) != normal(first) {
+        return Some("");
+    }
+    Some(text[start..start + first.len()].trim())
 }
 
 /// Only complete path components can match. A frequent parent or sibling
@@ -134,6 +191,7 @@ fn matching<'a>(paths: impl Iterator<Item = &'a str>, name: &str) -> Vec<Target>
         .filter_map(|path| {
             let dir = std::path::Path::new(path);
             if !dir.is_absolute()
+                || dir.starts_with("/dev")
                 || path.contains(char::is_control)
                 || path.split('/').any(|s| s.starts_with('.'))
             {
@@ -158,13 +216,24 @@ fn matching<'a>(paths: impl Iterator<Item = &'a str>, name: &str) -> Vec<Target>
 pub(super) async fn directories(
     app: Option<&App>,
     bin: Option<&std::path::Path>,
+    checkouts: Option<&std::path::Path>,
     name: &str,
 ) -> Result<Vec<Target>, String> {
-    let query = name
+    // The checkout root itself may not be a git project. In particular, "dev"
+    // must not send an agent into the operating system's /dev.
+    if let Some(root) = checkouts.and_then(|p| p.to_str()) {
+        let found = matching(std::iter::once(root), name);
+        if !found.is_empty() {
+            return Ok(found);
+        }
+    }
+    let Some(query) = name
         .split(|c: char| !c.is_ascii_alphanumeric())
         .max_by_key(|w| w.len())
         .filter(|w| !w.is_empty() && w.len() <= 128)
-        .ok_or(ASK_DIR)?;
+    else {
+        return Ok(vec![]);
+    };
     // Keep history local. --all leaves existence checks to us, after matching.
     let zoxide = super::program_in(bin, "zoxide");
     if let Ok(ran) = crate::command::run(
@@ -179,8 +248,8 @@ pub(super) async fn directories(
             return Ok(found);
         }
     }
+    let Some(app) = app else { return Ok(vec![]) };
     let response = app
-        .ok_or(ASK_DIR)?
         .get(&format!("/api/projects?q={}", query.to_ascii_lowercase()))
         .await
         .map_err(|_| "I couldn't search your project folders. Please try again.")?;
@@ -321,10 +390,39 @@ fn alias(ctx: &Ctx, key: &str, name: &str) -> Result<String, String> {
         })
 }
 
+fn assignment(text: &str) -> Option<&str> {
+    let lower = text.to_ascii_lowercase();
+    let (intro, task) = lower.split_once(" to ")?;
+    let mut words = intro.split_whitespace();
+    if matches!(words.clone().last()?, "agent" | "codex" | "claude")
+        && words
+            .clone()
+            .any(|w| matches!(w, "spawn" | "start" | "launch"))
+        && !intro.contains(['.', '?', '!', ','])
+        && !words.any(|w| matches!(w, "without" | "never" | "only" | "not"))
+        && !task.trim().is_empty()
+    {
+        Some(text[text.len() - task.len()..].trim())
+    } else {
+        None
+    }
+}
+
 async fn spawn(ctx: &Ctx, target: Option<&Target>) -> Result<Write, String> {
     let agent = agent_of(&ctx.text)?;
     let (dir, place) = self::place(ctx, target)?;
-    let (prompt, summary) = compose(ctx, target).await?;
+    // A dictated "spawn a Codex agent to …" already contains the assignment.
+    // Keep tentative requests tentative and preserve names the model might omit.
+    let (prompt, summary) = if target.is_some_and(|t| t.kind == DIRECTORY)
+        && let Some(task) = assignment(&ctx.text)
+    {
+        let prompt = phrase::vetted(task, &ctx.text, &place, "")?;
+        let summary = phrase::summary(&prompt);
+        (prompt, summary)
+    } else {
+        compose(ctx, target).await?
+    };
+
     Ok(Write::Spawn {
         dir,
         agent: agent.to_string(),
@@ -394,7 +492,8 @@ pub async fn execute(
     };
     match app.post(SPAWN, &body).await {
         Ok((200, said)) if said["pane"].is_string() => format!(
-            "Started a {agent} in {place}, in the {} session.{}",
+            "Started {} in {place}, in the {} session.{}",
+            agent_label(agent),
             said["session"].as_str().unwrap_or("tuios"),
             said["waits"]
                 .as_str()
@@ -486,7 +585,7 @@ pub(super) mod tests {
     fn the_task_cannot_redirect_an_issue_spawn() {
         let turns = [
             "user: Start Codex in the wrong folder to fix a hinge".into(),
-            format!("butler: {ASK_DIR}"),
+            "butler: Where should I start Codex?".into(),
         ];
         for preposition in ["on", "for", "for ticket", "for issue"] {
             for task in ["to fix", "fixing"] {
@@ -636,7 +735,7 @@ pub(super) mod tests {
         assert_eq!(
             readback(&write),
             format!(
-                "Start a codex in deadwood-m4-combat-core with this task: {DRAFT} Say yes to start it, or no to cancel."
+                "Start Codex in deadwood-m4-combat-core? {DRAFT} Say yes to start or no to cancel."
             )
         );
         let sent = seen.lock().unwrap().join("");
@@ -800,7 +899,7 @@ pub(super) mod tests {
         .await;
         assert_eq!(
             started(Some(&up)).await,
-            "Started a codex in gyroid, in the gyroid session."
+            "Started Codex in gyroid, in the gyroid session."
         );
         let waiting = fake_daemon(vec![(
             "/api/spawn",
@@ -810,7 +909,7 @@ pub(super) mod tests {
         .await;
         assert_eq!(
             started(Some(&waiting)).await,
-            "Started a codex in gyroid, in the gyroid session. It is waiting on a question of its own."
+            "Started Codex in gyroid, in the gyroid session. It is waiting on a question of its own."
         );
         let no = fake_daemon(vec![]).await;
         assert_eq!(started(Some(&no)).await, "I didn't start it: not found.");

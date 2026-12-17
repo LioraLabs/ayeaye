@@ -346,13 +346,14 @@ pub fn readback(write: &Write) -> String {
                 ),
             }
         }
-        Write::Spawn {
-            agent,
-            place,
-            summary,
-            ..
-        } => format!(
-            "Start a {agent} in {place} with this task: {summary} Say yes to start it, or no to cancel."
+        Write::Spawn { summary, .. } if summary.starts_with(char::is_lowercase) => format!(
+            "{} to {}? Say yes to start or no to cancel.",
+            write.title(),
+            summary.trim_end_matches(['?', '.', '!'])
+        ),
+        Write::Spawn { summary, .. } => format!(
+            "{}? {summary} Say yes to start or no to cancel.",
+            write.title()
         ),
         Write::Handoff {
             pane: Some((_, to)),
@@ -1182,6 +1183,13 @@ impl Pipeline {
         out: &mut Answer,
     ) -> String {
         let begun = Instant::now();
+        if let Some(c) = &asked
+            && c.intent == spawn::WRITER.intent
+            && c.options.is_empty()
+            && let Some(name) = spawn::folder_reply(text)
+        {
+            return self.spawn_in(name, &c.text, deadline, out).await;
+        }
         let said = format!("{text} {}", turns.join(" "));
         let (targets, failed) = candidates(
             &said,
@@ -1224,27 +1232,10 @@ impl Pipeline {
         if routed.intent == spawn::WRITER.intent && routed.intent_p >= ASK_BELOW {
             let unresolved = self.router.shared() && routed.target.is_none();
             if let Some((name, request)) = spawn::destination(text, turns, unresolved) {
-                let app = self.app.get().and_then(Option::as_ref);
-                let mut options =
-                    match spawn::directories(app, self.devices.bin.as_deref(), name).await {
-                        Ok(options) => options,
-                        Err(why) => return why,
-                    };
-                if options.len() > 1 {
-                    return self.ask_which(&routed.intent, &request, options, out);
-                }
-                let Some(target) = options.pop() else {
-                    return format!("I couldn't match that folder. {}", spawn::ASK_DIR);
-                };
-                out.trace.target = Some(target.id.clone());
-                out.trace.target_p = Some(1.0);
-                let ctx = self.ctx(&request, &[], targets, material, deadline);
-                return self
-                    .act(&routed.intent, Some(target), &ctx, &failed, deadline, out)
-                    .await;
+                return self.spawn_in(name, &request, deadline, out).await;
             }
             if unresolved {
-                return spawn::ASK_DIR.into();
+                return self.ask_folder(text, out);
             }
         }
 
@@ -1349,6 +1340,70 @@ impl Pipeline {
             .and_then(|id| targets.iter().find(|t| t.id == id).cloned());
         let ctx = self.ctx(text, turns, targets, material, deadline);
         self.act(&routed.intent, target, &ctx, &failed, deadline, out)
+            .await
+    }
+
+    fn ask_folder(&self, request: &str, out: &mut Answer) -> String {
+        let agent = match spawn::agent_of(request) {
+            Ok(agent) => ayeaye_core::confirm::agent_label(agent),
+            Err(why) => return why,
+        };
+        out.clarify = Some(clarification(spawn::WRITER.intent, request, vec![], None));
+        let hint = if self
+            .checkouts
+            .as_deref()
+            .is_some_and(|dir| dir.ends_with("dev") && dir.is_dir())
+        {
+            " You can say “dev” for ~/dev."
+        } else {
+            " Say a folder name or path."
+        };
+        format!("Where should I start {agent}?{hint}")
+    }
+
+    async fn spawn_in(
+        &self,
+        name: &str,
+        original: &str,
+        deadline: Instant,
+        out: &mut Answer,
+    ) -> String {
+        let intent = spawn::WRITER.intent;
+        out.trace.intent = Some(intent.into());
+        out.trace.intent_p = Some(1.0);
+        if name.is_empty() {
+            return format!("Please pick one folder. {}", self.ask_folder(original, out));
+        }
+        let app = self.app.get().and_then(Option::as_ref);
+        let mut options = match spawn::directories(
+            app,
+            self.devices.bin.as_deref(),
+            self.checkouts.as_deref(),
+            name,
+        )
+        .await
+        {
+            Ok(options) => options,
+            Err(why) => return format!("{why} {}", self.ask_folder(original, out)),
+        };
+        if options.is_empty() {
+            return format!(
+                "I couldn't find that folder. {}",
+                self.ask_folder(original, out)
+            );
+        }
+        let request = match spawn::directory(original, true) {
+            Some(old) if !old.is_empty() => original.replacen(old, name, 1),
+            _ => original.to_string(),
+        };
+        if options.len() > 1 {
+            return self.ask_which(intent, &request, options, out);
+        }
+        let target = options.remove(0);
+        out.trace.target = Some(target.id.clone());
+        out.trace.target_p = Some(1.0);
+        let ctx = self.ctx(&request, &[], vec![], None, deadline);
+        self.act(intent, Some(target), &ctx, &[], deadline, out)
             .await
     }
 
