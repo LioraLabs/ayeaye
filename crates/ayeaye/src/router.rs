@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use ayeaye_core::chat::neutralise;
 use ayeaye_core::route::{
-    AGENTS, HOST, INTENTS, NEEDS_ME, PANE, SPAWN_AGENT, TELL_AGENT, Target, intent, normalise,
-    shortlist,
+    AGENTS, HOST, INTENTS, NEEDS_ME, PANE, SPAWN_AGENT, TELL_AGENT, Target, WHAT_CHANGED, intent,
+    normalise, shortlist,
 };
 
 use crate::swap::{Swap, Unreachable, within};
@@ -144,6 +144,9 @@ impl Router {
                 }
                 TELL_AGENT => {
                     " Match the recipient including any named host and session, ignoring names inside the message."
+                }
+                "status" | WHAT_CHANGED => {
+                    " A project and its checkout are the same place. Prefer the project over a checkout unless the user asks about the checkout. Use a milestone for a named initiative and an issue for a ticket number. Allow phonetic matches for spoken project names."
                 }
                 _ => "",
             };
