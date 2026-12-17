@@ -588,7 +588,21 @@
   #inboxHome .section-heading>:last-child:not(h1):not(h2):not(.count){margin-left:auto}
   #inboxHome select{min-height:44px;max-width:39%;padding:0 6px;font-size:13px;background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:8px}
   .ib-label{margin-left:auto;font:11px var(--mono);color:var(--faint);text-transform:none;letter-spacing:0;font-weight:400}
-  #inboxHome .section-heading:first-child{margin:0 0 12px}
+  #inboxHome #homeSummary .section-heading:first-child{margin:0 0 6px}
+  #inboxHome #reportTitle{font-size:17px;letter-spacing:-.02em;text-transform:none;color:var(--fg)}
+  #homeSummary{margin-bottom:6px;border-bottom:1px solid var(--line)}
+  #homeSummary .section-heading{margin:0}
+  #homeSummary button,#homeSummary summary{font-size:13px}
+  #homeSummary summary{border:0;color:var(--blue);padding:0}
+  .change{display:flex;align-items:center;gap:8px;min-height:50px;border-top:1px solid var(--line)}
+  .change .source{flex:1;min-width:0;text-decoration:none;color:var(--fg);font-size:14px;padding:5px 0}
+  .change .source b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+  .change .source small{font:12px var(--mono);color:var(--muted)}
+  .change .source span{display:block;font-size:12px;color:var(--green)}
+  .change.attention .source span{color:var(--yellow)}
+  .change .tick{display:flex;align-items:center;min-height:44px;max-width:30%;overflow-wrap:anywhere}
+  .change .pr{min-height:44px}
+  #changes p{overflow-wrap:anywhere}
   #inboxHome #sessionCount{font-size:17px;font-weight:650;letter-spacing:-.02em}
   #waitingCount{font-size:12px;color:var(--yellow)}
   .ib-list{border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden;margin-bottom:12px}
@@ -634,8 +648,12 @@
   #inboxHome:not([hidden]){display:flex;flex-direction:column}
   #inboxHome>*{flex-shrink:0}
   #inboxBar{z-index:3;position:sticky;bottom:-24px;display:flex;margin-top:auto!important;gap:8px;margin:12px -16px -24px;padding:10px 16px 14px;background:var(--bg0);border-top:1px solid var(--line)}
-  #inboxBar button{min-height:48px;min-width:52px;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--panel2);color:var(--muted);font-size:18px}
-  #inboxBar #inboxTalk{flex:1;border:0;background:var(--green);color:var(--bg0);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px}
+  #inboxBar button{min-height:48px;min-width:44px;padding:0;border:1px solid var(--line2);border-radius:var(--r-m);background:var(--panel2);color:var(--muted);font-size:18px}
+  #inboxBar #inboxAsk{flex:1;text-align:left;font-size:14px;color:var(--fg);padding:0 10px;border-color:rgba(135,169,135,.55)}
+  #inboxAsk small,.bot-title small{display:block;color:var(--muted);font-size:11px}
+  #inboxBar #inboxTalk{display:grid;place-items:center;color:var(--green)}
+  #butlerBack{display:flex;align-items:center;min-height:44px;text-decoration:none;color:var(--blue);font-size:14px}
+  header:has(#butlerBack:not([hidden])) .brand{display:none}
   #inboxBar svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2.2}
   #ancestorSheet{margin:auto auto 0;width:100%;max-width:520px;max-height:55vh;overflow-y:auto;overscroll-behavior:contain;transition:max-height .25s var(--ease);padding:0;border:0;border-top:1px solid var(--line2);border-radius:20px 20px 0 0;background:var(--panel2);color:var(--fg);box-shadow:0 -12px 40px rgba(0,0,0,.5)}
   #ancestorSheet::backdrop{background:rgba(10,9,8,.55)}
@@ -895,6 +913,7 @@
 </main>
 
 <header>
+  <a id="butlerBack" hidden href="#inbox" data-section="inbox">‹ Inbox</a>
   <span class="brand">
     <img src="/icon-64.png" width="20" height="20" alt="" aria-hidden="true">
     <b>Aye, Aye</b>
@@ -906,12 +925,24 @@
   <button id="spacesOpen" type="button" popovertarget="spaces"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="sr">Sections: </span><span id="spacesLabel">Inbox</span></button>
 </header>
 <main id="inboxHome" class="shell-page">
-  <div class="section-heading"><h1 class="sr" tabindex="-1">Inbox</h1><span id="sessionCount"></span><span id="waitingCount"></span><select data-work-scope aria-label="Dashboard host"><option value="">All hosts</option></select></div>
-  <div id="homeSummary"></div>
+  <section id="homeSummary" aria-labelledby="reportTitle">
+    <div class="section-heading"><h1 class="sr" tabindex="-1">Inbox</h1><h2 id="reportTitle">While you were away</h2><select data-work-scope aria-label="Dashboard host"><option value="">All hosts</option></select></div>
+    <div id="changes"></div>
+    <div class="section-heading">
+      <button class="text-button" type="button" id="readChanges" disabled>Read aloud</button>
+      <button class="text-button" type="button" id="reviewChanges" disabled>Mark reviewed</button>
+    </div>
+    <span id="readStatus" role="status"></span>
+  </section>
+  <div class="section-heading"><span id="sessionCount"></span><span id="waitingCount"></span></div>
   <div id="homeSessions">Loading…</div>
   <section id="readySection" hidden><div class="section-heading"><h2>Ready</h2><span id="readyCount" class="count"></span></div><div id="readyList"></div></section>
   <div class="section-heading"><span id="homeAvailability" role="status"></span><button id="homeRefresh" class="text-button" type="button">Refresh</button></div>
-  <div id="inboxBar"><button id="inboxPlus" type="button" aria-label="New agent">+</button><button id="inboxTalk" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>talk</button></div>
+  <div id="inboxBar">
+    <button id="inboxPlus" type="button" aria-label="New agent">+</button>
+    <button id="inboxAsk" type="button">Ask or direct agents…<small>All hosts</small></button>
+    <button id="inboxTalk" type="button" aria-label="Talk to Butler"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg></button>
+  </div>
 </main>
 <dialog id="ancestorSheet" aria-label="Agent ancestry"></dialog>
 <main id="butlerHome" class="shell-page">
@@ -922,14 +953,14 @@
     <circle class="bot-eye fill" cx="19" cy="27" r="1.7"/>
     <g class="bot-monocle"><circle cx="29" cy="27" r="4.3"/><circle class="bot-eye fill" cx="29" cy="27" r="1.7"/><path class="bot-glint thin" d="M26.4 25.2a3.2 3.2 0 0 1 1.8-1.5"/><path class="thin" d="M32.6 29.5q3 5 1.4 11.5"/></g>
     <g class="bot-mouth"><path d="M21 34v1.5"/><path d="M24 34v1.5"/><path d="M27 34v1.5"/></g>
-  </svg></button><h1 tabindex="-1">Butler</h1></span><span id="chatPhase" role="status">Loading…</span><button id="briefWork" class="text-button" type="button">Brief me</button><button id="chatMore" class="text-button" type="button" aria-expanded="false" aria-controls="chatOptions">Session</button></div>
+  </svg></button><span><h1 tabindex="-1">Butler</h1><small>All hosts</small></span></span><span id="chatPhase" role="status">Loading…</span><button id="briefWork" class="text-button" type="button">Brief me</button><button id="chatMore" class="text-button" type="button" aria-expanded="false" aria-controls="chatOptions">Session</button></div>
   <section id="voiceControls" aria-label="Butler voice" hidden>
     <div class="voice-row"><span id="speechState" role="status">Ready</span><span id="botHint"></span><button id="voiceEnd" type="button">End voice</button></div>
     <div class="voice-row"><button id="speechPause" type="button" disabled>Pause</button><button id="speechReplay" type="button">Replay</button><button id="speechStop" type="button">Stop audio</button></div>
     <p id="speechContext" class="source-meta"></p><p id="speechError" class="chat-error" role="alert" hidden></p>
   </section>
   <form id="chatComposer">
-    <textarea id="chatDraft" rows="1" aria-label="Message Butler" aria-describedby="chatDelivery chatError" placeholder="Message Butler…"></textarea>
+    <textarea id="chatDraft" rows="1" aria-label="Message Butler" aria-describedby="chatDelivery chatError" placeholder="Ask or direct agents…"></textarea>
     <button id="chatMic" type="button" aria-label="Dictate to Butler"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg></button>
     <button id="chatSend" class="primary" type="submit">Send</button>
   </form>
@@ -1137,7 +1168,7 @@ function renderShell(){
   const remote = appSection==='work';
   document.body.classList.toggle('remote-open',remote);
   $('#inboxHome').hidden = appSection!=='inbox';
-  $('#butlerHome').hidden = appSection!=='butler';
+  $('#butlerBack').hidden = $('#butlerHome').hidden = appSection!=='butler';
   $('#dropsPage').hidden = appSection!=='drops';
   $('#remoteArea').hidden = !remote;
   document.querySelectorAll('#spaces [data-section]').forEach(a=>{
@@ -1207,7 +1238,12 @@ function ibEl(tag, cls, text){
   if(text != null) e.textContent = text;
   return e;
 }
-const needsInput = p => p.prompt || p.state==='waiting' || p.state==='blocked';
+function needsInput(p){
+  if(p.prompt) return 'Decision needed';
+  if(p.state==='blocked') return 'Blocked';
+  if(p.tree?.task?.blocked) return 'Task blocked';
+  return p.state==='waiting'?'Waiting for you':'';
+}
 const ibKind = p => p.model || p.kind || p.cmd || 'agent';
 const ibWhere = t => [t.project, t.milestone].filter(Boolean).join(' · ');
 // Ancestors come nearest first; the crumb and the sheet read oldest first.
@@ -1255,7 +1291,7 @@ function inboxCard(p, workers){
     const tag = needsInput(p) || ['working','delegating','toolbound'].includes(p.state) ? 'strong' : 'span';
     meta.innerHTML = `<${tag} aria-hidden="true">${esc(STATE_LABEL[p.state] || p.state)}</${tag}> · `;
   }
-  meta.append([ibKind(p), t?.task?.stage, p.session!==p.name && p.session].filter(Boolean).join(' · '));
+  meta.append([t?.task?.blocked && 'Task blocked', ibKind(p), t?.task?.stage, p.session!==p.name && p.session].filter(Boolean).join(' · '));
   open.append(who, meta);
   const line = p.prompt?.command || p.prompt?.question || p.last || p.summary;
   if(line) open.append(ibEl('span', 'ib-preview', String(line).replace(/\s+/g, ' ')));
@@ -1439,21 +1475,115 @@ $('#ancestorSheet').addEventListener('click', e=>{ if(e.target === $('#ancestorS
   d.addEventListener('pointerup', end); d.addEventListener('pointercancel', end);
 })();
 $('#ancestorSheet').addEventListener('close', ()=>{ sheetId = null; });
+$('#inboxAsk').onclick = ()=>{ showSection('butler'); $('#chatDraft').focus(); };
 $('#inboxTalk').onclick = ()=>{ showSection('butler'); $('#voiceStart').click(); };
 $('#inboxPlus').onclick = ()=>{ showSection('work'); setMode('ov'); if(!$('#picker').classList.contains('show')) $('#newbtn').click(); };
+// A baseline holds identifiers and state only. A failed host never advances it.
+function renderChanges(hub,hosts,agents,review=false){
+  const rows=[], box=$('#changes'), mark=$('#reviewChanges');
+  let saved=true, pending=false;
+  const online=hosts.filter(h=>!h.error);
+  for(const {host} of online){
+    const key='ayeaye.inbox.v1.'+JSON.stringify([hub,host]).replace(/[A-Z]/g,c=>c.toLowerCase());
+    let stored, seen=new Map();
+    try{
+      stored=localStorage.getItem(key);
+      seen=new Map(JSON.parse(stored));
+    }catch{ /* Missing or corrupt history starts with the current snapshot. */ }
+    const baseline=[], changes=[];
+    for(const p of agents){
+      if(!sameHost(paneHost(p),host) || p.state==='gone') continue;
+      const id=p.id.slice(p.id.indexOf('/')+1), pr=p.tree?.pr;
+      const agent=p.agent_id||null, old=seen.get(id);
+      const same=agent===old?.agent, decision=needsInput(p);
+      const active=['working','toolbound','delegating','blocked'].includes(p.state);
+      const finished=same && old.active===true && p.state==='done' && !decision;
+      const prKey=webUrl(pr?.url) ? [pr.number,pr.state].join('/') : null;
+      // A new active turn starts tracking again. Keep the last reviewed PR until acknowledged.
+      baseline.push([id,{agent,active:active || (finished && !review),pr:same && !review?old.pr:prKey}]);
+      const labels=[];
+      if(finished) labels.push('Turn finished');
+      if(same && prKey && old.pr!==prKey) labels.push('PR '+(pr.state||'linked'));
+      if(decision || labels.length) changes.push({p,decision,labels});
+    }
+    // Seed new panes and forget removed ones, never acknowledge a change on poll.
+    const updated=JSON.stringify(baseline);
+    let reviewed=false;
+    if(stored!==updated){
+      try{localStorage.setItem(key,updated);reviewed=review;}catch{saved=false;}
+    }
+    for(const {p,decision,labels} of changes){
+      if(!reviewed && labels.length) pending=true;
+      const label=[decision,...(reviewed?[]:labels)].filter(Boolean).join(' · ');
+      if(label) rows.push({p,host,decision,label});
+    }
+  }
+  const rank=row=>!row.decision ? 1 : row.decision==='Waiting for you' ? 2 : 0;
+  rows.sort((a,b)=>rank(a)-rank(b));
+  const nodes=[], more=ibEl('details');
+  more.open=!!box.querySelector('details[open]');
+  more.append(ibEl('summary','', (rows.length-3)+' more'));
+  rows.forEach(({p,host,decision,label},i)=>{
+    const row=ibEl('div','change'+(decision?' attention':'')), source=ibEl('a','source');
+    source.href='#pane='+encodeURIComponent(p.id);
+    source.onclick=e=>{
+      if(e.metaKey||e.ctrlKey||e.shiftKey||e.altKey) return;
+      e.preventDefault();openSource(p.id);
+    };
+    const title=ibEl('b','',p.name||p.session);
+    title.append(ibEl('small','',' · '+host));
+    source.append(title,ibEl('span','',label));
+    row.append(source);
+    if(p.tree?.ticket){
+      const ticket=ibEl('a','tick',p.tree.ticket);
+      ticket.href='/board#'+encodeURIComponent(p.tree.ticket);row.append(ticket);
+    }
+    row.insertAdjacentHTML('beforeend',prChip(p.tree?.pr));
+    if(i<3) nodes.push(row);else more.append(row);
+  });
+  if(rows.length>3) nodes.push(more);
+  if(!nodes.length && online.length) nodes.push(ibEl('p','','No new updates'));
+  for(const h of hosts) if(h.error) nodes.push(ibEl('p','chat-error',h.host+' offline'));
+  if(!hosts.length) nodes.push(ibEl('p','','Overview unavailable'));
+  if(!saved) nodes.push(ibEl('p','chat-error','Review history unavailable on this device.'));
+  box.replaceChildren(...nodes);
+  mark.disabled=!pending;
+  mark.textContent=review && saved?'Reviewed':'Mark reviewed';
+  mark.onclick=()=>renderChanges(hub,hosts,agents,true);
+  const read=$('#readChanges');
+  read.disabled=!online.length;
+  if(read.disabled && appSection==='inbox') stopSpeech();
+  read.onclick=()=>{
+    if(speechPhase==='Tap Play' && speechAudio) return playSpeech(speechAudio,speechEpoch);
+    if(speechAbort || speechAudio) return stopSpeech();
+    unlockSpeech();
+    const lines=[(dashboardScope||'All hosts')+', '+$('#sessionCount').textContent];
+    if(online.length<hosts.length) lines.push((hosts.length-online.length)+' offline');
+    for(const {p,host,label} of rows.slice(0,5)){
+      const name=(p.name||p.session||p.id).slice(0,64);
+      lines.push((dashboardScope?'':host+' ')+name+', '+label);
+    }
+    if(!rows.length) lines.push('No new updates');
+    if(rows.length>5) lines.push('And '+(rows.length-5)+' more');
+    speakReply({inbox:true,source:'Inbox',text:lines.join('. ')});
+  };
+}
 function renderHome(d, error=''){
   const sessions=$('#homeSessions');
   $('#homeAvailability').className=error?'err':'';
   if(error){
     homeContentKey='';closeSwipe();sessions.replaceChildren();
-    $('#homeSummary').textContent='Overview unavailable';
+    $('#changes').textContent='Overview unavailable';
+    $('#reviewChanges').textContent='Mark reviewed';
+    $('#readChanges').disabled=$('#reviewChanges').disabled=true;
+    if(appSection==='inbox') stopSpeech();
     $('#waitingCount').textContent=$('#sessionCount').textContent='';
     $('#homeAvailability').textContent=error;
     return;
   }
   const hosts=[...d.hosts];
   for(const host of d.panes.map(paneHost)){
-    if(!hosts.some(h=>sameHost(h.host,host))) hosts.push({host});
+    if(!hosts.some(h=>sameHost(h.host,host))) hosts.push({host,error:'Missing host status'});
   }
   document.querySelectorAll('[data-work-scope]').forEach(select=>{
     const keys=hosts.map(h=>h.host);
@@ -1463,11 +1593,10 @@ function renderHome(d, error=''){
     }
     select.value=dashboardScope;
   });
-  const agents=d.panes.filter(p=>p.session!==BUTLER_SESSION && (!dashboardScope || sameHost(paneHost(p),dashboardScope)));
   const visible=hosts.filter(h=>!dashboardScope || sameHost(h.host,dashboardScope));
+  const agents=d.panes.filter(p=>p.session!==BUTLER_SESSION && visible.some(h=>!h.error && sameHost(paneHost(p),h.host)));
   const waiting=agents.filter(needsInput);
   const hostErrors=visible.filter(h=>h.error);
-  $('#homeSummary').textContent='';
   $('#waitingCount').textContent=waiting.length ? waiting.length+' waiting' : '';
   $('#sessionCount').textContent=agents.length+(agents.length===1?' agent':' agents');
   $('#homeAvailability').textContent=hostErrors.length
@@ -1475,8 +1604,9 @@ function renderHome(d, error=''){
     : 'Updated '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   $('#homeAvailability').className=hostErrors.length?'err':'';
   // Ages show at their displayed grain, so the poll does not rebuild cards (and disarm "Always") every tick.
-  const key=JSON.stringify([agents.map(p=>({...p,age:ago(p.age)})),visible]);
+  const key=JSON.stringify([d.host,agents.map(p=>({...p,age:ago(p.age)})),visible]);
   if(key===homeContentKey) return;
+  renderChanges(d.host,visible,agents);
   // An armed "Always" or a deny note being typed outlives the poll.
   const editing=sessions.querySelector('.armed, .typed input:focus')?.closest('.swipe');
   if(editing && agents.some(p=>p.id===editing.dataset.pane)){ homeContentKey=''; return; }
@@ -1542,6 +1672,10 @@ function speechReply(snapshot){
   return text?{text,key:speechKey(snapshot),source:speechSource}:null;
 }
 function renderSpeech(){
+  if(appSection==='inbox'){
+    $('#readChanges').textContent=speechPhase==='Tap Play'?'Play':['Generating…','Speaking'].includes(speechPhase)?'Stop audio':'Read aloud';
+    $('#readStatus').textContent=speechPhase==='Unavailable'?'Audio unavailable. Try again.':'';
+  }
   $('#voiceControls').hidden=!voiceActive;
   $('#voiceStart').setAttribute('aria-expanded',String(voiceActive));
   $('#speechState').textContent=speechPhase;
@@ -1619,7 +1753,7 @@ async function playSpeech(audio, epoch){
   renderSpeech();
 }
 async function speakReply(reply){
-  stopSpeech('Generating…');speechLast=reply;const epoch=speechEpoch;
+  stopSpeech('Generating…');if(!reply.inbox) speechLast=reply;const epoch=speechEpoch;
   $('#speechError').hidden=true;$('#speechContext').textContent=reply.source==='Butler'?'':reply.source;
   if(new TextEncoder().encode(reply.text).length>4000){speechPhase='Too long';$('#speechError').textContent='Reply exceeds voice limit. Ask Butler for a shorter version.';$('#speechError').hidden=false;renderSpeech();return;}
   const controller=new AbortController();speechAbort=controller;
@@ -1642,7 +1776,7 @@ async function speakReply(reply){
     let next=fetchBlob(parts[0]);next.catch(()=>{});
     for(let i=0;i<parts.length;i++){
       const blob=await next;
-      if(epoch!==speechEpoch || !voiceActive)return;
+      if(epoch!==speechEpoch || !voiceActive && !reply.inbox)return;
       if(!blob.size || blob.size>8*1024*1024)throw new Error('Invalid speech audio size');
       next=i+1<parts.length?fetchBlob(parts[i+1]):null;next?.catch(()=>{}); // sequential: only after this response arrived
       await playPart(blob);
@@ -1827,7 +1961,7 @@ async function sendChat(){
   if(chatWriting || chatPending || chatBusy() || !text.trim()) return;
   if(new TextEncoder().encode(text).length>16384){chatError='Message exceeds 16 KiB. Draft kept.';renderChatControls();return;}
   chatWriting=true;chatEpoch++;chatError='';renderChatControls();
-  stopSpeech();speechSource=chatSourceText()||'Butler · '+(dashboardScope||'All hosts');
+  stopSpeech();speechSource='Butler · All hosts';
   let sending=false;
   try{
     if(!chatSnapshot?.connected){
@@ -1872,7 +2006,11 @@ setInterval(()=>{
 // Real sources are rendered independently of model prose.
 let crewRequest=0, crewTarget=null;
 document.querySelectorAll('[data-work-scope]').forEach(select=>select.onchange=()=>{
-  closeSwipe(); dashboardScope=select.value;homeContentKey='';loadOverview();
+  closeSwipe(); dashboardScope=select.value;homeContentKey='';
+  if(appSection==='inbox') stopSpeech();
+  $('#readChanges').disabled=$('#reviewChanges').disabled=true;
+  $('#changes').textContent='Loading…';
+  loadOverview();
 });
 async function workEvidence(){
   const response=await fetch('/api/work/context',{signal:AbortSignal.timeout(55000)});

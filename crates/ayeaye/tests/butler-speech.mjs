@@ -13,8 +13,11 @@ let mode='ok',held=[],calls=[],requests=[],offline=false;const errors=[];
 const change=patch=>Object.assign(snapshot,patch,{version:snapshot.version+1});
 const reply=text=>change({phase:'settled',messages:[{role:'assistant',text,stop_reason:'stop',error:false,truncated:false}]});
 await page.addInitScript(()=>{
-  window.media={created:[],revoked:[],audios:[],deny:false,holdMic:false};
-  Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:()=>media.holdMic?new Promise((resolve,reject)=>media.rejectMic=reject):Promise.reject(new Error('No microphone'))}});
+  window.media={microphones:0,created:[],revoked:[],audios:[],deny:false,holdMic:false};
+  Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia(){
+    media.microphones++;
+    return media.holdMic?new Promise((resolve,reject)=>media.rejectMic=reject):Promise.reject(new Error('No microphone'));
+  }}});
   const make=URL.createObjectURL.bind(URL),revoke=URL.revokeObjectURL.bind(URL),NativeAudio=window.Audio;
   URL.createObjectURL=b=>{const u=make(b);media.created.push(u);return u;};URL.revokeObjectURL=u=>{media.revoked.push(u);revoke(u);};
   window.Audio=function(){const a=new NativeAudio();media.audios.push(a);const play=a.play.bind(a);a.play=()=>media.deny?Promise.reject(new DOMException('Gesture required','NotAllowedError')):play();return a;};
@@ -33,14 +36,31 @@ await page.route('**/*',async route=>{
   if(path==='/api/butler/chat')return route.fulfill({status:offline?503:200,contentType:'application/json',body:JSON.stringify(offline?{error:'Offline'}:snapshot)});
   if(path==='/api/butler/chat/send'){change({phase:'running',submissions:[{id:'sent',status:'accepted'}]});return route.fulfill({status:202,contentType:'application/json',body:JSON.stringify({snapshot,request_id:'sent'})});}
   let data={};
-  if(path==='/api/overview'||path==='/api/panes')data={host:'desk',hosts:[{host:'desk'},{host:'workmac',error:'offline'}],panes:[],voice:true};
+  if(path==='/api/overview'||path==='/api/panes')data={host:'desk',hosts:[{host:'desk'},{host:'workmac',error:'offline'},{host:'laptop'}],voice:true,
+    panes:[{id:'desk/one',name:'private',state:'waiting'},{id:'laptop/one',name:'build',state:'blocked',last:'do not read the transcript'}]};
   if(path==='/api/voice')data={ready:true};
   return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});
 });
 page.on('pageerror',e=>errors.push(e.message));
 const state=label=>page.locator('#speechState').getByText(label,{exact:true}).waitFor();
 try{
-  await page.goto('http://ayeaye.test/');await page.locator('#chatPhase').getByText('idle',{exact:true}).waitFor();
+  await page.goto('http://ayeaye.test/');
+  await page.getByLabel('Dashboard host').selectOption('laptop');
+  await page.locator('#homeSessions [data-host="desk"]').waitFor({state:'hidden'});
+  assert.equal(calls.length,0);
+  const read=page.getByRole('button',{name:'Read aloud'});
+  assert.equal(await read.isVisible(),true,'scoped report has an explicit speech action');
+  await read.click();
+  await page.waitForFunction(()=>media.audios.at(-1)?.currentTime>0 && media.audios.at(-1).src.startsWith('blob:'));
+  const spoken=calls.map(call=>call.text).join(' ');
+  assert.match(spoken,/laptop.*build.*blocked/i);
+  assert.doesNotMatch(spoken,/desk|workmac|private|transcript/);
+  assert.equal(requests.some(p=>p.startsWith('/api/butler/chat')),false);
+  assert.equal(await page.evaluate(()=>media.microphones),0);
+  await page.getByLabel('Dashboard host').selectOption('desk');
+  await page.waitForFunction(()=>media.created.length===media.revoked.length);
+  calls.length=0;
+  await page.goto('http://ayeaye.test/#butler');await page.locator('#chatPhase').getByText('idle',{exact:true}).waitFor();
   await page.locator('#voiceStart').click();
   change({phase:'running',messages:[{role:'user',text:'partial'}]});
   await page.locator('#chatHistory').getByText('partial',{exact:true}).waitFor();assert.equal(calls.length,0);

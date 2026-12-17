@@ -96,10 +96,21 @@ try{
   assert.deepEqual(await page.locator('.iss .key').allTextContents(),['APP-1'],'retry preserves project and milestone filters');
   console.log('PASS: board partial rows, compact safe errors, truthful counts, filters and total failure recovery.');
   await page.setViewportSize({width:375,height:812});
-  await page.goto('http://ayeaye.test/#butler');
+  await page.goto('http://ayeaye.test/');
+  const command=page.getByRole('button',{name:/Ask or direct agents/});
+  assert.equal(await command.isVisible(),true,'typed commands open from Inbox');
+  await command.click();
+  await page.waitForURL('**/#butler');
   await page.getByRole('heading',{name:'Butler',exact:true}).waitFor();
   const input=page.getByLabel('Message Butler',{exact:true});
   await input.waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'chatDraft');
+  assert.match(await page.locator('#butlerHome').innerText(),/All hosts/);
+  const back=page.getByRole('link',{name:/‹ Inbox/});
+  await input.fill('keep my command');
+  await back.click();
+  await command.click();
+  assert.equal(await input.inputValue(),'keep my command');
   assert.equal(requests.some(r=>r.method==='POST'&&r.path.includes('/butler')),false,'opening dashboard never POSTs to Butler');
   assert.ok((await input.boundingBox()).y<150,'composer near top');
   const shots=process.env.AYEAYE_SCREENSHOTS;
@@ -310,7 +321,9 @@ try{
   for(const width of [375,320]){await page.setViewportSize({width,height:812});if(shots)await page.screenshot({path:shots+`/sources-${width}.png`});}
   // Voice mode: one tap opens the mic; finishing the utterance sends it with no Send tap.
   await input.fill('');const voiceSends=requests.filter(r=>r.path==='/api/butler/chat/send').length;
-  await page.locator('#voiceStart').click();await page.locator('#voiceStart.voice[data-state=listening]').waitFor();
+  await back.click();
+  await page.getByRole('button',{name:'Talk to Butler'}).click();
+  await page.locator('#voiceStart.voice[data-state=listening]').waitFor();
   await page.getByRole('button',{name:'Tap when done',exact:true}).click(); // the avatar sends the turn
   for(let i=0;i<50 && requests.filter(r=>r.path==='/api/butler/chat/send').length===voiceSends;i++)await page.waitForTimeout(20);
   assert.equal(JSON.parse(requests.filter(r=>r.path==='/api/butler/chat/send').at(-1).body).text,'captured words','voice turn sends itself');
