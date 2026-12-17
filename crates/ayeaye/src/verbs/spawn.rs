@@ -45,17 +45,15 @@ pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
     let lower = format!(" {}", text.to_ascii_lowercase());
     // Only the first destination can select the working directory. A later
     // "in the source folder" can be part of a task on an explicit issue.
-    let (before, rest) = [" in ", " inside ", " under ", " at ", " on "]
-        .iter()
-        .filter_map(|prefix| lower.split_once(prefix))
-        .min_by_key(|(before, _)| before.len())?;
-    if before
-        .split(" for ")
-        .skip(1)
-        .any(|after| after.split_whitespace().next().is_some_and(issue_word))
-    {
-        return None;
-    }
+    let (i, prefix) = [" in ", " inside ", " under ", " at ", " on ", " for "]
+        .into_iter()
+        .flat_map(|prefix| lower.match_indices(prefix))
+        .filter(|&(i, _)| {
+            !lower[i..].starts_with(" for me ") && !lower[i..].starts_with(" for us ")
+        })
+        .min_by_key(|&(i, _)| i)?;
+    let before = &lower[..i];
+    let rest = &lower[i + prefix.len()..];
     let rest = rest.strip_prefix("the ").unwrap_or(rest);
     let start = text.len() - rest.len();
     let end = [
@@ -74,7 +72,10 @@ pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
             return Some(&text[start + phrase.len() - name.len()..start + phrase.len()]);
         }
     }
-    if ayeaye_core::board::is_issue_key(phrase) {
+    if phrase.starts_with("ticket ")
+        || phrase.starts_with("issue ")
+        || phrase.split_whitespace().next().is_some_and(issue_word)
+    {
         return None;
     }
     if phrase.starts_with("~/")
@@ -486,7 +487,7 @@ pub(super) mod tests {
             "user: Start Codex in the wrong folder to fix a hinge".into(),
             format!("butler: {ASK_DIR}"),
         ];
-        for preposition in ["on", "for"] {
+        for preposition in ["on", "for", "for ticket", "for issue"] {
             let text =
                 format!("Start Codex {preposition} PROJ-7 to fix a file in the source folder");
             assert_eq!(destination(&text, &turns, false), None);
@@ -496,11 +497,13 @@ pub(super) mod tests {
             destination("No, start it on ticket PROJ-7.", &turns, true),
             None
         );
-        let request = "Start Codex for me in the Toy Cart folder to fix the hinge";
-        assert_eq!(
-            destination(request, &turns, false),
-            Some(("Toy Cart", request.into()))
-        );
+        for preposition in ["for", "for me in", "for us in"] {
+            let request = format!("Start Codex {preposition} the Toy Cart folder to fix the hinge");
+            assert_eq!(
+                destination(&request, &turns, false),
+                Some(("Toy Cart", request.clone()))
+            );
+        }
         let fresh = "Start Claude in the Toy Cart folder to add wheels";
         assert_eq!(
             destination(fresh, &turns, false),
