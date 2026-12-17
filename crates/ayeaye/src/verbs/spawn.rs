@@ -138,7 +138,8 @@ pub(super) fn folder_reply(text: &str) -> Option<(&str, bool)> {
     .find_map(|prefix| lower.strip_prefix(prefix))
     .unwrap_or(&lower);
     if tail == lower
-        && !tail.contains('/')
+        && !tail.starts_with('/')
+        && !tail.starts_with("~/")
         && normalise(text)
             .iter()
             .any(|w| matches!(w.as_str(), "agent" | "codex" | "claude" | "pi"))

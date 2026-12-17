@@ -2178,11 +2178,13 @@ printf '%s\n' "/dev" "$root/dev" "$root/dev/ppu-toys"
         );
         assert!(ask["confirmations"].as_array().unwrap().is_empty());
         // The original request falls outside the router's short history.
-        for _ in 0..3 {
-            let miss = say_again(&f, "in the missing folder").await;
+        for missing in ["in the missing folder", "missing", "in the missing folder"] {
+            let miss = say_again(&f, missing).await;
             assert!(miss["confirmations"].as_array().unwrap().is_empty());
         }
+        let calls = fake.phrased().len();
         let card = say_again(&f, spoken).await;
+        assert_eq!(fake.phrased().len(), calls, "{spoken}");
         let title = card["confirmations"][0]["title"]
             .as_str()
             .unwrap_or_default();
