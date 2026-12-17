@@ -64,6 +64,12 @@ pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
     .min()
     .unwrap_or(rest.len());
     let phrase = rest[..end].trim_end_matches(['.', ' ']);
+    let mut words = phrase.split_whitespace();
+    let first = words.next();
+    let issue_prefix = matches!(first, Some("ticket" | "issue"));
+    if first.is_some_and(issue_word) || (issue_prefix && words.next().is_some_and(issue_word)) {
+        return None;
+    }
     for noun in ["directory", "folder", "repo"] {
         if let Some(name) = phrase.strip_suffix(&format!(" {noun}")) {
             return Some(&text[start..start + name.len()]);
@@ -72,15 +78,10 @@ pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
             return Some(&text[start + phrase.len() - name.len()..start + phrase.len()]);
         }
     }
-    if phrase.starts_with("ticket ")
-        || phrase.starts_with("issue ")
-        || phrase.split_whitespace().next().is_some_and(issue_word)
-    {
-        return None;
-    }
     if phrase.starts_with("~/")
         || phrase.starts_with('/')
         || (implicit
+            && !issue_prefix
             && ["agent", "codex", "claude"]
                 .contains(&before.split_whitespace().next_back().unwrap_or("")))
     {
@@ -488,10 +489,18 @@ pub(super) mod tests {
             format!("butler: {ASK_DIR}"),
         ];
         for preposition in ["on", "for", "for ticket", "for issue"] {
-            let text =
-                format!("Start Codex {preposition} PROJ-7 to fix a file in the source folder");
-            assert_eq!(destination(&text, &turns, false), None);
-            assert_eq!(destination(&text, &turns, true), None);
+            for task in ["to fix", "fixing"] {
+                let text =
+                    format!("Start Codex {preposition} PROJ-7 {task} a file in the source folder");
+                assert_eq!(destination(&text, &turns, false), None);
+                assert_eq!(destination(&text, &turns, true), None);
+            }
+        }
+        for implicit in [false, true] {
+            assert_eq!(
+                super::directory("start Codex in the ticket machine folder", implicit),
+                Some("ticket machine")
+            );
         }
         assert_eq!(
             destination("No, start it on ticket PROJ-7.", &turns, true),
