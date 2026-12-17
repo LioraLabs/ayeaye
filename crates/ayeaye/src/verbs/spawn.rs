@@ -36,15 +36,26 @@ fn propose<'a>(
 const DIRECTORY: &str = "directory";
 pub(super) const ASK_DIR: &str = "Which project directory should I start the agent in?";
 
+fn issue_word(word: &str) -> bool {
+    ayeaye_core::board::is_issue_key(word.trim_matches(|c: char| !c.is_alphanumeric()))
+}
+
 /// Keep the task (including numbers like "3D") out of the folder name.
 pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
     let lower = format!(" {}", text.to_ascii_lowercase());
     // Only the first destination can select the working directory. A later
     // "in the source folder" can be part of a task on an explicit issue.
-    let (before, rest) = [" in ", " inside ", " under ", " at ", " on ", " for "]
+    let (before, rest) = [" in ", " inside ", " under ", " at ", " on "]
         .iter()
         .filter_map(|prefix| lower.split_once(prefix))
         .min_by_key(|(before, _)| before.len())?;
+    if before
+        .split(" for ")
+        .skip(1)
+        .any(|after| after.split_whitespace().next().is_some_and(issue_word))
+    {
+        return None;
+    }
     let rest = rest.strip_prefix("the ").unwrap_or(rest);
     let start = text.len() - rest.len();
     let end = [
@@ -89,9 +100,7 @@ pub(crate) fn destination<'a>(
         && let Some(previous) = user.strip_prefix("user: ")
         && question.starts_with("butler: ")
         && question.ends_with('?')
-        && !text.split_whitespace().any(|w| {
-            ayeaye_core::board::is_issue_key(w.trim_matches(|c: char| !c.is_alphanumeric()))
-        })
+        && !text.split_whitespace().any(issue_word)
     {
         let words = normalise(text);
         let has = |choices: &[&str]| words.iter().any(|w| choices.contains(&w.as_str()));
@@ -486,6 +495,11 @@ pub(super) mod tests {
         assert_eq!(
             destination("No, start it on ticket PROJ-7.", &turns, true),
             None
+        );
+        let request = "Start Codex for me in the Toy Cart folder to fix the hinge";
+        assert_eq!(
+            destination(request, &turns, false),
+            Some(("Toy Cart", request.into()))
         );
         let fresh = "Start Claude in the Toy Cart folder to add wheels";
         assert_eq!(
