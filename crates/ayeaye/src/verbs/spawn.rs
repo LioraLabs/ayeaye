@@ -38,10 +38,10 @@ pub(super) const ASK_DIR: &str = "Which project directory should I start the age
 
 /// Keep the task (including numbers like "3D") out of the folder name.
 pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
-    let lower = text.to_ascii_lowercase();
+    let lower = format!(" {}", text.to_ascii_lowercase());
     // Only the first destination can select the working directory. A later
     // "in the source folder" can be part of a task on an explicit issue.
-    let (before, rest) = [" in ", " inside ", " under ", " at ", " on "]
+    let (before, rest) = [" in ", " inside ", " under ", " at ", " on ", " for "]
         .iter()
         .filter_map(|prefix| lower.split_once(prefix))
         .min_by_key(|(before, _)| before.len())?;
@@ -63,6 +63,9 @@ pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
             return Some(&text[start + phrase.len() - name.len()..start + phrase.len()]);
         }
     }
+    if ayeaye_core::board::is_issue_key(phrase) {
+        return None;
+    }
     if phrase.starts_with("~/")
         || phrase.starts_with('/')
         || (implicit
@@ -76,29 +79,39 @@ pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
 
 /// A correction can supply just the missing folder. Replace a mistaken name
 /// so the composer does not send the agent looking for the rejected folder.
-pub(super) fn destination<'a>(
+pub(crate) fn destination<'a>(
     text: &'a str,
     turns: &'a [String],
     unresolved: bool,
 ) -> Option<(&'a str, String)> {
-    if let Some(name) = directory(text, unresolved) {
-        return Some((name, text.into()));
+    let named = directory(text, unresolved);
+    if let [.., user, question] = turns
+        && let Some(previous) = user.strip_prefix("user: ")
+        && question.starts_with("butler: ")
+        && question.ends_with('?')
+        && !text.split_whitespace().any(|w| {
+            ayeaye_core::board::is_issue_key(w.trim_matches(|c: char| !c.is_alphanumeric()))
+        })
+    {
+        let words = normalise(text);
+        let has = |choices: &[&str]| words.iter().any(|w| choices.contains(&w.as_str()));
+        if named.is_none() && has(&["ticket", "issue"]) && has(&["no", "not", "nothing", "without"])
+        {
+            return Some((directory(previous, false)?, format!("{previous} {text}")));
+        }
+        // A fresh agent request supersedes the question. "Start it in …" answers it.
+        if question.ends_with(ASK_DIR)
+            && !has(&["agent", "codex", "claude", "pi", "ticket", "issue"])
+        {
+            let name = named.unwrap_or(text);
+            let request = match directory(previous, true) {
+                Some(old) if !old.is_empty() => previous.replacen(old, name, 1),
+                _ => format!("{previous} {text}"),
+            };
+            return Some((name, request));
+        }
     }
-    let [.., user, question] = turns else {
-        return None;
-    };
-    let previous = user.strip_prefix("user: ")?;
-    if question.ends_with(ASK_DIR) {
-        let request = match directory(previous, true) {
-            Some(old) if !old.is_empty() => previous.replacen(old, text, 1),
-            _ => format!("{previous} {text}"),
-        };
-        return Some((text, request));
-    }
-    if unresolved && question.starts_with("butler: ") && question.ends_with('?') {
-        return Some((directory(previous, false)?, format!("{previous} {text}")));
-    }
-    None
+    named.map(|name| (name, text.into()))
 }
 
 /// Only complete path components can match. A frequent parent or sibling
@@ -460,12 +473,24 @@ pub(super) mod tests {
 
     #[test]
     fn the_task_cannot_redirect_an_issue_spawn() {
+        let turns = [
+            "user: Start Codex in the wrong folder to fix a hinge".into(),
+            format!("butler: {ASK_DIR}"),
+        ];
+        for preposition in ["on", "for"] {
+            let text =
+                format!("Start Codex {preposition} PROJ-7 to fix a file in the source folder");
+            assert_eq!(destination(&text, &turns, false), None);
+            assert_eq!(destination(&text, &turns, true), None);
+        }
         assert_eq!(
-            super::directory(
-                "Start Codex on PROJ-7 to fix a file in the source folder",
-                false
-            ),
+            destination("No, start it on ticket PROJ-7.", &turns, true),
             None
+        );
+        let fresh = "Start Claude in the Toy Cart folder to add wheels";
+        assert_eq!(
+            destination(fresh, &turns, false),
+            Some(("Toy Cart", fresh.into()))
         );
         assert_eq!(
             super::directory("Spawn an agent in ~/toy-cart/revA to fix the shell", false),

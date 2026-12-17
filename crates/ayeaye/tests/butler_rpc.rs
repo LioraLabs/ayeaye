@@ -2031,7 +2031,7 @@ async fn shared_model_finds_a_spoken_directory_before_offering_unrelated_tickets
             ],
         ),
     ] {
-        fake.script(json!({"projects":projects,"first":{"intent":"spawn_agent","agent":"none"},"second":{"target":"none"},"reply":"Fix the printed shell by adding two notches and check its dimensions."}));
+        fake.script(json!({"projects":projects,"first":{"intent":"spawn_agent","agent":"none"},"second":{"target":"issue:PROJ-7"},"reply":"Fix the printed shell by adding two notches and check its dimensions."}));
         let answer = pipeline
             .answer(
                 text,
@@ -2040,6 +2040,7 @@ async fn shared_model_finds_a_spoken_directory_before_offering_unrelated_tickets
                 std::time::Instant::now() + Duration::from_secs(30),
             )
             .await;
+        assert!(answer.trace.shortlist.is_empty());
         let Some(ayeaye_core::confirm::Write::Spawn {
             dir: got,
             agent,
@@ -2112,15 +2113,20 @@ printf '%s\n' "$root/toy-cart" "$root/missing/revA" "$root/toy-cart/revA" "$root
         format!("user: {missing}"),
         format!("butler: {}", answer.reply),
     ];
-    let answer = pipeline
-        .answer("Toy Cart Rev A", &turns, None, deadline)
-        .await;
-    assert!(
-        matches!(answer.proposal, Some(ayeaye_core::confirm::Write::Spawn{dir,agent,..}) if std::path::Path::new(&dir)==cart && agent=="codex")
-    );
-    let calls = std::fs::read_to_string(root.join("phrase.jsonl")).unwrap();
-    assert!(!calls.contains("missing/revA"));
-    let composed = calls.lines().last().unwrap();
-    assert!(composed.contains("broken hinge") && !composed.contains("missing Rev A"));
+    for correction in [
+        "Toy Cart Rev A",
+        "in the Toy Cart Rev A folder",
+        "No, start it in the Toy Cart Rev A folder",
+    ] {
+        let answer = pipeline.answer(correction, &turns, None, deadline).await;
+        assert!(answer.trace.shortlist.is_empty());
+        assert!(
+            matches!(answer.proposal, Some(ayeaye_core::confirm::Write::Spawn{dir,agent,..}) if std::path::Path::new(&dir)==cart && agent=="codex")
+        );
+        let calls = std::fs::read_to_string(root.join("phrase.jsonl")).unwrap();
+        assert!(!calls.contains("missing/revA"));
+        let composed = calls.lines().last().unwrap();
+        assert!(composed.contains("broken hinge") && !composed.contains("missing Rev A"));
+    }
     f.close().await;
 }

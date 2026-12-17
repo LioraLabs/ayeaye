@@ -122,8 +122,8 @@ impl Router {
         };
         let kinds = intent(&intent_name).map_or(&[][..], |i| i.target_kinds);
         // Spoken folders are looked up locally, never picked from board tickets.
-        let folder =
-            intent_name == SPAWN_AGENT && crate::verbs::spawn::directory(text, false).is_some();
+        let folder = intent_name == SPAWN_AGENT
+            && crate::verbs::spawn::destination(text, context, false).is_some();
         let offered: Vec<&Target> = if kinds.is_empty() || folder {
             Vec::new()
         } else {
