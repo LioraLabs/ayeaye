@@ -2102,7 +2102,7 @@ printf '%s\n' "$root/toy-cart" "$root/missing/revA" "$root/toy-cart/revA" "$root
     assert!(
         matches!(chosen.proposal, Some(ayeaye_core::confirm::Write::Spawn{dir,..}) if std::path::Path::new(&dir)==other)
     );
-    let missing = "Start Codex in the missing Rev A directory to fix the broken hinge.";
+    let missing = "Start Codex in the Code directory to fix the broken hinge.";
     let answer = pipeline.answer(missing, &[], None, deadline).await;
     assert!(answer.proposal.is_none() && answer.reply.contains("Where should I start Codex"));
     let pending = answer.clarify.unwrap();
@@ -2125,7 +2125,10 @@ printf '%s\n' "$root/toy-cart" "$root/missing/revA" "$root/toy-cart/revA" "$root
         let calls = std::fs::read_to_string(root.join("phrase.jsonl")).unwrap();
         assert!(!calls.contains("missing/revA"));
         let composed = calls.lines().last().unwrap();
-        assert!(composed.contains("broken hinge") && !composed.contains("missing Rev A"));
+        assert!(
+            composed.contains("broken hinge")
+                && composed.contains("Codex in the Toy Cart Rev A directory")
+        );
     }
     f.close().await;
 }
@@ -2151,12 +2154,19 @@ printf '%s\n' "/dev" "$root/dev" "$root/dev/ppu-toys"
             bin: Some(root.clone()),
             ..Default::default()
         });
-    let f = Fixture::serve(root, Manager::route(pipeline, Limits::default())).await;
+    let manager = Manager::logged(
+        pipeline,
+        Limits::default(),
+        root.join("state/butler/turns.jsonl"),
+    );
+    let f = Fixture::serve(root, manager).await;
     let task = "Can we spawn a Codex agent to look at these in review tickets and maybe just clean up our Cliban in general?";
     let script = json!({"first":{"intent":"spawn_agent","agent":"codex"},"second":{"target":"none"},"reply":"Review the tickets in Cliban."});
     for (spoken, path) in [
         ("Just do it in the dev directory right on home.", &dev),
         ("Dev, dev.", &dev),
+        ("Dev dev", &dev),
+        ("In the folder PPU Toys", &toys),
         ("Just do it in ppu.toys, or ppu-toys.", &toys),
         ("PPU toys.", &toys),
     ] {
@@ -2187,14 +2197,16 @@ printf '%s\n' "/dev" "$root/dev" "$root/dev/ppu-toys"
         say_again(&f, "no").await;
     }
     say(&f, task).await;
-    let two = say_again(&f, "dev or ppu-toys").await;
-    assert!(two["confirmations"].as_array().unwrap().is_empty());
-    assert!(
-        last(&two)["text"]
-            .as_str()
-            .unwrap()
-            .contains("pick one folder")
-    );
+    for names in ["dev or ppu-toys", "~/dev/ppu.toys or ~/dev/ppu-toys"] {
+        let two = say_again(&f, names).await;
+        assert!(two["confirmations"].as_array().unwrap().is_empty());
+        assert!(
+            last(&two)["text"]
+                .as_str()
+                .unwrap()
+                .contains("pick one folder")
+        );
+    }
     let repeat = say_again(&f, "yes").await;
     assert!(
         !last(&repeat)["text"]
@@ -2213,5 +2225,16 @@ printf '%s\n' "/dev" "$root/dev" "$root/dev/ppu-toys"
             .unwrap()
             .contains("Claude")
     );
+    for topic in ["check on the servers", "is everything green"] {
+        fake.script(script.clone());
+        say(&f, task).await;
+        fake.script(json!({"first":{"intent":"fleet_health","agent":"none"},"second":{"target":"none"},"reply":"No hosts are available."}));
+        let fleet = say_again(&f, topic).await;
+        assert!(fleet["confirmations"].as_array().unwrap().is_empty());
+        assert_eq!(
+            fake.logged_turns().last().unwrap()["trace"]["intent"],
+            "fleet_health"
+        );
+    }
     f.close().await;
 }

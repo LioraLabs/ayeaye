@@ -40,7 +40,11 @@ fn issue_word(word: &str) -> bool {
 }
 
 /// Keep the task (including numbers like "3D") out of the folder name.
-pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
+fn directory(text: &str, implicit: bool) -> Option<&str> {
+    directory_span(text, implicit).map(|span| &text[span])
+}
+
+pub(super) fn directory_span(text: &str, implicit: bool) -> Option<std::ops::Range<usize>> {
     let lower = format!(" {}", text.to_ascii_lowercase());
     // Only the first destination can select the working directory. A later
     // "in the source folder" can be part of a task on an explicit issue.
@@ -71,10 +75,10 @@ pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
     }
     for noun in ["directory", "folder", "repo"] {
         if let Some(name) = phrase.strip_suffix(&format!(" {noun}")) {
-            return Some(&text[start..start + name.len()]);
+            return Some(start..start + name.len());
         }
         if let Some(name) = phrase.strip_prefix(&format!("{noun} ")) {
-            return Some(&text[start + phrase.len() - name.len()..start + phrase.len()]);
+            return Some(start + phrase.len() - name.len()..start + phrase.len());
         }
     }
     if phrase.starts_with("~/")
@@ -84,7 +88,7 @@ pub(crate) fn directory(text: &str, implicit: bool) -> Option<&str> {
             && ["agent", "codex", "claude"]
                 .contains(&before.split_whitespace().next_back().unwrap_or("")))
     {
-        return Some(&text[start..start + phrase.len()]);
+        return Some(start..start + phrase.len());
     }
     None
 }
@@ -112,8 +116,9 @@ pub(crate) fn destination<'a>(
     named.map(|name| (name, text.into()))
 }
 
-/// A reply to a pending folder question. Fresh requests go back to the router.
-pub(super) fn folder_reply(text: &str) -> Option<&str> {
+/// The folder name and whether the reply explicitly gave a directory or path.
+/// A bare name that matches nothing could be a change of subject.
+pub(super) fn folder_reply(text: &str) -> Option<(&str, bool)> {
     let text = text.trim().trim_end_matches(['.', '!']);
     let lower = text.to_ascii_lowercase();
     if text.contains('?') || text.split_whitespace().any(issue_word) {
@@ -133,29 +138,18 @@ pub(super) fn folder_reply(text: &str) -> Option<&str> {
     .find_map(|prefix| lower.strip_prefix(prefix))
     .unwrap_or(&lower);
     if tail == lower
-        && (matches!(
-            lower.split_whitespace().next()?,
-            "what"
-                | "which"
-                | "where"
-                | "who"
-                | "how"
-                | "show"
-                | "list"
-                | "tell"
-                | "brief"
-                | "start"
-                | "spawn"
-                | "cancel"
-                | "stop"
-                | "send"
-        ) || normalise(text)
+        && !tail.contains('/')
+        && normalise(text)
             .iter()
-            .any(|w| matches!(w.as_str(), "agent" | "codex" | "claude" | "pi")))
+            .any(|w| matches!(w.as_str(), "agent" | "codex" | "claude" | "pi"))
     {
         return None;
     }
     let tail = tail.strip_prefix("the ").unwrap_or(tail).trim_start();
+    let tail = ["directory ", "folder ", "repo "]
+        .iter()
+        .find_map(|prefix| tail.strip_prefix(prefix))
+        .unwrap_or(tail);
     let start = text.len() - tail.len();
     let tail = [
         " right on home",
@@ -175,11 +169,17 @@ pub(super) fn folder_reply(text: &str) -> Option<&str> {
         .split_once(',')
         .or_else(|| tail.split_once(" or "))
         .unwrap_or((tail, ""));
+    let first = text[start..start + first.len()].trim();
     let second = second.trim_start();
-    if !second.is_empty() && normal(second.strip_prefix("or ").unwrap_or(second)) != normal(first) {
-        return Some("");
+    let second = second.strip_prefix("or ").unwrap_or(second);
+    let second = &text[start + tail.len() - second.len()..start + tail.len()];
+    if !second.is_empty()
+        && first != second
+        && (first.contains('/') || second.contains('/') || normal(first) != normal(second))
+    {
+        return Some(("", true));
     }
-    Some(text[start..start + first.len()].trim())
+    Some((first, first != text || first.contains('/')))
 }
 
 /// Only complete path components can match. A frequent parent or sibling
@@ -218,11 +218,16 @@ pub(super) async fn directories(
     bin: Option<&std::path::Path>,
     checkouts: Option<&std::path::Path>,
     name: &str,
-) -> Result<Vec<Target>, String> {
+) -> Result<Vec<Target>, &'static str> {
     // The checkout root itself may not be a git project. In particular, "dev"
     // must not send an agent into the operating system's /dev.
     if let Some(root) = checkouts.and_then(|p| p.to_str()) {
-        let found = matching(std::iter::once(root), name);
+        // A repeated root name ("Dev dev") is one answer, not a nested path.
+        let root_name = name.split_once(' ').and_then(|(a, b)| {
+            (a.eq_ignore_ascii_case(b.trim()) && root.rsplit('/').next()?.eq_ignore_ascii_case(a))
+                .then_some(a)
+        });
+        let found = matching(std::iter::once(root), root_name.unwrap_or(name));
         if !found.is_empty() {
             return Ok(found);
         }
