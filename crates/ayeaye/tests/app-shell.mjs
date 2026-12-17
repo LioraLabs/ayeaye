@@ -137,6 +137,16 @@ try{
   assert.match(await report.innerText(),/PR merged/,'a review tap cannot acknowledge a merge that arrived under the finger');
   panes[1].tree.pr.state='open';
   await page.evaluate(()=>loadOverview());
+  await review.focus();
+  await page.keyboard.down('Space');
+  panes[1].tree.pr.state='merged';
+  await page.evaluate(()=>loadOverview());
+  await page.keyboard.up('Space');
+  await page.reload();
+  await page.locator('#homeSessions summary').first().waitFor();
+  assert.match(await report.innerText(),/PR merged/,'releasing Space cannot review a merge received during the keypress');
+  panes[1].tree.pr.state='open';
+  await page.evaluate(()=>loadOverview());
   const scope=page.getByLabel('Dashboard host');
   await scope.selectOption('desk');
   await report.getByText(/remote/).waitFor({state:'hidden'});
@@ -157,7 +167,8 @@ try{
   await page.evaluate(()=>loadOverview());
   assert.doesNotMatch(await report.innerText(),/remote|finished/i,'stale rows on a failed host are not changes');
   assert.match(await report.innerText(),/laptop.*offline/i);
-  await review.click();
+  await review.press('Space');
+  assert.doesNotMatch(await report.innerText(),/PR merged/);
   offline=true;
   await page.evaluate(()=>loadOverview());
   assert.equal(await review.isDisabled(),true);

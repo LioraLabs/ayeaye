@@ -1550,6 +1550,17 @@ function renderChanges(hub,hosts,agents,review=false){
   mark.disabled=!pending;
   mark.textContent=review && saved?'Reviewed':'Mark reviewed';
   mark.onclick=()=>renderChanges(hub,hosts,agents,true);
+  // Space activates on release. A redraw invalidates a press on the previous report.
+  let spaceDown=false;
+  mark.onkeydown=e=>{
+    if(e.repeat && (e.key===' ' || e.key==='Enter')) e.preventDefault();
+    else if(e.key===' ') spaceDown=true;
+  };
+  mark.onkeyup=e=>{
+    if(e.key!==' ') return;
+    if(!spaceDown) e.preventDefault();
+    spaceDown=false;
+  };
   const read=$('#readChanges');
   read.disabled=!online.length;
   if(read.disabled && appSection==='inbox') stopSpeech();
