@@ -2043,7 +2043,11 @@ async function loadPanes(){
       return;
     }
     const d = await r.json();
-    if(!d || !Array.isArray(d.panes)) return;
+    if(!r.ok || !Array.isArray(d?.panes)) return;
+    // A failed listing cannot tell us that the selected pane closed.
+    const host = sel?.split('/',1)[0];
+    if(host && d.error && sameHost(d.host, host)) return;
+    if(host && d.hosts?.some(h=>h.error && sameHost(h.host, host))) return;
     $('#host').textContent = d.host; connUI(true, 'live');
     panes = d.panes;
     // A selection that outlived its pane must not keep aiming the footer at
@@ -2200,22 +2204,23 @@ function syncTarget(){
 // Keep the terminal available while a fresh agent creates its transcript.
 let session = null, es = null, viewRequest = 0, pendingTranscript = false;
 
+let sessionRequest = 0;
+function threadId(data){ return data.thread_id ?? data.id; }
 async function loadSession(){
-  session = null;
-  $('#mTx').disabled = true;
-  if(!sel) return;
-  const pane = sel;
+  const pane = sel, request = ++sessionRequest;
+  if(mode!=='tx'){
+    session = null;
+    $('#mTx').disabled = true;
+  }
+  if(!pane) return;
   try{
     const r = await fetch('/api/session?pane='+encodeURIComponent(pane), {signal:AbortSignal.timeout(10000)});
     const d = await r.json();
-    if(sel !== pane) return;
-    if(d && d.kind){
-      session = d;
-      $('#mTx').disabled = false;
-    }else{
-      if(mode==='tx'){ setMode('term'); loadOut(); }
-    }
-  }catch(e){ /* leave the button disabled */ }
+    if(!r.ok || !d?.kind || sel!==pane || request!==sessionRequest) return;
+    session = d;
+    $('#mTx').disabled = false;
+    if(mode==='tx' && remoteVisible() && (!es || es.readyState===EventSource.CLOSED || txId!==threadId(d))) startStream();
+  }catch(e){ /* a failed lookup says nothing about a working stream */ }
 }
 
 function filePreviewState(result){
@@ -2448,20 +2453,27 @@ function clearTranscript(pane, id, missing){
   txPane = pane; txId = id; txBefore = null; txTotal = txMissing = missing;
   $('#txrows').replaceChildren();
   $('#older').hidden = !missing;
+  $('#older').disabled = false;
+  $('#older').textContent = 'Load earlier messages';
   $('#txnote').textContent = 'Loading conversation…';
 }
 
+async function historyPage(pane, id, before){
+  const r = await fetch('/api/history?'+new URLSearchParams({pane, before}), {signal:AbortSignal.timeout(20000)});
+  const page = await r.json();
+  if(!r.ok || threadId(page)!==id || !page.rows?.length) throw new Error();
+  return page.rows;
+}
+
 async function earlierMessages(){
-  const pane = sel, before = txBefore, button = $('#older');
+  const pane = sel, id = txId, before = txBefore, button = $('#older');
   if(!before || button.disabled || !txMissing) return;
   button.disabled = true; button.textContent = 'Loading…';
   try{
-    const r = await fetch('/api/history?'+new URLSearchParams({pane, before}), {signal:AbortSignal.timeout(20000)});
-    const page = await r.json();
-    if(sel!==pane || txBefore!==before || mode!=='tx') return;
-    if(!r.ok || page.id!==txId || !page.rows?.length) throw new Error();
+    const page = await historyPage(pane, id, before);
+    if(sel!==pane || txId!==id || txBefore!==before || mode!=='tx') return;
     const earlier = document.createDocumentFragment();
-    for(const row of page.rows){
+    for(const row of page){
       // Commands can only be run from the latest assistant message.
       if(row.fold!==undefined) txFold(earlier, row);
       else earlier.append(card({...row, commands:[]}));
@@ -2469,16 +2481,18 @@ async function earlierMessages(){
     }
     const rows = $('#txrows'), anchor = rows.firstElementChild;
     const top = anchor.getBoundingClientRect().top;
-    txBefore = page.rows[0].ref;
-    txMissing -= page.rows.length;
+    txBefore = page[0].ref;
+    txMissing -= page.length;
     button.hidden = txMissing<=0;
     $('#txnote').textContent = '';
     rows.prepend(earlier);
     $('#tx').scrollTop += anchor.getBoundingClientRect().top - top;
   }catch{
-    if(sel===pane && txBefore===before) $('#txnote').textContent = 'Could not load earlier messages. Tap to retry.';
+    if(sel===pane && txId===id && txBefore===before) $('#txnote').textContent = 'Could not load earlier messages. Tap to retry.';
   }finally{
-    button.disabled = false; button.textContent = 'Load earlier messages';
+    if(txPane===pane && txId===id){
+      button.disabled = false; button.textContent = 'Load earlier messages';
+    }
   }
 }
 $('#older').onclick = earlierMessages;
@@ -2487,25 +2501,54 @@ function startStream(){
   stopStream();
   if(!remoteVisible() || mode!=='tx' || !sel || !session) return;
   const pane = sel, rows = $('#txrows'), tx = $('#tx');
-  if(txPane!==pane || txId!==session.id) clearTranscript(pane, session.id, 0);
-  let skip = 0, loading = true, follow = !rows.childElementCount || pinned();
+  if(txPane!==pane || txId!==threadId(session)) clearTranscript(pane, threadId(session), 0);
+  let gap, skip = 0, loading = true, follow = !rows.childElementCount || pinned();
   const source = es = new EventSource('/api/stream?pane='+encodeURIComponent(pane));
   source.addEventListener('init', e=>{
     if(es!==source) return;
     const d = JSON.parse(e.data), start = d.total - d.shown;
+    sessionRequest++;
+    session = d;
     loading = true;
     follow = !rows.childElementCount || pinned();
-    if(txId!==d.id || txTotal<start || txTotal>d.total || !rows.childElementCount){
-      clearTranscript(pane, d.id, start);
+    if(txId!==threadId(d) || txTotal>d.total || !rows.childElementCount){
+      clearTranscript(pane, threadId(d), start);
       follow = true;
     }
     skip = txTotal - start;
+    gap = skip<0 ? {missing:-skip, rows:[]} : null;
   });
+  // A long sleep can leave a hole before the replay. Queue live rows until
+  // history fills it, abandoning the queue on a new init or pane change.
+  async function fillGap(pending){
+    let before = pending.rows[0].ref;
+    const pages = [];
+    try{
+      while(pending.missing>0){
+        const page = await historyPage(pane, txId, before);
+        if(es!==source || gap!==pending) return;
+        pages.push(page.slice(-pending.missing));
+        pending.missing -= page.length;
+        before = page[0].ref;
+      }
+    }catch{
+      if(es===source && gap===pending){ source.close(); reconnect(); }
+      return;
+    }
+    gap = null;
+    for(const page of pages.reverse()) page.forEach(appendRow);
+    pending.rows.forEach(appendRow);
+    if(pending.ready) ready();
+  }
   source.addEventListener('row', e=>{
     if(es!==source) return;
     if(skip>0){ skip--; return; }
-    const stick = !loading && pinned();
     const row = JSON.parse(e.data);
+    if(!gap) return appendRow(row);
+    if(gap.rows.push(row)===1) fillGap(gap);
+  });
+  function appendRow(row){
+    const stick = !loading && pinned();
     txBefore ||= row.ref;
     txTotal++;
     $('#txnote').textContent = '';
@@ -2514,24 +2557,25 @@ function startStream(){
     txDrops(row, rows);
     if(stick) tx.scrollTop = tx.scrollHeight;
     else if(!loading) $('#latest').textContent = '↓ New activity';
-  });
-  source.addEventListener('ready', ()=>{
+  }
+  source.addEventListener('ready', ready);
+  function ready(){
     if(es!==source) return;
+    if(gap){ gap.ready = true; return; }
     loading = false;
     if(follow) tx.scrollTop = tx.scrollHeight;
     $('#live').textContent = '● live'; $('#live').className = 'on';
     if(!rows.childElementCount) $('#txnote').textContent = 'No transcript yet';
     showLatest();
-  });
-  source.onerror = ()=>{
+  }
+  source.onerror = reconnect;
+  function reconnect(){
     if(es!==source) return;
     $('#live').textContent = '○ reconnecting'; $('#live').className='';
-    if(source.readyState===EventSource.CLOSED) setTimeout(async()=>{
-      if(es!==source) return;
-      await loadSession();
-      if(es===source && session) startStream();
+    if(source.readyState===EventSource.CLOSED) setTimeout(()=>{
+      if(es===source) loadSession();
     }, 3000);
-  };
+  }
 }
 
 // ---- sessions overview ----------------------------------------------------
@@ -2980,14 +3024,7 @@ async function loadOverview(){
   }
   if(request<overviewApplied) return;
   overviewApplied=request;
-  const previous = overviewCards.get(sel)?.agent_id;
   overviewCards = new Map(d.panes.map(p=>[p.id, p]));
-  const current = overviewCards.get(sel)?.agent_id;
-  if(mode==='tx' && previous && current && previous!==current){
-    stopStream();
-    clearTranscript(sel, null, 0);
-    loadSession().then(startStream);
-  }
   renderHome(d);
   if(appSection==='inbox' && Date.now()-readyAt > 30000) loadReady(); // the server rebuilds every card per call
   paneStates.clear(); d.panes.forEach(p=>paneStates.set(p.id, p.state));
@@ -4622,7 +4659,7 @@ if(location.pathname==='/message'){
 }else{
   loadKeys();
   updateFooter();
-  loadPanes().then(loadSession);
+  loadPanes().then(()=>{ if(!pendingTranscript && mode!=='tx') loadSession(); });
   setMode('ov');          // Keep Work's sessions view ready behind Butler home.
   renderShell();
   followLocation();
@@ -4631,13 +4668,8 @@ if(location.pathname==='/message'){
   setInterval(loadPanes, 10000);
   // Only poll the pane while it is the visible view.
   pollTimer = setInterval(()=>{ if(!busy && !rec && mode==='term' && !$('#remoteArea').hidden) loadOut(); }, 2000);
-  setInterval(async()=>{
-    if(mode!=='tx') return loadSession();
-    if(remoteVisible() && (!es || es.readyState===EventSource.CLOSED)){
-      await loadSession();
-      if(session) startStream();
-    }
-  }, 15000);
+  // /new can leave the old rollout pinging indefinitely.
+  setInterval(()=>{ if(!pendingTranscript && remoteVisible() && mode!=='ov') loadSession(); }, 15000);
 }
 document.addEventListener('visibilitychange', ()=>{
   // The sessions list redraws immediately too: it is the first thing on

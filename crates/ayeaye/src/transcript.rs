@@ -21,7 +21,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::mpsc;
 
 use ayeaye_core::json;
-use ayeaye_core::session::Kind;
+use ayeaye_core::session::{Kind, Session};
 use ayeaye_core::transcript;
 
 use crate::config::Settings;
@@ -83,7 +83,7 @@ pub async fn answer(
 
 /// Walk backwards from the first displayed row. Appends cannot shift this
 /// cursor, even when several rows came from the same Claude line.
-fn earlier(session: &ayeaye_core::session::Session, before: &str, limit: usize) -> Option<String> {
+fn earlier(session: &Session, before: &str, limit: usize) -> Option<String> {
     let (line, item) = transcript::reference(before)?;
     let data = std::fs::read(&session.path).ok()?;
     let lines: Vec<_> = data[..transcript::complete(&data)]
@@ -112,10 +112,7 @@ fn earlier(session: &ayeaye_core::session::Session, before: &str, limit: usize) 
         .map(|(line, item, row)| transcript::row_body(&row, line, item, fold.push(&row).as_ref()))
         .collect::<Vec<_>>()
         .join(",");
-    Some(format!(
-        r#"{{"id":{},"rows":[{rows}]}}"#,
-        json::string(&session.id)
-    ))
+    Some(format!(r#"{{{},"rows":[{rows}]}}"#, session.id_fields()))
 }
 
 /// The row a reference names, read out of the file, as the response body.
@@ -182,16 +179,9 @@ pub fn backlog_limit(env: impl Fn(&str) -> Option<String>) -> usize {
 /// `stream_transcript` takes `stop_after`: a test drives this against a file
 /// of its own, and a test that needed a wall-clock second per poll would
 /// never be run.
-pub fn frames(
-    kind: Kind,
-    id: String,
-    path: String,
-    backlog: usize,
-    poll: Duration,
-    stop_after: Option<u32>,
-) -> Frames {
+pub fn frames(session: Session, backlog: usize, poll: Duration, stop_after: Option<u32>) -> Frames {
     let (sender, receiver) = mpsc::channel(IN_FLIGHT);
-    tokio::spawn(tail(kind, id, path, backlog, poll, stop_after, sender));
+    tokio::spawn(tail(session, backlog, poll, stop_after, sender));
     Frames(receiver)
 }
 
@@ -229,9 +219,7 @@ impl Frames {
 /// the test harness's `stop_after` all end the task, the channel closes, and
 /// the body ends — which is what tells the browser to reconnect.
 async fn tail(
-    kind: Kind,
-    id: String,
-    path: String,
+    session: Session,
     backlog: usize,
     poll: Duration,
     stop_after: Option<u32>,
@@ -239,7 +227,8 @@ async fn tail(
 ) {
     // A long rollout can dwarf its visible tail. Keep just the requested
     // rows and do the initial parse off the async worker.
-    let file = path.clone();
+    let kind = session.kind;
+    let file = session.path.clone();
     let Ok(Ok((mut offset, mut next_line, mut fold, total, rows))) =
         tokio::task::spawn_blocking(move || {
             let mut reader = std::io::BufReader::new(std::fs::File::open(file)?);
@@ -275,7 +264,7 @@ async fn tail(
     };
     let shown = rows.len();
     if sender
-        .send(transcript::init_event(kind, &id, total, shown))
+        .send(transcript::init_event(&session, total, shown))
         .await
         .is_err()
     {
@@ -290,6 +279,7 @@ async fn tail(
         return;
     }
 
+    let path = session.path;
     let mut idle = 0;
     while stop_after.is_none_or(|limit| idle < limit) {
         // The sends below are what usually notice a hung-up client — but an
@@ -359,7 +349,7 @@ async fn read_from(path: &str, offset: usize, length: usize) -> Option<Vec<u8>> 
 #[cfg(test)]
 mod tests {
     use super::{Frames, backlog_limit, frames, one_row};
-    use ayeaye_core::session::Kind;
+    use ayeaye_core::session::{Kind, Session};
     use ayeaye_core::transcript::PING;
     use std::fs;
     use std::io::Write;
@@ -402,9 +392,7 @@ mod tests {
     /// A tail over this file, polling fast enough for a test to watch.
     fn tailing(file: &File, backlog: usize, stop_after: Option<u32>) -> Frames {
         frames(
-            Kind::Claude,
-            "0123abcd".to_string(),
-            file.path().to_string(),
+            Session::new(Kind::Claude, "0123abcd", file.path()),
             backlog,
             Duration::from_millis(10),
             stop_after,
@@ -576,9 +564,7 @@ mod tests {
         let file = File::holding("hangup", &format!("{}\n", user_line("one")));
         let (sender, mut receiver) = tokio::sync::mpsc::channel(super::IN_FLIGHT);
         let task = tokio::spawn(super::tail(
-            Kind::Claude,
-            "0123abcd".to_string(),
-            file.path().to_string(),
+            Session::new(Kind::Claude, "0123abcd", file.path()),
             200,
             Duration::from_millis(10),
             None,
@@ -601,9 +587,7 @@ mod tests {
     #[tokio::test]
     async fn a_missing_file_is_a_stream_that_ends() {
         let mut stream = frames(
-            Kind::Claude,
-            "0123abcd".to_string(),
-            "/nonexistent/transcript.jsonl".to_string(),
+            Session::new(Kind::Claude, "0123abcd", "/nonexistent/transcript.jsonl"),
             200,
             Duration::from_millis(10),
             None,

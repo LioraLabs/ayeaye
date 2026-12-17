@@ -21,7 +21,7 @@
 //! crashed on a field of the wrong shape this maps to no row instead.
 
 use crate::json::{self, Value};
-use crate::session::Kind;
+use crate::session::{Kind, Session};
 use crate::suggest;
 
 /// How many characters of one row the stream sends before clipping.
@@ -640,11 +640,11 @@ fn test_counts(text: &str) -> Option<(usize, usize)> {
 
 /// The `init` event: what the client is about to be shown, and how much of the
 /// whole that is, so it can say "showing the last N of M".
-pub fn init_event(kind: Kind, id: &str, total: usize, shown: usize) -> String {
+pub fn init_event(session: &Session, total: usize, shown: usize) -> String {
     format!(
-        "event: init\ndata: {{\"kind\":{},\"id\":{},\"total\":{total},\"shown\":{shown}}}\n\n",
-        json::string(kind.as_str()),
-        json::string(id),
+        "event: init\ndata: {{\"kind\":{},{},\"total\":{total},\"shown\":{shown}}}\n\n",
+        json::string(session.kind.as_str()),
+        session.id_fields(),
     )
 }
 
@@ -713,7 +713,7 @@ mod tests {
         ASSISTANT_ROLE, BACKLOG, Fold, Folded, MAX_BLOCK, PING, Row, clip, complete, init_event,
         message_body, ready_event, reference, row_event, rows,
     };
-    use crate::session::Kind;
+    use crate::session::{Kind, Session};
 
     fn claude(line: &str) -> Vec<Row> {
         rows(line, Kind::Claude)
@@ -955,8 +955,12 @@ mod tests {
             "event: row\ndata: {\"cls\":\"user\",\"ts\":\"12:00:00\",\"label\":\"you\",\"text\":\"hi\",\"ref\":\"41:1\",\"clipped\":false}\n\n"
         );
         assert_eq!(
-            init_event(Kind::Codex, "0123abcd", 250, BACKLOG),
-            "event: init\ndata: {\"kind\":\"codex\",\"id\":\"0123abcd\",\"total\":250,\"shown\":200}\n\n"
+            init_event(
+                &Session::new(Kind::Codex, "0123abcd-dead", "/p"),
+                250,
+                BACKLOG
+            ),
+            "event: init\ndata: {\"kind\":\"codex\",\"id\":\"0123abcd\",\"thread_id\":\"0123abcd-dead\",\"total\":250,\"shown\":200}\n\n"
         );
         assert_eq!(ready_event(), "event: ready\ndata: {}\n\n");
         assert_eq!(PING, ": ping\n\n");

@@ -2,6 +2,7 @@
 // Real shipped DOM and HTTP requests; only network and microphone boundaries are replaced.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 const {chromium} = await import(process.env.AYEAYE_PLAYWRIGHT || 'playwright');
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -33,28 +34,40 @@ const dropsFixture=[
   {id:'d4',time:Math.floor(Date.now()/1000)-3600,title:'drop: clip',message:'git.gilbert.haus/cliban/cliban/pulls/61',click:null,host:'cachy-two',tuios:null,claude:null,agent:null},
   {id:'d5',time:Math.floor(Date.now()/1000)-7200,title:'drop: gone.png',message:'x',click:'javascript:alert(1)//gone.png',host:'laptop',tuios:'dead-window',claude:null,agent:null},
 ];
-let codexStreams=0;
+const oldThread='01abcdef-7777-7000-8888-000000000001', newThread='01abcdef-7777-7000-8888-000000000002';
+let thread=oldThread, total=40, paneFailure, sessionFailure=false, holdHistory=false, heldHistory;
+const identity=()=>({id:thread.slice(0,8),thread_id:thread});
+const replies=(start,end)=>Array.from({length:end-start},(_,i)=>({cls:'assistant',label:'codex',ts:'now',text:(thread===oldThread?'Reply ':'New ')+(i+start),ref:(i+start)+':0'}));
+// An open response keeps EventSource connected even after the pane changes threads.
+const streams=createServer((req,res)=>{
+  const event=(name,data)=>res.write('event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n');
+  res.writeHead(200,{'Content-Type':'text/event-stream'});
+  event('init',{kind:'codex',...identity(),total,shown:20});
+  for(const row of replies(total-20,total)) event('row',row);
+  event('ready',{});
+});
+await new Promise(resolve=>streams.listen(0,'127.0.0.1',resolve));
+const codexOrigin='http://127.0.0.1:'+streams.address().port;
 let ready=[], offline=false, partial=false, transcript=false, uploadFailure=true, rambleFailure=true, holdSend=false, heldSend;
 await page.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
-  if(url.origin!=='http://ayeaye.test')return route.abort();
+  if(url.origin!=='http://ayeaye.test' && url.origin!==codexOrigin)return route.abort();
   requests.push({path:url.pathname,query:url.search,body:req.postData(),method:req.method()});
   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:source});
   if(url.pathname==='/common.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(root+'/share/common.js','utf8')});
   if(url.pathname==='/board')return route.fulfill({contentType:'text/html',body:fs.readFileSync(root+'/share/board.html','utf8')});
   if(transcript==='codex'){
-    const id='01abcdef';
-    const replies = (start,end)=>Array.from({length:end-start},(_,i)=>({cls:'assistant',label:'codex',ts:'now',text:'Reply '+(i+start),ref:(i+start)+':0'}));
     const json = body=>route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
-    if(url.pathname==='/api/session') return json({kind:'codex',id});
+    if(url.pathname==='/api/session') return json(sessionFailure?{kind:null}:{kind:'codex',...identity()});
+    if(url.pathname==='/api/panes' && paneFailure) return json({panes:[],...paneFailure});
     if(url.pathname==='/api/pane') return json({more:!url.searchParams.has('history'),text:(url.searchParams.has('history')?'oldest line\n'.repeat(40):'')+'output\n'.repeat(500)});
-    if(url.pathname==='/api/history') return json({id,rows:replies(0,20)});
-    if(url.pathname==='/api/stream'){
-      const total=40+codexStreams++;
-      const event=(name,data)=>'event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n';
-      return route.fulfill({contentType:'text/event-stream',body:event('init',{kind:'codex',id,total,shown:20})
-        +replies(total-20,total).map(row=>event('row',row)).join('')+event('ready',{})});
+    if(url.pathname==='/api/history'){
+      const end=parseInt(url.searchParams.get('before'),10);
+      const page={...identity(),rows:replies(Math.max(0,end-20),end)};
+      if(holdHistory){heldHistory=()=>json(page);return;}
+      return json(page);
     }
+    if(url.pathname==='/api/stream') return route.continue();
   }
   if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: row\ndata: '+JSON.stringify({cls:'result',label:'result',ts:'12:00:01',fold:'1 call',text:'{"drops":["https://paste.gilbert.haus/not-a-drop.png"]}\nhttps://paste.gilbert.haus/shot.png'})+'\n\nevent: ready\ndata: {}\n\n'});
   if(url.pathname==='/api/send' && holdSend){heldSend=route;return;}
@@ -256,7 +269,8 @@ try{
   // returning phone receives the same tail plus a new message.
   await page.setViewportSize({width:375,height:812});
   transcript='codex';
-  await page.goto('http://ayeaye.test/?pane=desk%2Fone');
+  await page.clock.install();
+  await page.goto(codexOrigin+'/?pane=desk%2Fone');
   const tx = page.locator('#tx'), older = page.locator('#older'), latest = page.locator('#latest');
   await tx.getByText('Reply 39',{exact:true}).waitFor();
   await tx.evaluate(t=>t.scrollTop=0);
@@ -268,12 +282,53 @@ try{
   assert.ok(Math.abs((await anchor.boundingBox()).y-top)<2,'loading history keeps the same line under the finger');
   assert.equal(await older.isVisible(),false);
   assert.ok(requests.some(r=>r.path==='/api/history' && new URLSearchParams(r.query).get('before')==='20:0'));
+  total=41;
   await page.evaluate(()=>startStream());
   await tx.getByText('Reply 40',{exact:true}).waitFor();
   assert.equal(await tx.locator('.assistant').count(),41,'replayed rows only appear once');
   assert.ok(Math.abs((await anchor.boundingBox()).y-top)<2,'reconnect keeps the reader in history');
+  total=87;
+  await page.evaluate(()=>startStream());
+  await tx.getByText('Reply 86',{exact:true}).waitFor();
+  assert.deepEqual(await tx.locator('.assistant .md').allTextContents(),replies(0,total).map(r=>r.text),'a gap larger than a page is filled exactly once');
+  assert.ok(Math.abs((await anchor.boundingBox()).y-top)<2,'a nonoverlapping replay keeps the reader in history');
   await latest.click();
   await page.waitForFunction(()=>document.querySelector('#latest').hidden);
+  total=40;
+  await page.reload();
+  await tx.getByText('Reply 39',{exact:true}).waitFor();
+  const streamCount=()=>requests.filter(r=>r.path==='/api/stream').length;
+  const connected=streamCount();
+  for(paneFailure of [{host:'desk',error:'timeout'},{host:'hub',hosts:[{host:'desk',error:'timeout'}]}]){
+    await page.evaluate(()=>loadPanes());
+    assert.equal(await tx.isVisible(),true,'a failed pane listing cannot close the transcript');
+  }
+  paneFailure=null;
+  sessionFailure=true;
+  await page.evaluate(()=>loadSession());
+  sessionFailure=false;
+  await page.evaluate(()=>loadSession());
+  assert.equal(streamCount(),connected,'failed and unchanged lookups keep the working stream');
+  await tx.evaluate(t=>t.scrollTop=0);
+  holdHistory=true;
+  const loading=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/history');
+  await older.click();
+  await loading;
+  assert.equal(await page.evaluate(()=>es.readyState===EventSource.OPEN),true);
+  thread=newThread;
+  await page.clock.fastForward(15000);
+  await tx.getByText('New 39',{exact:true}).waitFor();
+  assert.equal(streamCount(),connected+1,'the session poll switches the live stream once');
+  holdHistory=false;
+  await heldHistory();
+  thread=oldThread;
+  await tx.evaluate(t=>t.scrollTop=0);
+  await older.click();
+  await page.locator('#txnote').filter({hasText:'Could not load earlier messages'}).waitFor();
+  thread=newThread;
+  assert.deepEqual(await tx.locator('.assistant .md').allTextContents(),replies(20,40).map(r=>r.text),'same prefix and cursor cannot leak delayed or mismatched history across threads');
+  await older.click();
+  await tx.getByText('New 0',{exact:true}).waitFor();
   await page.locator('#mTerm').click();
   const out = page.locator('#out');
   await out.getByRole('button',{name:'Load earlier output'}).waitFor();
@@ -425,4 +480,4 @@ try{
   await page.keyboard.press('Escape');
   assert.deepEqual(errors,[]);
   console.log('PASS: Inbox-first shell browser journeys completed.');
-}finally{await browser.close();}
+}finally{streams.close();await browser.close();}

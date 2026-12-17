@@ -52,6 +52,8 @@ pub struct Session {
     pub kind: Kind,
     /// The short id, as the panel shows it.
     pub id: String,
+    /// Codex UUIDv7 prefixes can repeat across consecutive threads in one pane.
+    thread_id: Option<String>,
     /// The transcript on disk: a claude `.jsonl` under its projects directory,
     /// or a codex rollout.
     pub path: String,
@@ -68,8 +70,18 @@ impl Session {
         Session {
             kind,
             id: id.chars().take(SHORT).collect(),
+            thread_id: (kind == Kind::Codex).then(|| id.to_string()),
             path: path.to_string(),
         }
+    }
+
+    /// Shared by the session lookup, stream and history page.
+    pub fn id_fields(&self) -> String {
+        let mut fields = format!(r#""id":{}"#, json::string(&self.id));
+        if let Some(thread) = &self.thread_id {
+            fields.push_str(&format!(r#","thread_id":{}"#, json::string(thread)));
+        }
+        fields
     }
 }
 
@@ -82,9 +94,9 @@ pub fn session_body(session: Option<&Session>) -> String {
     match session {
         None => "{\"kind\":null}".to_string(),
         Some(session) => format!(
-            "{{\"kind\":{},\"id\":{}}}",
+            "{{\"kind\":{},{}}}",
             json::string(session.kind.as_str()),
-            json::string(&session.id),
+            session.id_fields(),
         ),
     }
 }
@@ -134,7 +146,7 @@ mod tests {
         assert_eq!(session_body(None), r#"{"kind":null}"#);
         assert_eq!(
             session_body(Some(&Session::new(Kind::Codex, "0123abcd-dead", "/p"))),
-            r#"{"kind":"codex","id":"0123abcd"}"#
+            r#"{"kind":"codex","id":"0123abcd","thread_id":"0123abcd-dead"}"#
         );
     }
 }

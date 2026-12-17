@@ -2324,7 +2324,10 @@ async fn codex_uses_the_panes_thread_for_messages_history_and_one_submit() {
         ));
     }).await;
     let session = server.api(&format!("/api/session?pane={pane}")).await;
-    assert_eq!(session.body_text(), r#"{"kind":"codex","id":"01abcdef"}"#);
+    assert_eq!(
+        session.body_text(),
+        format!(r#"{{"kind":"codex","id":"01abcdef","thread_id":"{id}"}}"#)
+    );
     let message = server
         .api(&format!("/api/message?pane={pane}&ref=3:0"))
         .await;
@@ -2334,6 +2337,7 @@ async fn codex_uses_the_panes_thread_for_messages_history_and_one_submit() {
     assert_eq!(server.api(&history("207:1")).await.status, 404);
     let page = |answer: Answer| serde_json::from_slice::<serde_json::Value>(&answer.body).unwrap();
     let recent = page(server.api(&history("207:0")).await);
+    assert_eq!(recent["thread_id"], id);
     assert_eq!(recent["rows"].as_array().unwrap().len(), 200);
     assert_eq!(recent["rows"][199]["text"], "reply 203");
     let first = page(

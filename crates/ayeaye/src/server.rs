@@ -1004,13 +1004,6 @@ fn unreachable(hub: &crate::hub::Hub, name: String, why: String) -> serde_json::
 /// reason*, at 200 rather than 500. The panel polls this every couple of
 /// seconds and has to keep rendering; what it must never do is show an empty
 /// list that means "nothing needs you" when the truth is "I could not look".
-///
-/// **Nothing reads that field yet.** `share/app.html` checks only that `panes`
-/// is an array, so today the reason reaches the journal and no further; the
-/// panel learning to render it is a change to a file the Python daemon is still
-/// serving, and belongs to the ticket that retires that daemon. The field is
-/// here now because the alternative — adding it later — means every endpoint
-/// written in between decides for itself what a failure looks like.
 async fn panes(settings: &Settings, hub: &crate::hub::Hub) -> Response {
     let here = settings.peers.here().name();
     // The follower's snapshot when it has one: the panel polls this every couple of seconds.
@@ -1367,9 +1360,7 @@ async fn stream(settings: &Settings, query: &Query) -> Response {
         return json(StatusCode::NOT_FOUND, r#"{"kind":null}"#);
     };
     streaming(crate::transcript::frames(
-        found.kind,
-        found.id,
-        found.path,
+        found,
         crate::transcript::backlog_limit(|name| std::env::var(name).ok()),
         crate::transcript::POLL,
         None,
@@ -2682,9 +2673,11 @@ const esc=x=>x, msg=()=>{{}}, togglePicker=()=>{{}}, syncTarget=()=>calls.push([
     #[tokio::test]
     async fn the_stream_response_is_an_event_stream_with_no_length() {
         let frames = crate::transcript::frames(
-            ayeaye_core::session::Kind::Claude,
-            "0123abcd".to_string(),
-            "/nonexistent/transcript.jsonl".to_string(),
+            ayeaye_core::session::Session::new(
+                ayeaye_core::session::Kind::Claude,
+                "0123abcd",
+                "/nonexistent/transcript.jsonl",
+            ),
             200,
             Duration::from_millis(10),
             None,
