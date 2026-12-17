@@ -143,14 +143,14 @@ pub(super) struct Activity {
     blocked: Vec<String>,
 }
 
-pub(super) fn activity(json: &str) -> Activity {
+pub(super) fn activity(json: &str) -> Result<Activity, String> {
     let mut a = Activity {
         total: Counts::default(),
         projects: BTreeMap::new(),
         finished: vec![],
         blocked: vec![],
     };
-    for r in rows(json) {
+    for r in rows(json)? {
         let (from, to, _) = moved(r["message"].as_str().unwrap_or_default());
         let bump: fn(&mut Counts) = match r["kind"].as_str() {
             Some("completed") => |c| c.finished += 1,
@@ -169,12 +169,18 @@ pub(super) fn activity(json: &str) -> Activity {
             _ => {}
         }
     }
-    a
+    Ok(a)
 }
 
-fn rows(json: &str) -> Vec<Value> {
+fn rows(json: &str) -> Result<Vec<Value>, String> {
     json.lines()
-        .filter_map(|l| serde_json::from_str(l.trim()).ok())
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            serde_json::from_str::<Value>(line)
+                .ok()
+                .filter(|r| r["kind"].is_string())
+                .ok_or_else(|| "invalid activity row".into())
+        })
         .collect()
 }
 
@@ -183,8 +189,7 @@ fn field(r: &Value, k: &str) -> String {
 }
 
 /// Counts first, then per project, then the tickets that finished or blocked.
-fn board(json: &str, since: &str) -> String {
-    let a = activity(json);
+fn board(a: Activity, since: &str) -> String {
     let when = spoken_since(since);
     if a.total.is_empty() {
         return format!(
@@ -208,8 +213,7 @@ fn board(json: &str, since: &str) -> String {
 const MOVES: usize = 5;
 
 /// One ticket: its name, the newest log line as the news, then its latest moves.
-fn ticket(json: &str, tail: &str, since: &str) -> String {
-    let rows = rows(json);
+fn ticket(rows: &[Value], tail: &str, since: &str) -> String {
     let name = rows
         .iter()
         .find(|r| r["key"].is_string())
@@ -268,9 +272,9 @@ async fn changes(ctx: &Ctx, target: Option<&Target>) -> Result<String, String> {
     args.extend(["--since", &since, "--limit", "0", "--json"]);
     let json = ctx.cliban.run(&args).await?;
     Ok(if target.is_some_and(|t| t.kind == "issue") {
-        ticket(&json, tail, &since)
+        ticket(&rows(&json)?, tail, &since)
     } else {
-        board(&json, &since)
+        board(activity(&json)?, &since)
     })
 }
 
@@ -280,7 +284,7 @@ mod tests {
     use super::*;
 
     async fn argv(text: &str, target: Option<&Target>, name: &str) -> String {
-        let (cliban, log) = fakes::cliban(name, "echo changed");
+        let (cliban, log) = fakes::cliban(name, "true");
         let ctx = fakes::ctx(cliban, None, text);
         (VERB.run)(&ctx, target).await.unwrap();
         std::fs::read_to_string(log).unwrap().trim().to_string()

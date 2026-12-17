@@ -1449,6 +1449,13 @@ impl Pipeline {
         };
         let mut failed = failed.clone();
         merge(&mut failed, lifted);
+        // A draft can swap two valid counts. Speak the briefing's own first line.
+        if intent == needs_me::VERB.intent
+            && normalise(text).starts_with(&["brief".into(), "me".into()])
+        {
+            let lead = ayeaye_core::route::lead(brief.lines().next().unwrap_or_default());
+            return lead + &spoken(&failed);
+        }
         let left = deadline.saturating_duration_since(Instant::now());
         let drafted = if left < PHRASE_FLOOR {
             out.trace.phrase_error = Some(format!("skipped with {left:?} left"));

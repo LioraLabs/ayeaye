@@ -10,7 +10,7 @@ use ayeaye_core::route::{CHECKOUT, MILESTONE, Target, shortlist, spoken, unread}
 use ayeaye_core::session::status::State;
 use serde_json::Value;
 
-use super::agents::{agents, lineage};
+use super::agents::{lineage, reported_agents};
 use super::changes::spoken_note;
 use super::needs_me::{attention, in_review_lines};
 use super::recap::known_ticket;
@@ -165,7 +165,7 @@ fn agent_lines(ctx: &Ctx, overview: &Result<Value, String>, scope: &Scope) -> Ag
     let mut kinds: Vec<(String, usize)> = vec![];
     let mut lines = vec![];
     let mut waiting: Vec<(bool, u64, String)> = vec![];
-    for agent in agents(overview, Some(scope.target)) {
+    for agent in reported_agents(overview, Some(scope.target)) {
         let card = agent.card;
         let Some(kind) = card["kind"].as_str() else {
             continue;
@@ -206,7 +206,7 @@ fn agent_lines(ctx: &Ctx, overview: &Result<Value, String>, scope: &Scope) -> Ag
             );
         }
         lines.push(line);
-        if let Some(said) = attention(&label, card) {
+        if let Some(said) = attention(&label, &agent) {
             let blocked = agent.state == Some(State::Blocked);
             waiting.push((!blocked, agent.age.unwrap_or(u64::MAX), said));
         }
@@ -488,7 +488,7 @@ mod tests {
  echo '{"issue_count":9,"name":"Shipped","status":"completed","updated_at":"2026-10-06"}';;
 "milestone ls -p TOY --json") ;;
 "milestone show Public -p KITE --brief") printf '%s\n' 'Milestone Public in KITE, status open.' '8 issues: 1 in progress, 7 backlog.' 'In progress: KITE-82 Docs, updated 2m ago.' 'In review: KITE-5 Write the guide';;
-"issue ls -p KITE -s in-review --brief") echo 'In review: KITE-5 Write the guide';;
+"issue ls -p KITE -s in-review --json") echo '{"key":"KITE-5","title":"Write the guide"}';;
 "issue ls -p KITE -m Public --json") echo '{"key":"KITE-82","title":"Docs"}'; echo '{"key":"KITE-90","title":"Not in the brief"}';;
 "activity -p KITE -m Public --since 1d --limit 0 --brief") printf '%s\n' '1 change since 1d.' '9m ago, KITE-82 was completed: Docs only';;
 "activity -p KITE --since 1d --limit 0 --brief") printf '%s\n' '3 changes since 1d.' '6m ago, KITE-86: in-review → done: squashed.' '## Plan written.' '6m ago, KITE-86 was completed: Core depth';;
@@ -681,8 +681,13 @@ mod tests {
     #[tokio::test]
     async fn agents_waiting_on_you_come_blocked_first_then_most_recent_and_are_capped() {
         let card = |i: u32, state: &str, age: u32| {
+            let prompt = if state == "blocked" {
+                r#"{"question":"Q8?"}"#
+            } else {
+                "null"
+            };
             format!(
-                r#"{{"id":"h/%{i}","session":"kite","name":"w{i}","cmd":"node","kind":"claude","state":"{state}","age":{age},"prompt":{{"question":"Q{i}?"}}}}"#
+                r#"{{"id":"h/%{i}","session":"kite","name":"w{i}","cmd":"node","kind":"claude","state":"{state}","age":{age},"prompt":{prompt}}}"#
             )
         };
         let mut cards: Vec<String> = (1..=7).map(|i| card(i, "waiting", 700 - i * 10)).collect();
@@ -712,7 +717,7 @@ mod tests {
 case "$*" in
 "project show KITE --brief") printf '%s\n' 'Project KITE, kite.' '90 issues.'; reviews
  for i in $(seq 1 60); do echo "Blocked: KITE-1$i Stuck $i"; done; echo 'Newest change 2m ago: KITE-1, now done.';;
-"issue ls -p KITE -s in-review --brief") reviews;;
+"issue ls -p KITE -s in-review --json") for i in $(seq 1 10); do printf '{"key":"KITE-%s","title":"Thing %s"}\n' "$i" "$i"; done;;
 "activity -p KITE --since 1d --limit 0 --brief") echo '6m ago, KITE-86 was completed: Core depth';;
 *) exit 0;; esac"#,
         );

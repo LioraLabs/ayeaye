@@ -42,13 +42,12 @@ fn run<'a>(
 pub(crate) fn said(state: Option<State>) -> &'static str {
     match state {
         Some(State::Blocked) => "stopped on a question for you",
-        Some(s) if s.turn_is_yours() => "finished its turn and is waiting for you",
+        Some(State::Waiting) => "finished its turn and is waiting for you",
+        Some(State::Done) => "is done",
         Some(State::Working) => "is working",
         Some(State::Delegating) => "is waiting on agents of its own",
         Some(State::Toolbound) => "is waiting on its own background work",
         Some(State::Gone) => "is gone; its transcript can't be read",
-        // Taken by the guard above; named so a new state fails to compile here.
-        Some(State::Waiting | State::Done) => unreachable!("turn_is_yours"),
         None => "is in a state I don't know",
     }
 }
@@ -147,6 +146,21 @@ pub(crate) fn agents<'a>(overview: &'a Value, scope: Option<&Target>) -> Vec<Age
         .collect()
 }
 
+/// Inbox rules for reports only. Cleanup uses the original pane states.
+pub(super) fn reported_agents<'a>(overview: &'a Value, scope: Option<&Target>) -> Vec<Agent<'a>> {
+    let failed = unread_hosts(overview);
+    let mut found = agents(overview, scope);
+    found.retain_mut(|agent| {
+        let card = agent.card;
+        if card["prompt"].is_object() || card["tree"]["task"]["blocked"] == true {
+            agent.state = Some(State::Blocked);
+        }
+        let host = agent.id.split_once('/').map(|(host, _)| host);
+        card["session"] != "ayeaye-butler" && !super::offline(&failed).any(|h| Some(h) == host)
+    });
+    found
+}
+
 /// Agent panes in `scope` that are idle: waiting on the user (their turn is
 /// done) for at least `older_than` seconds, or gone. Blocked agents are left
 /// out: they stopped on a question, which is not the same as finished.
@@ -168,7 +182,7 @@ pub(crate) fn idle<'a>(
 async fn agents_brief(ctx: &Ctx, scope: Option<&Target>) -> Result<String, String> {
     let app = ctx.app.as_ref().ok_or("no ayeaye to read panes from")?;
     let overview = app.get(OVERVIEW_PATH).await?;
-    let mut found = agents(&overview, scope);
+    let mut found = reported_agents(&overview, scope);
     let rank = |s: Option<State>| {
         s.and_then(|s| STATES.iter().position(|w| *w == s))
             .unwrap_or(STATES.len())
@@ -237,7 +251,7 @@ mod tests {
     const OVERVIEW: &str = r#"{"host":"archbtw","panes":[
         {"id":"archbtw/%12","session":"deadwood","name":"x","cmd":"node","kind":"codex","state":"waiting","age":7300},
         {"id":"archbtw/%3","session":"ayeaye","name":"x","cmd":"fish","kind":null,"state":null,"age":null},
-        {"id":"archbtw/%5","session":"ayeaye-butler","name":"x","cmd":"node","kind":"claude","state":"working","age":5,"last":"Wiring PROJ-4 in"},
+        {"id":"archbtw/%5","session":"ayeaye-build","name":"x","cmd":"node","kind":"claude","state":"working","age":5,"last":"Wiring PROJ-4 in"},
         {"id":"archbtw/%6","session":"ayeaye","name":"x","cmd":"node","kind":"claude","state":"gone","age":null},
         {"id":"workmac/%7","session":"loom","name":"x","cmd":"node","kind":"claude","state":"blocked","age":200}],
         "hosts":[{"host":"archbtw"},{"host":"workmac"},{"host":"mini","error":"timed out"}]}"#;
@@ -278,10 +292,25 @@ mod tests {
                 "Couldn't read panes on mini.",
                 "The claude agent x in loom session, on workmac stopped on a question for you, last active 3m ago",
                 "The codex agent x in deadwood session finished its turn and is waiting for you, last active 2h ago",
-                "The claude agent x in ayeaye-butler session is working, last active just now, on PROJ-4 (in-progress): Ship the thing",
+                "The claude agent x in ayeaye-build session is working, last active just now, on PROJ-4 (in-progress): Ship the thing",
                 "The claude agent x in ayeaye session is gone; its transcript can't be read",
             ],
             "{out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_completed_agent_is_done_and_butler_is_not_an_inbox_agent() {
+        let (cliban, _) = fakes::cliban("agents-done", "true");
+        let overview = r#"{"host":"desk","panes":[
+            {"id":"desk/1","session":"app","name":"reviewer","kind":"claude","state":"done"},
+            {"id":"desk/2","session":"ayeaye-butler","kind":"pi","state":"waiting"}]}"#;
+        let app = fake_daemon(vec![("/api/overview", overview.into())]).await;
+        let ctx = fakes::ctx(cliban, Some(app), "which agents are running");
+        let out = (VERB.run)(&ctx, None).await.unwrap();
+        assert_eq!(
+            out,
+            "1 agent: 1 done.\nThe claude agent reviewer in app session is done"
         );
     }
 
