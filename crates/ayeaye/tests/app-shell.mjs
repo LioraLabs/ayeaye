@@ -48,7 +48,7 @@ const streams=createServer((req,res)=>{
 });
 await new Promise(resolve=>streams.listen(0,'127.0.0.1',resolve));
 const codexOrigin='http://127.0.0.1:'+streams.address().port;
-let ready=[], offline=false, partial=false, transcript=false, uploadFailure=true, rambleFailure=true, holdSend=false, heldSend;
+let extraHosts=[], ready=[], offline=false, partial=false, transcript=false, uploadFailure=true, rambleFailure=true, holdSend=false, heldSend;
 await page.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
   if(url.origin!=='http://ayeaye.test' && url.origin!==codexOrigin)return route.abort();
@@ -74,7 +74,12 @@ await page.route('**/*',async route=>{
   let body={};
   if(url.pathname==='/api/overview'){
     if(offline)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'offline'})});
-    body={host:'desk',hosts:[{host:'desk'},...(partial?[{host:'laptop',error:'connection refused'}]:[])],panes,voice:true};
+    body={host:'desk',hosts:[{host:'desk'},...extraHosts,...(partial?[{host:'laptop',error:'connection refused'}]:[])],panes,voice:true};
+  }else if(url.pathname==='/api/kill'){
+    const id=JSON.parse(req.postData()).pane;
+    const i=panes.findIndex(p=>p.id===id);
+    if(i>=0) panes.splice(i,1);
+    body={ok:i>=0};
   }else if(url.pathname==='/api/ready')body={tickets:ready};
   else if(url.pathname==='/api/panes')body={host:'desk',panes};
   else if(url.pathname==='/api/session')body=transcript?{kind:'claude'}:{};
@@ -95,7 +100,7 @@ try{
   await page.goto('http://ayeaye.test/');
   assert.equal(await page.getByRole('button',{name:'Sections: Inbox',exact:true}).isVisible(),true,'the sections button is present');
   await page.getByRole('heading',{name:'Inbox',exact:true}).waitFor();
-  await page.getByRole('heading',{name:'Running',exact:true}).waitFor();
+  await page.locator('#homeSessions summary').filter({hasText:'desk'}).waitFor();
   assert.equal(await page.locator('#butlerHome').isVisible(),false,'Butler has its own page');
   await page.locator('#sessionCount').filter({hasText:'2'}).waitFor();
   await page.locator('#waitingCount').filter({hasText:'1'}).waitFor();
@@ -104,7 +109,41 @@ try{
   assert.equal(JSON.parse(fs.readFileSync(root+'/share/manifest.webmanifest','utf8')).theme_color,'#181616');
   const shots=process.env.AYEAYE_SCREENSHOTS;
   if(shots){fs.mkdirSync(shots,{recursive:true});await page.screenshot({path:shots+'/butler-home.png'});}
-  await page.locator('#needsMe .ib-open').click();
+  const touch=await page.context().newCDPSession(page);
+  async function swipeLeft(target){
+    await target.scrollIntoViewIfNeeded();
+    const {x,y,width,height}=await target.boundingBox();
+    const send=(type,dx)=>touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x+width*.8-dx,y:y+height/2}]});
+    await send('touchStart',0);
+    await send('touchMove',25);
+    await send('touchMove',88);
+    await page.waitForTimeout(160); // Settle the drag before lifting so Chromium does not treat it as a fling.
+    await send('touchEnd');
+  }
+  const home=page.locator('#homeSessions'), desk=home.locator('[data-host="desk"]');
+  const laptop=home.locator('[data-host="laptop"]');
+  extraHosts=[{host:'laptop'},{host:'spare'}];
+  panes.push({...panes[0],id:'laptop/one',tree:null,state:'done',last:'Finished tests'});
+  await page.evaluate(()=>loadOverview());
+  assert.deepEqual(await home.locator('.swipe').evaluateAll(rows=>rows.map(r=>r.dataset.pane)),['desk/one','desk/two','laptop/one']);
+  assert.equal(await home.locator('[data-host="spare"] p').textContent(),'No agents running');
+  await desk.locator('summary').click();
+  await swipeLeft(laptop.locator('.ib-open'));
+  await laptop.locator('.swipe.open').waitFor();
+  assert.equal(requests.some(r=>r.path==='/api/kill'),false);
+  panes.at(-1).last='Updated while open';
+  await page.evaluate(()=>loadOverview());
+  assert.equal(await desk.locator('.ib-open').first().isVisible(),false,'refresh keeps a host collapsed');
+  await laptop.locator('.open .kill').tap();
+  await laptop.getByText('No agents running').waitFor();
+  assert.deepEqual(requests.filter(r=>r.path==='/api/kill').map(r=>JSON.parse(r.body)),[{pane:'laptop/one'}]);
+  await desk.locator('summary').click();
+  await desk.locator('.ib-actions').first().tap();
+  await desk.locator('.open .ib-open').tap();
+  assert.equal(await home.locator('.open').count(),0,'tap closes reveal without opening a conversation');
+  extraHosts=[];
+  await page.evaluate(()=>loadOverview());
+  await page.locator('#homeSessions [data-pane="desk/one"] .ib-open').click();
   await page.getByLabel('Message ayeaye:shell').waitFor();
   assert.equal(await page.locator('#spaceAgents').getAttribute('aria-current'),'page');
   await page.locator('#draft').fill('first line\n\nsecond line');
@@ -190,15 +229,16 @@ try{
   offline=true;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.locator('#homeSummary').filter({hasText:'Overview unavailable'}).waitFor();
-  assert.equal(await page.locator('#needsMe .ib-card').count(),0,'offline must not retain actionable stale facts');
+  assert.equal(await page.locator('#homeSessions .ib-card').count(),0,'offline must not retain actionable stale facts');
   if(shots)await page.screenshot({path:shots+'/overview-unavailable.png'});
   offline=false;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
-  await page.locator('#needsMe .ib-card').waitFor();
+  await page.locator('#homeSessions .ib-card').first().waitFor();
   partial=true;
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
   await page.locator('#homeAvailability').filter({hasText:'Partial overview · laptop: connection refused'}).waitFor();
-  assert.equal(await page.locator('#sessionCount').textContent(),'2');
+  assert.equal(await page.locator('#sessionCount').textContent(),'2 agents');
+  assert.equal(await laptop.locator('.offline').textContent(),'Offline');
   partial=false;
   for(const viewport of [{width:320,height:568},{width:375,height:812},{width:812,height:375}]){
     await page.setViewportSize(viewport);
@@ -371,7 +411,18 @@ try{
   await page.getByRole('button',{name:'Start CLI-145',exact:true}).click();
   await page.waitForFunction(()=>/started CLI-145/.test(document.querySelector('#msg').textContent));
   assert.deepEqual(requests.filter(r=>r.path==='/api/start').map(r=>JSON.parse(r.body)),[{key:'CLI-145',dir:'/w/cliban'}]);
-  const ib=page.locator('#needsMe .ib-card').filter({hasText:'verifier'});
+  const ib=page.locator('#homeSessions .ib-card').filter({hasText:'verifier'});
+  assert.equal(await home.locator('.swipe').first().getAttribute('data-pane'),'desk/one');
+  assert.equal(await home.locator('.swipe').nth(1).getAttribute('data-pane'),'desk/w2','blocked worker before active sessions');
+  assert.match(await desk.locator('[data-pane="desk/w1"] .ib-crumb').textContent(),/2 workers/);
+  assert.match(await ib.locator('.ib-crumb').textContent(),/CLI-1 · ↳ orchestrator/);
+  if(shots){await page.evaluate(()=>document.querySelector('#inboxHome').scrollTop=0);await page.screenshot({path:shots+'/workers.png'});}
+  const answers=requests.filter(r=>r.path==='/api/answer').length;
+  await swipeLeft(ib.getByRole('button',{name:'Always allow gt pr create'}));
+  await home.locator('.open [aria-label="Always allow gt pr create"]').waitFor();
+  await ib.locator('.ib-open').tap();
+  assert.equal(await ib.locator('.armed').count(),0);
+  assert.equal(requests.filter(r=>r.path==='/api/answer').length,answers,'swiping a prompt does not answer it');
   await ib.getByRole('button',{name:'Allow once: Yes'}).click();
   await page.waitForFunction(()=>/sent 1/.test(document.querySelector('#msg').textContent));
   const ans=requests.filter(r=>r.path==='/api/answer').map(r=>JSON.parse(r.body)).at(-1);
@@ -390,7 +441,7 @@ try{
   await ib.getByRole('button',{name:/^Deny: No/}).click();
   await page.waitForFunction(n=>document.querySelector('#msg').textContent==='sent 3', null);
   assert.equal(requests.filter(r=>r.path==='/api/answer').length,sentBefore+2,'a tap denies');
-  assert.match(await ib.locator('.ib-who').textContent(),/verify/,'inbox card shows the task stage');
+  assert.match(await ib.locator('.ib-meta').textContent(),/verify/,'inbox card shows the task stage');
   await ib.locator('.ib-crumb').click();
   await page.locator('#ancestorSheet[open]').waitFor();
   assert.match(await page.locator('#ancestorSheet').textContent(),/orchestrator[\s\S]*wave 1[\s\S]*verifier[\s\S]*sibling: implementer/);

@@ -116,7 +116,13 @@ The sessions view derives live state from the agents and their panes—no agent
 plugin or check-in protocol required. Tap any session to move between its real
 terminal and a readable, live transcript.
 
-On the phone, **Send** submits a Codex message in one tap, including multiple
+On the phone, **Inbox** groups agents by host. Tap a host to collapse it, or
+use **All hosts** to filter. Agents waiting for input come first. Tap a name to
+open the conversation, or tap a worker count or parent name to see the tree.
+Swipe a row left or tap **⋯** to reveal **Kill**, then tap **Kill** to stop
+that pane. Tapping the row again closes the action.
+
+**Send** submits a Codex message in one tap, including multiple
 lines. **Insert text only** leaves it in the terminal for editing. Scroll to
 the top of **transcript** and tap **Load earlier messages** to keep reading.
 **↓ Latest** takes you back to the live conversation. If a new pane has no
@@ -377,7 +383,7 @@ Bounds: 16 KiB submitted text / 32 KiB JSON body, 128 retained messages and
 16 KiB per message, 16 submission receipts, and a confirmation lasts at most
 two minutes.
 
-The Butler dashboard and Work view share an **All hosts / host** filter. Pane
+Inbox and Work share an **All hosts / host** filter. Pane
 identities retain their host, including when a selection changes during a send.
 **Brief me** captures that scope and current raw observations, board rows,
 source links and read errors. The board is explicitly labelled with the daemon

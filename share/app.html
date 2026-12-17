@@ -223,7 +223,7 @@
   }
   /* Keyboard path to the same action: tabbing onto the hidden button slides
      the card aside just as a swipe would. */
-  .swipe:has(.kill:focus-visible) .card{transform:translateX(-84px)}
+  .swipe:has(.kill:focus-visible) > :last-child{transform:translateX(-84px)}
   .card{
     position:relative;border:1px solid var(--line);border-radius:var(--r-l);
     background:var(--panel2);padding:12px 14px;margin:0;cursor:pointer;
@@ -552,7 +552,7 @@
 
   /* Compact Kanagawa dashboard; controls keep their full touch targets. */
   body{background:var(--bg0)}
-  header{height:52px;padding:4px 16px;background:var(--bg0)}
+  header{position:relative;height:52px;padding:4px 16px;background:var(--bg0)}
   header .brand b{font-size:17px;letter-spacing:-.03em}
   #conn{border:0;background:none;padding:0;font-weight:400}
   #host{color:var(--muted);font-size:12px;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -585,47 +585,52 @@
   #inboxHome h1,#inboxHome h2{font-size:12px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
   #inboxHome .count{font:600 11px var(--mono);padding:0 6px;margin:0;border-radius:6px;background:var(--well);border:1px solid var(--line2)}
   #inboxHome .count:empty{display:none}
-  #inboxHome .count.hot{color:var(--orange);border-color:rgba(182,146,123,.5)}
   #inboxHome .section-heading>:last-child:not(h1):not(h2):not(.count){margin-left:auto}
-  #inboxHome select{min-height:32px;max-width:40%;font-size:12px;background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:8px}
+  #inboxHome select{min-height:44px;max-width:39%;padding:0 6px;font-size:13px;background:var(--panel2);color:var(--muted);border:1px solid var(--line);border-radius:8px}
   .ib-label{margin-left:auto;font:11px var(--mono);color:var(--faint);text-transform:none;letter-spacing:0;font-weight:400}
-  .ms .ib-label{margin-left:0}
-  #inboxHome .tk{color:var(--blue);font-family:var(--mono)}
-  #inboxHome .sep{color:var(--line2)}
-  .ib-card{border:1px solid var(--line);border-radius:var(--r-l);background:var(--panel2);padding:11px 12px;margin:0 0 8px}
-  .ib-card.blocked{border-color:rgba(182,146,123,.5);background:linear-gradient(180deg,rgba(182,146,123,.07),rgba(0,0,0,0) 55%) var(--panel);box-shadow:0 6px 24px rgba(0,0,0,.35),0 0 14px 1px rgba(182,146,123,.18)}
-  #inboxHome .ib-crumb{display:block;width:100%;min-height:0;padding:0;border:0;text-align:left;font:11px/1.4 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #inboxHome .ib-crumb:hover{background:none}
-  .ib-who{display:flex;align-items:center;gap:7px;margin-top:6px}
-  .ib-who b{font-size:15px}
-  .ib-who .age{margin-left:auto;font-size:11px;color:var(--orange)}
-  .ib-cmd{margin-top:6px;font:11.5px/1.5 var(--mono);color:var(--yellow);background:var(--well);border:1px solid var(--line);border-radius:9px;padding:7px 9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ib-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  #inboxHome .ib-btns button{min-height:42px;border:1px solid var(--line2);border-radius:10px;background:var(--panel);font-size:13px;padding:0 10px}
+  #inboxHome .section-heading:first-child{margin:0 0 12px}
+  #inboxHome #sessionCount{font-size:17px;font-weight:650;letter-spacing:-.02em}
+  #waitingCount{font-size:12px;color:var(--yellow)}
+  .ib-list{border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden;margin-bottom:12px}
+  #inboxHome .ib-list summary{background:var(--panel);border:0;gap:8px;padding:0 12px;font-weight:650;font-size:14px}
+  .ib-list summary::-webkit-details-marker{display:none}
+  .ib-list summary:after{content:"";width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 4px}
+  .ib-list[open] summary:after{transform:rotate(45deg) translateY(-2px)}
+  .ib-list summary svg{width:17px;height:17px;stroke:var(--blue);fill:none;stroke-width:1.7;flex:none}
+  .ib-list summary b,.ib-who b,.ib-meta,.ib-preview,#inboxHome .ib-crumb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ib-list summary span{margin-left:auto;flex:none;font:12px var(--mono);color:var(--muted)}
+  .ib-list summary .offline{color:var(--danger-text)}
+  .ib-list p{padding:0 12px;overflow-wrap:anywhere}
+  .ib-list .swipe{margin:0;border-top:1px solid var(--line);overflow:hidden}
+  #inboxHome .ib-list .kill{border-radius:0;background:var(--red)}
+  .ib-list :focus-visible{outline-offset:-3px}
+  .ib-card{position:relative;background:var(--panel2);touch-action:pan-y;transition:transform .18s var(--ease)}
+  .ib-card.attention{box-shadow:inset 3px 0 var(--yellow)}
+  #inboxHome .ib-open{display:block;width:100%;text-align:left;padding:10px 48px 10px 12px;border:0}
+  .ib-who{display:flex;align-items:center;gap:7px;line-height:1.35}
+  .ib-who b{font-size:15px;font-weight:600}
+  .ib-who .age{margin-left:auto;color:var(--muted);font:11px var(--mono);flex:none}
+  .ib-meta,.ib-preview{display:block;color:var(--muted);font-size:12px;margin:3px 0 0 19px}
+  .ib-meta strong{font-weight:550;color:var(--green)}
+  .attention .ib-meta strong,.attention .ib-preview{color:var(--yellow)}
+  .ib-preview{font-size:13px}
+  #inboxHome .ib-actions{position:absolute;right:0;top:0;width:44px;border:0;color:var(--muted);font-size:18px;padding:0}
+  .ib-foot{display:flex;align-items:center;gap:8px;padding:0 10px 0 30px;margin-top:-6px}
+  #inboxHome .ib-crumb{flex:1;min-width:0;border:0;text-align:left;color:var(--blue);font:12px var(--mono);padding:0}
+  .ib-card .typed{padding:0 12px 10px;margin:0}
+  #inboxHome .swipe.open .ib-open{padding-left:96px}
+  .ib-btns{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 12px;overflow-wrap:anywhere}
+  #inboxHome .ib-btns button{min-height:44px;border:1px solid var(--line2);border-radius:10px;background:var(--panel);font-size:13px;padding:0 10px}
   #inboxHome .ib-btns button.yes{flex:1;border-color:rgba(135,169,135,.45);background:rgba(135,169,135,.12);color:var(--green);font-weight:650}
   #inboxHome .ib-btns button.armed{border-color:rgba(214,168,98,.7);box-shadow:0 0 0 1px rgba(214,168,98,.4) inset}
   #inboxHome .ib-btns button.opt{display:flex;align-items:center;gap:6px;max-width:100%;text-align:left}
   .ib-btns .k{flex:none;min-width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:var(--well);border:1px solid var(--line2);color:var(--muted);font:11px var(--mono)}
-  .ib-foot{display:flex;gap:6px;margin-top:8px;align-items:center}
-  #inboxHome .ib-open{margin-left:auto;border:0;min-height:32px;padding:0;color:var(--faint);font:11px var(--mono)}
   .ib-rdy{display:flex;align-items:center;gap:8px;border:1px solid rgba(196,178,138,.35);border-radius:var(--r-m);background:var(--panel2);padding:9px 10px 9px 12px;margin:0 0 6px}
   .ib-rdy .ring{width:12px;height:12px;flex:none;color:var(--yellow)}
   .ib-rdy .t{flex:1;min-width:0}
   .ib-rdy .t b{font-size:13px}
-  .ib-rdy .sub,.ib-row .sub{font:10.5px var(--mono);color:var(--muted)}
+  .ib-rdy .sub{font:10.5px var(--mono);color:var(--muted)}
   #inboxHome .ib-rdy button{min-height:36px;border:1px solid rgba(196,178,138,.5);background:rgba(196,178,138,.1);color:var(--yellow);border-radius:9px;padding:0 12px;font-size:12.5px;font-weight:650}
-  .ib-list{border:1px solid var(--line);border-radius:var(--r-m);background:var(--panel2);overflow:hidden;margin:0 0 8px}
-  .ib-list .ms{display:flex;align-items:center;gap:7px;padding:8px 10px;background:var(--bg1);border-bottom:1px solid var(--line);font-size:12.5px;font-weight:650}
-  .ib-list .ms .pr{margin-left:auto;padding:3px 6px}
-  .ib-row{position:relative;display:flex;align-items:center;gap:9px;padding:5px 10px;min-height:44px;border-bottom:1px solid var(--line)}
-  .ib-row:last-child{border-bottom:0}
-  #inboxHome .ib-hit{position:absolute;inset:0;width:100%;min-height:0;border:0;border-radius:0;padding:0;background:none}
-  .ib-row .t{flex:1;min-width:0;display:flex;flex-direction:column}
-  .ib-row .t b{font-size:13px;font-weight:600}
-  .ib-row .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ib-row .pr{position:relative;z-index:1;padding:3px 6px;font-size:10.5px}
-  .ib-row .age{font-size:10.5px;color:var(--faint);flex:none}
-  .ib-row.dim b{color:var(--muted);font-weight:500}
   #inboxHome:not([hidden]){display:flex;flex-direction:column}
   #inboxHome>*{flex-shrink:0}
   #inboxBar{z-index:3;position:sticky;bottom:-24px;display:flex;margin-top:auto!important;gap:8px;margin:12px -16px -24px;padding:10px 16px 14px;background:var(--bg0);border-top:1px solid var(--line)}
@@ -866,7 +871,9 @@
   .dv-btns>[disabled]{opacity:.45}
   #workBoard{margin:8px 12px;border:1px solid var(--line);border-radius:8px;padding:0 10px}
   #workBoard summary,#crewPanel summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
-  #crewPanel summary{font-size:12px;color:var(--muted);list-style:none}
+  body:not(.remote-open) #crewPanel{display:none}
+  #crewPanel summary{min-width:44px;justify-content:center;font-size:13px;color:var(--blue);list-style:none}
+  @media(max-width:380px){body.remote-open header:has(#crewPanel:not([hidden])) .brand b{display:none}}
   #crewPanel summary::-webkit-details-marker{display:none}
   #crewPanel[open] summary{color:var(--fg)}
   #crewRows{position:absolute;left:12px;right:12px;top:100%;z-index:10;padding:4px 10px;
@@ -892,14 +899,14 @@
   <span id="conn"><span class="dot" id="dot"></span><span id="connlbl">connecting</span></span>
   <span class="spacer"></span>
   <span id="host">…</span>
+  <details id="crewPanel" hidden><summary>Crew</summary><div id="crewRows"></div></details>
   <button id="spacesOpen" type="button" popovertarget="spaces"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span class="sr">Sections: </span><span id="spacesLabel">Inbox</span></button>
 </header>
 <main id="inboxHome" class="shell-page">
-  <div class="section-heading"><h1 tabindex="-1">Inbox</h1><span id="waitingCount" class="count hot"></span><span id="homeSummary"></span><select data-work-scope aria-label="Dashboard host"><option value="">All hosts</option></select></div>
-  <div id="needsMe">Loading…</div>
+  <div class="section-heading"><h1 class="sr" tabindex="-1">Inbox</h1><span id="sessionCount"></span><span id="waitingCount"></span><select data-work-scope aria-label="Dashboard host"><option value="">All hosts</option></select></div>
+  <div id="homeSummary"></div>
+  <div id="homeSessions">Loading…</div>
   <section id="readySection" hidden><div class="section-heading"><h2>Ready</h2><span id="readyCount" class="count"></span></div><div id="readyList"></div></section>
-  <div class="section-heading"><h2>Running</h2><span id="sessionCount" class="count"></span><span class="ib-label">by milestone</span></div>
-  <div id="homeSessions"></div>
   <div class="section-heading"><span id="homeAvailability" role="status"></span><button id="homeRefresh" class="text-button" type="button">Refresh</button></div>
   <div id="inboxBar"><button id="inboxPlus" type="button" aria-label="New agent">+</button><button id="inboxTalk" type="button"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg>talk</button></div>
 </main>
@@ -955,7 +962,6 @@
     <button class="mode" id="mTerm">terminal</button>
     <button class="mode" id="mTx">transcript</button>
   </div>
-  <details id="crewPanel"><summary>crew</summary><div id="crewRows"></div></details>
   <select data-work-scope aria-label="Work host"><option value="">All hosts</option></select><a id="boardlink" href="/board">Open board ↗</a><a id="carlink" href="/?car=1">Car</a>
 </div>
 <div id="live" role="status"></div>
@@ -1123,6 +1129,8 @@ let dashboardScope='';
 function paneHost(p){return typeof p?.id==='string' && p.id.includes('/')?p.id.split('/',1)[0]:'Unknown host';}
 let overviewRequest=0, overviewApplied=0, homeContentKey='', dropsContentKey='';
 function renderShell(){
+  closeSwipe();
+  $('#crewPanel').open = false;
   const remote = appSection==='work';
   document.body.classList.toggle('remote-open',remote);
   $('#inboxHome').hidden = appSection!=='inbox';
@@ -1196,20 +1204,11 @@ function ibEl(tag, cls, text){
   if(text != null) e.textContent = text;
   return e;
 }
-const ibSel = p => p.state==='waiting' || p.state==='done' || p.state==='blocked';
+const needsInput = p => p.prompt || p.state==='waiting' || p.state==='blocked';
 const ibKind = p => p.model || p.kind || p.cmd || 'agent';
 const ibWhere = t => [t.project, t.milestone].filter(Boolean).join(' · ');
 // Ancestors come nearest first; the crumb and the sheet read oldest first.
 const ibLine = t => [...t.ancestors].reverse();
-function ibCrumbHtml(t){
-  const parts = [t.milestone || t.project].filter(Boolean).map(esc);
-  ibLine(t).forEach(k=>{
-    const c = overviewCards.get(k.id), tk = c?.tree?.ticket;
-    parts.push((tk ? `<span class="tk">${esc(tk)}</span> ` : '') + esc(agentName(c, k)));
-  });
-  if(t.ticket && !t.ancestors.length) parts.push(`<span class="tk">${esc(t.ticket)}</span>`);
-  return parts.length ? parts.join(' <span class="sep">›</span> ') + ' <span class="sep">›</span>' : '';
-}
 // One tap, one answer: the card's buttons go dead while answer() is in flight.
 function ibAnswer(card, p, prompt, o){
   const btns = [...card.querySelectorAll('.ib-btns button')];
@@ -1240,72 +1239,53 @@ function ibButtons(card, p){
     if(!b.onclick) b.onclick = ()=>ibAnswer(card, p, prompt, o);
     row.append(b);
   });
-  const more = ibEl('button', '', '⋯'); more.type = 'button'; more.setAttribute('aria-label', 'open agent'); more.onclick = ()=>openSource(p.id);
-  row.append(more);
   return row;
 }
-function inboxCard(p){
-  const t = p.tree, card = ibEl('div', 'ib-card'+(p.state==='blocked'?' blocked':'')); card.dataset.pane = p.id;
-  const crumb = ibEl('button', 'ib-crumb'); crumb.type = 'button'; crumb.dataset.f = p.id+'|crumb';
-  crumb.setAttribute('aria-label', 'show where '+agentName(p)+' sits');
-  crumb.innerHTML = ibCrumbHtml(t); crumb.hidden = !crumb.innerHTML; crumb.onclick = ()=>openSheet(p.id);
-  const who = ibEl('div', 'ib-who'); who.innerHTML = stateGlyph(p.state);
-  who.append(ibEl('b', '', agentName(p)), ibEl('span', 'badge', ibKind(p)),
-    ...(t.task?.stage ? [ibEl('span', '', '· '+t.task.stage)] : []), ibEl('span', 'age', (ago(p.age)||'').replace(' ago','')));
-  card.append(crumb, who);
-  const line = (p.prompt && (p.prompt.command || p.prompt.question)) || p.last || p.summary;
-  if(line) card.append(ibEl('div', 'ib-cmd', String(line).replace(/\s+/g, ' ')));
-  if(p.prompt) card.append(ibButtons(card, p));
-  const foot = ibEl('div', 'ib-foot'); foot.insertAdjacentHTML('beforeend', prChip(t.pr));
-  const open = ibEl('button', 'ib-open', 'open panel ›'); open.type = 'button'; open.dataset.f = p.id+'|open'; open.onclick = ()=>openSource(p.id);
-  foot.append(open); card.append(foot);
-  return card;
-}
-function ibRunningSub(p){
-  const t = p.tree, cards = [...overviewCards.values()].filter(c=>c.tree);
-  const kids = cards.filter(c=>c.tree.ancestors.some(k=>k.id===p.id));
-  const direct = kids.filter(c=>c.tree.parent?.id===p.id).length;
-  const stage = t.task?.stage;
-  let sub;
-  if(!t.parent) sub = ['root', ibKind(p), kids.length+' descendants'];
-  else{
-    const near = ibLine(t).at(-1), nc = overviewCards.get(near?.id);
-    sub = direct ? [agentName(nc, near), direct+(direct===1?' child':' children')]
-      : [ibLine(t).map(k=>{ const c = overviewCards.get(k.id); return (c?.tree?.ticket ? c.tree.ticket+' ' : '') + agentName(c, k); }).join(' › ')];
+function inboxCard(p, workers){
+  const t = p.tree, card = ibEl('div', 'ib-card'+(needsInput(p)?' attention':''));
+  const open = ibEl('button', 'ib-open'), who = ibEl('span', 'ib-who');
+  open.dataset.f = p.id+'|open';
+  who.innerHTML = stateGlyph(p.state);
+  who.append(ibEl('b', '', p.name || p.session), ibEl('span', 'age', ago(p.age).replace(' ago','')));
+  const meta = ibEl('span', 'ib-meta'), state = STATE_LABEL[p.state] || p.state;
+  if(state) meta.append(ibEl(needsInput(p) || ['working','delegating','toolbound'].includes(p.state) ? 'strong' : 'span', '', state), ' · ');
+  meta.append([ibKind(p), t?.task?.stage, p.session!==p.name && p.session].filter(Boolean).join(' · '));
+  open.append(who, meta);
+  const line = p.prompt?.command || p.prompt?.question || p.last || p.summary;
+  if(line) open.append(ibEl('span', 'ib-preview', String(line).replace(/\s+/g, ' ')));
+  const actions = ibEl('button', 'ib-actions', '⋯');
+  actions.setAttribute('aria-label', 'Show kill action for '+paneLabel(p));
+  actions.dataset.f = p.id+'|actions';
+  card.append(open, actions);
+  if(t && (t.parent || workers || t.ticket || t.pr)){
+    const foot = ibEl('div', 'ib-foot'), crumb = ibEl('button', 'ib-crumb');
+    const parent = t.parent && agentName(overviewCards.get(t.parent.id), t.parent);
+    crumb.textContent = [t.ticket, parent && '↳ '+parent, workers && workers+' worker'+(workers===1?'':'s')].filter(Boolean).join(' · ') || ibWhere(t) || 'Agent tree';
+    crumb.dataset.f = p.id+'|crumb';
+    crumb.onclick = ()=>openSheet(p.id);
+    foot.append(crumb); foot.insertAdjacentHTML('beforeend', prChip(t.pr)); card.append(foot);
   }
-  if(stage) sub.push(stage);
-  return sub.join(' · ');
+  if(p.prompt) card.append(ibButtons(card, p));
+  return swipeRow(p, card, open, actions);
 }
-function ibRunRow(p){
-  const t = p.tree, row = ibEl('div', 'ib-row'+(p.state==='done'||p.state==='gone'?' dim':'')); row.dataset.pane = p.id;
-  const hit = ibEl('button', 'ib-hit'); hit.type = 'button'; hit.dataset.f = p.id+'|hit';
-  hit.setAttribute('aria-label', 'open '+(t ? agentName(p)+(t.ticket?' '+t.ticket:'') : paneLabel(p))+(p.state?', '+(STATE_LABEL[p.state]||p.state):''));
-  hit.onclick = ()=>openSource(p.id);
-  const txt = ibEl('div', 't'), name = ibEl('b', '', t ? agentName(p) : paneLabel(p));
-  if(t?.ticket) name.insertAdjacentHTML('beforeend', ` <span class="tk">${esc(t.ticket)}</span>`);
-  txt.append(name, ibEl('span', 'sub', t ? ibRunningSub(p) : (p.kind||p.cmd||'shell')));
-  row.append(hit); row.insertAdjacentHTML('beforeend', stateGlyph(p.state)); row.append(txt);
-  if(t) row.insertAdjacentHTML('beforeend', prChip(t.pr));
-  row.append(ibEl('span', 'age', (ago(p.age)||'').replace(' ago','')));
-  return row;
-}
-function renderRunning(agents, into){
-  const groups = new Map();
-  agents.forEach(p=>{
-    const k = ibWhere(p.tree) || 'agents';
-    if(!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(p);
+function renderRunning(agents, hosts, into){
+  const collapsed = new Set([...into.querySelectorAll('details:not([open])')].map(g=>g.dataset.host));
+  const rank = p=>needsInput(p) ? 0 : ['done','gone','idle'].includes(p.state) ? 2 : 1;
+  const groups = hosts.map(h=>{
+    const list = agents.filter(p=>sameHost(paneHost(p),h.host)).sort((a,b)=>rank(a)-rank(b));
+    const group = ibEl('details', 'ib-list'), title = ibEl('summary');
+    group.dataset.host = h.host;
+    group.open = !collapsed.has(h.host);
+    title.dataset.f = 'host|'+h.host;
+    title.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M12 18v3m-5 0h10"/></svg>';
+    title.append(ibEl('b', '', h.host), ibEl('span', h.error?'offline':'', h.error?'Offline':list.length+' agent'+(list.length===1?'':'s')));
+    title.onclick = closeSwipe;
+    group.append(title);
+    if(h.error || !list.length) group.append(ibEl('p', '', h.error || 'No agents running'));
+    for(const p of list) group.append(inboxCard(p, list.filter(c=>c.tree?.parent?.id===p.id).length));
+    return group;
   });
-  [...groups].forEach(([name, list])=>{
-    const g = ibEl('div', 'ib-list'), h = ibEl('div', 'ms');
-    const [proj, ...ms] = name.split(' · ');
-    h.append(proj); if(ms.length) h.append(ibEl('span', 'ib-label', '· '+ms.join(' · ')));
-    const root = list.find(c=>c.tree && !c.tree.parent && c.tree.pr);
-    if(root) h.insertAdjacentHTML('beforeend', prChip(root.tree.pr));
-    g.append(h);
-    [...list].sort((x,y)=>(x.state==='done'||x.state==='gone')-(y.state==='done'||y.state==='gone')).forEach(p=>g.append(ibRunRow(p)));
-    into.append(g);
-  });
+  into.replaceChildren(...groups);
 }
 function renderReady(){
   const key = JSON.stringify([readyTickets, [...readyStarting]]);
@@ -1456,18 +1436,21 @@ $('#ancestorSheet').addEventListener('close', ()=>{ sheetId = null; });
 $('#inboxTalk').onclick = ()=>{ showSection('butler'); $('#voiceStart').click(); };
 $('#inboxPlus').onclick = ()=>{ showSection('work'); setMode('ov'); if(!$('#picker').classList.contains('show')) $('#newbtn').click(); };
 function renderHome(d, error=''){
-  const box=$('#needsMe'), sessions=$('#homeSessions');
+  const sessions=$('#homeSessions');
   $('#homeAvailability').className=error?'err':'';
   if(error){
-    homeContentKey='';box.textContent='Unavailable';sessions.replaceChildren();
+    homeContentKey='';closeSwipe();sessions.replaceChildren();
     $('#homeSummary').textContent='Overview unavailable';
     $('#waitingCount').textContent=$('#sessionCount').textContent='';
     $('#homeAvailability').textContent=error;
     return;
   }
-  const hosts=d.hosts||[{host:d.host}];
+  const hosts=[...(d.hosts||[{host:d.host}])];
+  for(const host of d.panes.map(paneHost)){
+    if(!hosts.some(h=>sameHost(h.host,host))) hosts.push({host});
+  }
   document.querySelectorAll('[data-work-scope]').forEach(select=>{
-    const keys=[...new Set([...hosts.map(h=>h.host),...d.panes.map(paneHost)].filter(Boolean))];
+    const keys=hosts.map(h=>h.host);
     if(dashboardScope && !keys.includes(dashboardScope))keys.push(dashboardScope);
     if(select.dataset.keys!==JSON.stringify(keys)){
       select.dataset.keys=JSON.stringify(keys);select.replaceChildren(new Option('All hosts',''),...keys.map(host=>new Option(host,host)));
@@ -1475,27 +1458,25 @@ function renderHome(d, error=''){
     select.value=dashboardScope;
   });
   const agents=d.panes.filter(p=>p.session!==BUTLER_SESSION && (!dashboardScope || sameHost(paneHost(p),dashboardScope)));
-  const waiting=agents.filter(ibSel);
-  const hostErrors=(d.hosts||[]).filter(h=>h.error && (!dashboardScope || sameHost(h.host,dashboardScope)));
+  const visible=hosts.filter(h=>!dashboardScope || sameHost(h.host,dashboardScope));
+  const waiting=agents.filter(needsInput);
+  const hostErrors=visible.filter(h=>h.error);
   $('#homeSummary').textContent='';
-  $('#waitingCount').textContent=waiting.length;
-  $('#sessionCount').textContent=agents.length;
+  $('#waitingCount').textContent=waiting.length ? waiting.length+' waiting' : '';
+  $('#sessionCount').textContent=agents.length+(agents.length===1?' agent':' agents');
   $('#homeAvailability').textContent=hostErrors.length
     ? 'Partial overview · '+hostErrors.map(h=>h.host+': '+h.error).join('; ')
     : 'Updated '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
   $('#homeAvailability').className=hostErrors.length?'err':'';
   // Ages show at their displayed grain, so the poll does not rebuild cards (and disarm "Always") every tick.
-  const key=JSON.stringify([agents.map(p=>({...p,age:ago(p.age)})),hostErrors]);
+  const key=JSON.stringify([agents.map(p=>({...p,age:ago(p.age)})),visible]);
   if(key===homeContentKey) return;
   // An armed "Always" or a deny note being typed outlives the poll.
-  if(box.querySelector('.armed') || [...box.querySelectorAll('.typed input')].includes(document.activeElement)){ homeContentKey=''; return; }
+  const editing=sessions.querySelector('.armed, .typed input:focus')?.closest('.swipe');
+  if(editing && agents.some(p=>p.id===editing.dataset.pane)){ homeContentKey=''; return; }
   homeContentKey=key;
   const focusKey=document.activeElement?.dataset?.f;
-  box.replaceChildren();sessions.replaceChildren();
-  if(!waiting.length) box.textContent=hostErrors.length?'Some hosts unavailable':'Nothing waiting';
-  waiting.forEach(p=>box.append(inboxCard(p)));
-  if(!agents.length) sessions.textContent='No sessions';
-  renderRunning(agents,sessions);
+  renderRunning(agents,visible,sessions);
   if(focusKey) [...document.querySelectorAll('#inboxHome [data-f]')].find(e=>e.dataset.f===focusKey)?.focus({preventScroll:true});
   if(sheetId && $('#ancestorSheet').open) renderSheet(sheetId);
 }
@@ -1885,7 +1866,7 @@ setInterval(()=>{
 // Real sources are rendered independently of model prose.
 let crewRequest=0, crewTarget=null;
 document.querySelectorAll('[data-work-scope]').forEach(select=>select.onchange=()=>{
-  dashboardScope=select.value;homeContentKey='';loadOverview();
+  closeSwipe(); dashboardScope=select.value;homeContentKey='';loadOverview();
 });
 async function workEvidence(){
   const response=await fetch('/api/work/context',{signal:AbortSignal.timeout(55000)});
@@ -1917,7 +1898,8 @@ async function loadCrew(){
   const request=++crewRequest,target=sel;crewTarget=target;
   const panel=$('#crewPanel'),box=$('#crewRows');
   panel.hidden=!target || mode==='ov';
-  if(panel.hidden || !panel.open) return;
+  if(panel.hidden) panel.open=false;
+  if(!panel.open) return;
   box.textContent='Loading…';
   try{
     const response=await fetch('/api/crew?pane='+encodeURIComponent(target),{signal:AbortSignal.timeout(15000)}),data=await response.json();
@@ -3018,14 +3000,15 @@ async function loadOverview(){
     d = await fetchOverview();
   }
   catch(e){
-    if(request<overviewApplied) return;
+    if(request<overviewApplied || swipeDrag) return;
     overviewApplied=request;
     if(typeof carLinkDown === 'function') carLinkDown();
     renderHome(null,e.message);ovError('Overview unavailable',e.message+' Retrying automatically.');return;
   }
-  if(request<overviewApplied) return;
+  if(request<overviewApplied || swipeDrag) return;
   overviewApplied=request;
   overviewCards = new Map(d.panes.map(p=>[p.id, p]));
+  if(swipeOpen && !overviewCards.has(swipeOpen)) closeSwipe();
   renderHome(d);
   if(appSection==='inbox' && Date.now()-readyAt > 30000) loadReady(); // the server rebuilds every card per call
   paneStates.clear(); d.panes.forEach(p=>paneStates.set(p.id, p.state));
@@ -3094,36 +3077,12 @@ async function loadOverview(){
     // the pane underneath it.
     el.querySelectorAll('a.tick, a.pr').forEach(a=>
       a.onclick = ev=> ev.stopPropagation());
-    const wrap = document.createElement('div');
-    wrap.className = 'swipe';
-    wrap.dataset.pane = p.id;
-    const kb = document.createElement('button');
-    kb.className = 'kill';
-    kb.textContent = 'kill';
-    kb.setAttribute('aria-label', 'kill ' + paneLabel(p));
-    kb.onclick = ()=> killPane(p.id, paneLabel(p));
-    wrap.appendChild(kb);
-    wrap.appendChild(el);
-    el.onclick = ()=>{
-      if(swipeDrag) return;
-      // An uncovered kill button means the tap is about the reveal, not the
-      // pane: put the card back rather than navigating under the thumb.
-      if(swipeOpen){ closeSwipe(); return; }
-      openSource(p.id);
-    };
     el.onkeydown = ev=>{
       if(ev.target===el && (ev.key==='Enter' || ev.key===' ')){
-        ev.preventDefault(); el.onclick();
+        ev.preventDefault(); el.click();
       }
     };
-    attachSwipe(wrap, el, p.id);
-    // The overview refreshes every few seconds; a reveal the user opened
-    // must survive the redraw or it would snap shut mid-decision.
-    if(swipeOpen === p.id){
-      wrap.classList.add('open');
-      el.style.transform = 'translateX(-84px)';
-    }
-      group.appendChild(wrap);
+    group.appendChild(swipeRow(p, el, el));
     });
     box.appendChild(group);
   });
@@ -3145,16 +3104,32 @@ let swipeOpen = null, swipeDrag = false;
 
 function closeSwipe(){
   swipeOpen = null;
-  document.querySelectorAll('#ovlist .swipe.open').forEach(w=>{
+  document.querySelectorAll('.swipe.open').forEach(w=>{
     w.classList.remove('open');
-    w.querySelector('.card').style.transform = '';
+    w.lastElementChild.style.transform = '';
   });
 }
 
 // touch-action:pan-y settles the gesture argument: the browser keeps vertical
 // scrolling and cancels our pointer stream, so anything still alive here is
 // horizontal by decree, not by guesswork.
-function attachSwipe(wrap, card, id){
+function swipeRow(p, card, open, actions){
+  const id = p.id, wrap = ibEl('div', 'swipe'), kill = ibEl('button', 'kill', 'kill');
+  wrap.dataset.pane = id;
+  kill.setAttribute('aria-label', 'Kill '+paneLabel(p)+' on '+paneHost(p));
+  kill.dataset.f = id+'|kill';
+  kill.onclick = async ()=>{
+    kill.disabled = true;
+    try{ await killPane(id, paneLabel(p)); }
+    finally{ kill.disabled = false; }
+  };
+  wrap.append(kill, card);
+  open.onclick = ()=>openSource(id);
+  if(actions) actions.onclick = ()=>settle(true);
+  if(swipeOpen===id){
+    wrap.classList.add('open');
+    card.style.transform = 'translateX(-84px)';
+  }
   let down = false, x0 = 0, start = 0;
   const place = px => { card.style.transform = px ? `translateX(${px}px)` : ''; };
   const settle = open => {
@@ -3163,7 +3138,7 @@ function attachSwipe(wrap, card, id){
     else { if(swipeOpen === id) swipeOpen = null; wrap.classList.remove('open'); place(0); }
   };
   card.addEventListener('pointerdown', ev=>{
-    if(ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if(!ev.isPrimary || ev.button !== 0 || ev.target.closest('input')) return;
     down = true; x0 = ev.clientX;
     start = wrap.classList.contains('open') ? -84 : 0;
   });
@@ -3193,8 +3168,12 @@ function attachSwipe(wrap, card, id){
   // A drag that started on a prompt-option button must not also answer the
   // prompt when the finger lifts over it.
   wrap.addEventListener('click', ev=>{
-    if(swipeDrag){ ev.stopPropagation(); ev.preventDefault(); }
+    if(swipeDrag || (swipeOpen && ev.target!==kill)){
+      ev.stopPropagation(); ev.preventDefault();
+      if(!swipeDrag) closeSwipe();
+    }
   }, true);
+  return wrap;
 }
 
 async function killPane(id, label){
@@ -3203,7 +3182,7 @@ async function killPane(id, label){
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify({pane: id})});
     const d = await r.json();
-    if(d.error) return msg(d.error, true);
+    if(!r.ok || d.error) return msg(d.error || 'Could not kill '+label, true);
     closeSwipe();
     // The dead pane may have been the footer's target.
     if(sel === id){ sel = null; syncTarget(); }

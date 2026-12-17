@@ -191,7 +191,7 @@ try{
   pollOffline=false;await page.locator('#chatPhase').getByText('idle',{exact:true}).waitFor();
   // Source hints add exact selected work only on request, never retarget the chat.
   await page.locator('#spacesOpen').click();await page.locator('#spaceInbox').click();
-  await page.locator('#needsMe .ib-open').click();await page.getByLabel('Message ayeaye:shell').waitFor();
+  await page.locator('#homeSessions [data-pane="desk/one"] .ib-open').click();await page.getByLabel('Message ayeaye:shell').waitFor();
   await page.locator('#draft').fill('pane draft');await page.locator('#spacesOpen').click();await page.locator('#spaceButler').click();
   await page.locator('#chatOptions summary').click();
   assert.match(await page.locator('#chatSource').textContent(),/ayeaye:shell · desk · desk\/one/);
@@ -264,7 +264,8 @@ try{
   await page.locator('#homeRefresh').click();
   await page.locator('#homeSessions [data-pane="laptop/one"]').waitFor();
   await page.getByLabel('Dashboard host',{exact:true}).selectOption('offline');
-  await page.getByText('Some hosts unavailable',{exact:true}).waitFor();
+  await page.locator('#homeSessions [data-host="offline"] .offline').waitFor();
+  await page.waitForFunction(()=>document.querySelectorAll('#homeSessions .ib-list').length===1);
   assert.match(await page.locator('#homeAvailability').innerText(),/offline: Peer unreachable/);
   await page.getByLabel('Dashboard host',{exact:true}).selectOption('laptop');
   await page.locator('#homeSessions [data-pane="laptop/one"]').waitFor();

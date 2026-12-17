@@ -2016,7 +2016,7 @@ if (JSON.stringify(groups) !== JSON.stringify([['Å/00000001-0000-0000-0000-0000
             &common[start..start + end]
         };
         let harness = format!(
-            r#"let overviewHost='', overviewHosts=[], overviewRequest=0, overviewApplied=0, pqSeq=0, agent='codex', sel=null, mode='ov', appSection='work', overviewCards=new Map(), paneStates=new Map();
+            r#"let swipeDrag=false, swipeOpen=null, overviewHost='', overviewHosts=[], overviewRequest=0, overviewApplied=0, pqSeq=0, agent='codex', sel=null, mode='ov', appSection='work', overviewCards=new Map(), paneStates=new Map();
 let panes=[], buttons=[];
 const elements={{
   phost: {{value:'', replaceChildren(...children){{this.children=children; this.value=children[0]?.value||'';}}}},
