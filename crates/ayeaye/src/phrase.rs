@@ -29,7 +29,7 @@ No markdown, no lists, no symbols.";
 pub struct Phraser {
     swap: Swap,
     model: String,
-    shared: bool,
+    pub(crate) shared: bool,
 }
 
 const COMPOSE: &str = "You write the opening message for a coding agent. \

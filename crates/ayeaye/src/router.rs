@@ -178,7 +178,7 @@ impl Router {
             let target = &second["target"];
             let unclear = intent_name == TELL_AGENT
                 && crate::verbs::tell::message(text)
-                    .is_some_and(|(_, who)| !clear_recipient(&who, targets, target, context));
+                    .is_some_and(|(_, who)| !clear_recipient(&who, targets, target));
             if target == NONE || unclear {
                 (
                     NONE.to_string(),
@@ -282,17 +282,16 @@ impl Router {
 }
 
 /// Check the recipient against all live panes, including those outside the
-/// shortlist. Follow-up pronouns use turn history.
-fn clear_recipient(who: &str, targets: &[Target], selected: &str, context: &[String]) -> bool {
+/// shortlist. Conversation history alone cannot identify a recipient.
+pub(crate) fn clear_recipient(who: &str, targets: &[Target], selected: &str) -> bool {
     let filler = [
         "a", "the", "my", "in", "on", "agent", "pane", "window", "session", "host", "to", "and",
         "message", "tell", "it", "that",
     ];
     let mut words = normalise(who);
-    let pronoun = words.iter().any(|w| w == "it" || w == "that");
     words.retain(|word| !filler.contains(&word.as_str()));
     if words.is_empty() {
-        return pronoun && !context.is_empty();
+        return false;
     }
     // The overview lists the local host first and omits it on local pane ids.
     let here = targets

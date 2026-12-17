@@ -336,6 +336,7 @@ fn pick(
     text: &str,
     turns: &[String],
     targets: &[Target],
+    shared: bool,
 ) -> Result<Option<Target>, Vec<Target>> {
     let kinds = kinds_of(name);
     if kinds.is_empty() {
@@ -365,6 +366,13 @@ fn pick(
     let Some(t) = resolve(name, arg, targets) else {
         return miss();
     };
+    if shared
+        && name == TELL_AGENT
+        && !super::tell::message(text)
+            .is_some_and(|(_, who)| crate::router::clear_recipient(&who, targets, &t.id))
+    {
+        return miss();
+    }
     match named.as_slice() {
         [(first, _)] if same(first, t) => Ok(Some(t.clone())),
         [(first, a), (_, b), ..] if same(first, t) && a - b >= MARGIN => Ok(Some(t.clone())),
@@ -402,13 +410,15 @@ pub async fn first_step(
                 None => Step::Reply(said.text),
             }
         }
-        Some((_, name, args)) if is_writer(name) => match pick(name, args, text, turns, targets) {
-            Ok(target) => Step::Write {
-                intent: name.clone(),
-                target: target.map(|t| t.id),
-            },
-            Err(_) => Step::Ask,
-        },
+        Some((_, name, args)) if is_writer(name) => {
+            match pick(name, args, text, turns, targets, phraser.shared) {
+                Ok(target) => Step::Write {
+                    intent: name.clone(),
+                    target: target.map(|t| t.id),
+                },
+                Err(_) => Step::Ask,
+            }
+        }
         Some((_, name, _)) if !is_read(name) => Step::Fallback(format!("it wanted {name}")),
         Some((_, name, args)) => Step::Read {
             intent: name.clone(),
@@ -475,7 +485,14 @@ pub async fn run(
                     return Err(format!("it wanted {name}"));
                 }
                 if is_writer(&name) {
-                    let picked = pick(&name, &args, &ctx.text, &ctx.turns, &ctx.targets);
+                    let picked = pick(
+                        &name,
+                        &args,
+                        &ctx.text,
+                        &ctx.turns,
+                        &ctx.targets,
+                        phraser.shared,
+                    );
                     let mut call = Call {
                         tool: name.clone(),
                         target: target_arg(&args).map(String::from),
@@ -601,7 +618,7 @@ mod tests {
 
     fn asked(name: &str, arg: &str, text: &str, turns: &[String]) -> Result<Option<String>, usize> {
         let args = json!({"target": arg});
-        pick(name, &args, text, turns, &places())
+        pick(name, &args, text, turns, &places(), false)
             .map(|t| t.map(|t| t.id))
             .map_err(|o| o.len())
     }
@@ -639,6 +656,7 @@ mod tests {
                 "I meant notes.",
                 &turns,
                 &t,
+                false,
             )
         };
         assert!(pick_in("checkout:notes").is_err());
@@ -675,6 +693,23 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_cannot_pick_a_recipient_from_the_message_body() {
+        let targets = [
+            Target::pane(None, "ocean", "", "7", "codex agent"),
+            Target::pane(None, "notes", "", "3", "claude agent"),
+        ];
+        let picked = pick(
+            TELL_AGENT,
+            &json!({"target":"pane:ocean:7"}),
+            "Tell it to test ocean",
+            &["user: How is notes?".into()],
+            &targets,
+            true,
+        );
+        assert!(picked.is_err(), "{picked:?}");
+    }
+
+    #[test]
     fn a_target_that_is_not_live_or_not_given_is_asked_about() {
         let turns = devnotes_turns();
         assert!(asked("tell_agent", "%1", "tell it to stop", &turns).is_err());
@@ -684,6 +719,7 @@ mod tests {
             "tell it to stop",
             &turns,
             &places(),
+            false,
         );
         assert!(none.is_err());
         // A writer with no target takes none, whatever the model passed.
@@ -693,6 +729,7 @@ mod tests {
             "note it",
             &turns,
             &places(),
+            false,
         );
         assert!(matches!(free, Ok(None)));
     }
@@ -706,7 +743,7 @@ mod tests {
         ];
         for junk in ["pane:_float_cook:1.1", "everything"] {
             let args = json!({"target": junk});
-            let got = pick("clean_up", &args, "the agents", &turns, &places());
+            let got = pick("clean_up", &args, "the agents", &turns, &places(), false);
             assert!(matches!(got, Ok(None)), "{junk}: {got:?}");
         }
         // A required target still asks.

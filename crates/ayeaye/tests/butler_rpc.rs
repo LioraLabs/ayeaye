@@ -1868,7 +1868,20 @@ async fn shared_model_asks_about_unclear_recipients_and_holds_the_exact_message(
     let manager = Manager::route(shared_pipeline(&fake), Limits::default());
     let f = Fixture::serve_settings(root, manager, settings).await;
     fake.script(json!({"first":{"intent":"tell_agent","agent":"none"}, "second":{"target":"pane:probe:9cf206ec-841c-4920-a020-a4c7305d5bd0"}}));
-    let v = say(&f, "Tell the agent to run tests").await;
+    say(&f, "Tell the parent in probe to check formatting").await;
+    fake.script(json!({"first":{"intent":"tell_agent","agent":"none"}, "second":{"target":"pane:probe:e9eea3f1-77e6-4d38-b8ba-b7e6b31c42c9"}}));
+    let v = say_again(&f, "Tell it to run tests").await;
+    assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
+    assert!(last(&v)["text"].as_str().unwrap().contains("or"), "{v}");
+    let v = say_again(&f, "the parent").await;
+    assert_eq!(
+        v["confirmations"][0]["title"], "Send to the claude agent parent in probe session",
+        "{v}"
+    );
+    assert_eq!(v["confirmations"][0]["message"], "run tests");
+
+    fake.script(json!({"first":{"intent":"tell_agent","agent":"none"}, "second":{"target":"pane:probe:9cf206ec-841c-4920-a020-a4c7305d5bd0"}}));
+    let v = say_again(&f, "Tell the agent to run tests").await;
     assert!(v["confirmations"].as_array().unwrap().is_empty(), "{v}");
     assert!(last(&v)["text"].as_str().unwrap().contains("or"), "{v}");
     let v = say_again(&f, "Tell the claude in ocean to run tests").await;
