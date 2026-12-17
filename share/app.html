@@ -111,8 +111,7 @@
   #target{min-width:0;margin-left:auto;color:var(--faint);font-size:11px;
           font-family:var(--mono);white-space:nowrap;overflow:hidden;
           text-overflow:ellipsis}
-  #live{flex:none;font-size:11px;color:var(--muted)}
-  #live.on{color:var(--green)}
+  #live{flex:none;font-size:12px;color:var(--muted);text-align:center;background:var(--panel2)}
 
   /* ---- terminal view ----------------------------------------------------- */
   /* pre, not pre-wrap: the pane is a grid the terminal already wrapped at its own
@@ -130,6 +129,11 @@
     -webkit-overflow-scrolling:touch;overflow-wrap:anywhere;
   }
   #tx.show{display:block}
+  .history-btn{display:block;margin:4px auto;padding:8px 16px;min-height:44px;
+    font:600 13px var(--sans);color:var(--blue);background:var(--panel);
+    border:1px solid var(--line2);border-radius:22px}
+  #latest{position:absolute;right:14px;bottom:8px;box-shadow:0 2px 10px #0006}
+  #remoteArea[data-mode=ov] #latest,#txask.show~#latest{display:none}
   #txnote{color:var(--muted);font-size:11.5px;margin:4px 2px 10px}
   .m{
     border:1px solid var(--line);border-left-width:3px;border-radius:var(--r-m);
@@ -729,7 +733,7 @@
   #chatError pre{white-space:pre-wrap;font:13px/1.5 var(--mono)}
   #chatNotice,#chatDelivery{font-size:12px;color:var(--muted);margin:4px 0}
   #chatSource{font-size:12px;color:var(--muted)}
-  #remoteArea{display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
+  #remoteArea{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden}
   /* One bar for Work: tabs, then the pane it is pointed at. Host scope,
      board and car only mean something on the sessions list. */
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -947,7 +951,6 @@
   <button class="back" id="mOv" type="button">‹ sessions</button>
   <button id="target" type="button"></button>
   <span id="targetPr"></span>
-  <span id="live"></span>
   <div class="tabs">
     <button class="mode" id="mTerm">terminal</button>
     <button class="mode" id="mTx">transcript</button>
@@ -955,6 +958,7 @@
   <details id="crewPanel"><summary>crew</summary><div id="crewRows"></div></details>
   <select data-work-scope aria-label="Work host"><option value="">All hosts</option></select><a id="boardlink" href="/board">Open board ↗</a><a id="carlink" href="/?car=1">Car</a>
 </div>
+<div id="live" role="status"></div>
 <div id="ov">
   <button id="newbtn">+ new agent</button>
   <div id="picker">
@@ -976,8 +980,9 @@
   </div>
 </div>
 <pre id="out">select a pane…</pre>
-<div id="tx"><div id="txnote"></div><div id="txrows"></div></div>
+<div id="tx"><button type="button" class="history-btn" id="older" hidden>Load earlier messages</button><div id="txnote" role="status"></div><div id="txrows"></div></div>
 <div id="txask"></div>
+<button type="button" class="history-btn" id="latest" hidden>↓ Latest</button>
 </section>
 
 <div class="file-modal" id="fileModal" role="dialog" aria-modal="true"
@@ -1149,15 +1154,22 @@ function showSection(next, push=true){
   const heading = next==='inbox' ? $('#inboxHome h1') : next==='butler' ? $('#butlerHome h1') : next==='drops' ? $('#dropsPage h1') : $('#workHeading h1');
   if(push) heading.focus({preventScroll:true});
 }
-function openSource(pane, push=true){
+function openSource(pane, push=true, view="tx"){
   endVoice();
   // A link (notification, reload) came from no list: ‹ stays on the sessions.
   if(push) enterFrom();
   appSection='work';
+  // A transcript open should not briefly resize the desktop terminal.
+  pendingTranscript = view==='tx';
   sel=pane; syncTarget(); renderShell(); setMode('term'); loadOut();
   if(push) history.pushState(null,'','#pane='+encodeURIComponent(pane));
+  const request = ++viewRequest;
   loadSession().then(()=>{
-    if(sel===pane && appSection==='work' && session) setMode('tx');
+    if(request!==viewRequest) return;
+    pendingTranscript = false;
+    if(view==='tx' && sel===pane && mode==='term' && appSection==='work'){
+      if(session) setMode('tx'); else autoFit();
+    }
   });
   $('#workHeading h1').focus({preventScroll:true});
 }
@@ -1386,7 +1398,7 @@ function renderSheet(id){
     const go = ibEl('div', 'go');
     [['terminal','term'],['transcript','tx']].forEach(([label, m])=>{
       const b = ibEl('button', '', label); b.type = 'button';
-      b.onclick = ()=>{ d.close(); openSource(id); setMode(m); };
+      b.onclick = ()=>{ d.close(); openSource(id, true, m); };
       go.append(b);
     });
     box.append(go);
@@ -2036,7 +2048,11 @@ async function loadPanes(){
     panes = d.panes;
     // A selection that outlived its pane must not keep aiming the footer at
     // a target TuiOS no longer has; fall through to the active pane instead.
-    if(sel && !panes.some(p=>p.id===sel)){ sel = null; msg('selected pane closed'); }
+    if(sel && !panes.some(p=>p.id===sel)){
+      sel = null;
+      if(mode!=='ov') setMode('ov');
+      msg('selected pane closed');
+    }
     if(!sel && panes.length){
       const candidates = panes.filter(p=>p.session!==BUTLER_SESSION);
       if(candidates.length) sel = (candidates.find(p=>p.active)||candidates[0]).id;
@@ -2181,10 +2197,8 @@ function syncTarget(){
 }
 
 // ---- transcript view ------------------------------------------------------
-// The pane is the source of truth for *what is happening now*; the transcript
-// is the readable record. Terminal stays the default because the JSONL lags a
-// live turn by a few seconds and shows no spinner.
-let session = null, es = null;
+// Keep the terminal available while a fresh agent creates its transcript.
+let session = null, es = null, viewRequest = 0, pendingTranscript = false;
 
 async function loadSession(){
   session = null;
@@ -2192,14 +2206,14 @@ async function loadSession(){
   if(!sel) return;
   const pane = sel;
   try{
-    const r = await fetch('/api/session?pane='+encodeURIComponent(pane));
+    const r = await fetch('/api/session?pane='+encodeURIComponent(pane), {signal:AbortSignal.timeout(10000)});
     const d = await r.json();
     if(sel !== pane) return;
     if(d && d.kind){
       session = d;
       $('#mTx').disabled = false;
     }else{
-      if(mode==='tx') setMode('term');
+      if(mode==='tx'){ setMode('term'); loadOut(); }
     }
   }catch(e){ /* leave the button disabled */ }
 }
@@ -2372,7 +2386,7 @@ async function runSuggested(ref, id, button){
 
 // A drop shows under the command that made it: `drop` prints its paste URL on a
 // line of its own, so the tile needs no fetch. The feed, when it has it, names it.
-function txDrops(row){
+function txDrops(row, rows){
   if(row.cls!=='result' || !row.text) return;
   const urls = [...new Set(String(row.text).split('\n').map(l=>l.trim()).filter(l=>/^https:\/\/paste\.gilbert\.haus\/[\w.~\/-]+$/.test(l)))];
   if(!urls.length) return;
@@ -2380,7 +2394,7 @@ function txDrops(row){
   const strip = document.createElement('div'); strip.className = 'txdrops';
   strip.innerHTML = list.map((d,i)=>`<button type="button" class="dtile" data-drop="${i}" aria-label="open drop ${esc(dropName(d))}">${dropThumb(d, true)}<span class="dn">${esc(dropName(d))}</span><span class="da">${esc(dropAge(d)||row.ts||'')}</span></button>`).join('');
   strip.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>openDropViewer(list, +b.dataset.drop));
-  $('#txrows').appendChild(strip);
+  rows.appendChild(strip);
   // Not in the feed yet: fetch it once, then put its real name and age on the tile.
   if(list.some(d=>!d.id)) loadDropsFeed().then(()=>list.forEach((d, i)=>{
     const known = !d.id && dropFeed.find(x=>x.click===d.click); if(!known) return;
@@ -2418,7 +2432,7 @@ document.addEventListener('keydown',ev=>{
 
 function pinned(){
   const t = $('#tx');
-  return t.scrollTop + t.clientHeight >= t.scrollHeight - 60;
+  return t.scrollTop + t.clientHeight >= t.scrollHeight - 30;
 }
 
 function stopStream(){
@@ -2427,36 +2441,97 @@ function stopStream(){
 }
 
 function remoteVisible(){ return !document.hidden && !carMode && !$('#remoteArea').hidden; }
+// File refs survive appends. Keep the same DOM (including open tool details)
+// when a phone wakes and the server replays a tail we already have.
+let txPane, txId, txBefore, txTotal = 0, txMissing = 0;
+function clearTranscript(pane, id, missing){
+  txPane = pane; txId = id; txBefore = null; txTotal = txMissing = missing;
+  $('#txrows').replaceChildren();
+  $('#older').hidden = !missing;
+  $('#txnote').textContent = 'Loading conversation…';
+}
+
+async function earlierMessages(){
+  const pane = sel, before = txBefore, button = $('#older');
+  if(!before || button.disabled || !txMissing) return;
+  button.disabled = true; button.textContent = 'Loading…';
+  try{
+    const r = await fetch('/api/history?'+new URLSearchParams({pane, before}), {signal:AbortSignal.timeout(20000)});
+    const page = await r.json();
+    if(sel!==pane || txBefore!==before || mode!=='tx') return;
+    if(!r.ok || page.id!==txId || !page.rows?.length) throw new Error();
+    const earlier = document.createDocumentFragment();
+    for(const row of page.rows){
+      // Commands can only be run from the latest assistant message.
+      if(row.fold!==undefined) txFold(earlier, row);
+      else earlier.append(card({...row, commands:[]}));
+      txDrops(row, earlier);
+    }
+    const rows = $('#txrows'), anchor = rows.firstElementChild;
+    const top = anchor.getBoundingClientRect().top;
+    txBefore = page.rows[0].ref;
+    txMissing -= page.rows.length;
+    button.hidden = txMissing<=0;
+    $('#txnote').textContent = '';
+    rows.prepend(earlier);
+    $('#tx').scrollTop += anchor.getBoundingClientRect().top - top;
+  }catch{
+    if(sel===pane && txBefore===before) $('#txnote').textContent = 'Could not load earlier messages. Tap to retry.';
+  }finally{
+    button.disabled = false; button.textContent = 'Load earlier messages';
+  }
+}
+$('#older').onclick = earlierMessages;
+
 function startStream(){
   stopStream();
-  if(!remoteVisible() || mode!=='tx') return;
-  $('#txrows').innerHTML = ''; $('#txnote').textContent = '';
-  if(!sel || !session) return;
-  es = new EventSource('/api/stream?pane='+encodeURIComponent(sel));
-
-  es.addEventListener('init', e=>{
-    const d = JSON.parse(e.data);
-    if(d.total > d.shown)
-      $('#txnote').textContent = `showing the last ${d.shown} of ${d.total} entries`;
+  if(!remoteVisible() || mode!=='tx' || !sel || !session) return;
+  const pane = sel, rows = $('#txrows'), tx = $('#tx');
+  if(txPane!==pane || txId!==session.id) clearTranscript(pane, session.id, 0);
+  let skip = 0, loading = true, follow = !rows.childElementCount || pinned();
+  const source = es = new EventSource('/api/stream?pane='+encodeURIComponent(pane));
+  source.addEventListener('init', e=>{
+    if(es!==source) return;
+    const d = JSON.parse(e.data), start = d.total - d.shown;
+    loading = true;
+    follow = !rows.childElementCount || pinned();
+    if(txId!==d.id || txTotal<start || txTotal>d.total || !rows.childElementCount){
+      clearTranscript(pane, d.id, start);
+      follow = true;
+    }
+    skip = txTotal - start;
   });
-  es.addEventListener('row', e=>{
-    // Only follow if already at the bottom, so scrolling back through
-    // history is not yanked away every time the agent does something.
-    const stick = pinned();
+  source.addEventListener('row', e=>{
+    if(es!==source) return;
+    if(skip>0){ skip--; return; }
+    const stick = !loading && pinned();
     const row = JSON.parse(e.data);
-    // Only the agent's last message offers its commands.
-    if(row.cls==='assistant') $('#txrows').querySelectorAll('.cmd').forEach(c=>c.remove());
-    if(row.fold !== undefined) txFold($('#txrows'), row); else $('#txrows').appendChild(card(row));
-    txDrops(row);
-    if(stick) $('#tx').scrollTop = $('#tx').scrollHeight;
+    txBefore ||= row.ref;
+    txTotal++;
+    $('#txnote').textContent = '';
+    if(row.cls==='assistant') rows.querySelectorAll('.cmd').forEach(c=>c.remove());
+    if(row.fold!==undefined) txFold(rows, row); else rows.appendChild(card(row));
+    txDrops(row, rows);
+    if(stick) tx.scrollTop = tx.scrollHeight;
+    else if(!loading) $('#latest').textContent = '↓ New activity';
   });
-  es.addEventListener('ready', ()=>{
-    $('#tx').scrollTop = $('#tx').scrollHeight;
+  source.addEventListener('ready', ()=>{
+    if(es!==source) return;
+    loading = false;
+    if(follow) tx.scrollTop = tx.scrollHeight;
     $('#live').textContent = '● live'; $('#live').className = 'on';
-    if(!$('#txrows').children.length && !$('#txnote').textContent)
-      $('#txnote').textContent = 'No transcript yet';
+    if(!rows.childElementCount) $('#txnote').textContent = 'No transcript yet';
+    showLatest();
   });
-  es.onerror = ()=>{ $('#live').textContent = '○ reconnecting'; $('#live').className=''; };
+  source.onerror = ()=>{
+    if(es!==source) return;
+    $('#live').textContent = '○ reconnecting'; $('#live').className='';
+    if(source.readyState===EventSource.CLOSED) setTimeout(async()=>{
+      if(es!==source) return;
+      await loadSession();
+      if(es===source && session) startStream();
+    }, 3000);
+  };
 }
 
 // ---- sessions overview ----------------------------------------------------
@@ -2905,7 +2980,14 @@ async function loadOverview(){
   }
   if(request<overviewApplied) return;
   overviewApplied=request;
+  const previous = overviewCards.get(sel)?.agent_id;
   overviewCards = new Map(d.panes.map(p=>[p.id, p]));
+  const current = overviewCards.get(sel)?.agent_id;
+  if(mode==='tx' && previous && current && previous!==current){
+    stopStream();
+    clearTranscript(sel, null, 0);
+    loadSession().then(startStream);
+  }
   renderHome(d);
   if(appSection==='inbox' && Date.now()-readyAt > 30000) loadReady(); // the server rebuilds every card per call
   paneStates.clear(); d.panes.forEach(p=>paneStates.set(p.id, p.state));
@@ -3261,6 +3343,7 @@ let mode = 'ov';
 function setMode(m){
   if(m==='tx' && !session) return;
   mode = m;
+  $('#latest').hidden = true;
   renderKeyboard();
   renderComposer();
   msg('');
@@ -3278,34 +3361,49 @@ function setMode(m){
 }
 
 // The poll refetches every 2s; /api/pane answers the whole screen as text.
-let outScreen = '', outPane = null;
-// The render is keyed on what it depends on -- pane, text, and whether the
-// ticket-link table had arrived yet -- so re-parsing hundreds of history
-// lines into spans happens only when a poll actually changed something,
-// scroll position included.
-let lastOutSig = null;
-async function loadOut(){
+let outPane = null, lastOutSig = null;
+async function loadOut(history=false){
   if(!sel) return;
-  const pane = sel;
+  const pane = sel, out = $('#out');
+  if(pane!==outPane){
+    outPane = pane; lastOutSig = null;
+    out.textContent = 'Loading terminal…';
+  }
   try{
-    if(sel !== outPane){
-      outPane = sel; outScreen = '';
-    }
-    const r = await fetch('/api/pane?id='+encodeURIComponent(sel));
+    const r = await fetch('/api/pane?id='+encodeURIComponent(pane)+(history?'&history=1':''));
     const d = await r.json();
-    if(sel !== pane || outPane !== pane) return;   // switched panes while this was in flight
-    const out = $('#out');
-    if(d.text !== undefined) outScreen = d.text;
-    const text = outScreen || '(empty)';
-    const outSig = (KEYS_RE?'k':'') + sel + '\n' + text;
-    if(outSig !== lastOutSig){
+    if(sel!==pane || outPane!==pane) return;
+    if(typeof d.text!=='string') throw new Error(d.error || 'Terminal unavailable');
+    const stuck = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
+    // Keep renewing the fit, but never overwrite scrollback being read.
+    if(!stuck && !history && lastOutSig!==null) return;
+    const text = d.text || '(empty)';
+    const outSig = (KEYS_RE?'k':'') + (d.more?'more:':'all:') + text;
+    if(history || outSig!==lastOutSig){
+      const fromBottom = out.scrollHeight - out.scrollTop;
       lastOutSig = outSig;
-      const stuck = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
       out.innerHTML = ansiHTML(text);
-      if(stuck) out.scrollTop = out.scrollHeight;
+      if(!history && d.more){
+        const more = document.createElement('button');
+        more.className = 'history-btn'; more.textContent = 'Load earlier output';
+        more.onclick = async()=>{ more.disabled = true; await loadOut(true); more.disabled = false; };
+        out.prepend(more);
+      }
+      out.scrollTop = stuck ? out.scrollHeight : Math.max(0, out.scrollHeight - fromBottom);
     }
-  }catch(e){}
+  }catch(e){ if(history && sel===pane) msg('Could not load earlier output. Try again.', true); }
 }
+
+function showLatest(){
+  const el = mode==='tx' ? $('#tx') : $('#out'), button = $('#latest');
+  button.hidden = mode==='ov' || el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+  if(button.hidden) button.textContent = '↓ Latest';
+}
+$('#latest').onclick = ()=>{
+  const el = mode==='tx' ? $('#tx') : $('#out');
+  el.scrollTop = el.scrollHeight;
+  if(mode==='term') loadOut();
+};
 
 // ---- fit ------------------------------------------------------------------
 // TuiOS keeps one grid per pane, so the only way to make it readable on a
@@ -3363,16 +3461,18 @@ function fitBody(){
   return {cols, rows, font: +font.toFixed(2)};
 }
 async function autoFit(){
-  if(!sel || mode!=='term' || $('#remoteArea').hidden || carMode) return;
+  if(!sel || pendingTranscript || mode!=='term' || $('#remoteArea').hidden || carMode) return;
   if(fitted && fitted!==sel) releaseFit();
-  const body = fitBody();
+  const pane = sel, body = fitBody();
   try{
     const r = await fetch('/api/resize', {method:'POST',
       headers:{'Content-Type':'application/json'},
       body: JSON.stringify({pane: sel, cols: body.cols, rows: body.rows})});
     const d = await r.json();
     if(d.error) return msg(d.error, true);
-    fitted = sel; lastFit = body;
+    if(sel!==pane) return;
+    fitted = pane; lastFit = body;
+    if(mode!=='term' || !remoteVisible()) return releaseFit();
     $('#out').style.fontSize = body.font + 'px';
     // The TUI needs a beat to repaint at the new size before we capture it.
     setTimeout(loadOut, 400);
@@ -4283,7 +4383,7 @@ async function doSend(withEnter){
       d.text = ''; d.revision++;
       if(sel===pane) $('#draft').value = '';
     }
-    if(sel===pane){ msg(withEnter ? 'Message sent' : 'Text inserted · press Enter to submit'); setTimeout(loadOut, 250); }
+    if(sel===pane){ msg(withEnter ? 'Message sent' : 'Text inserted · press Enter to submit'); if(mode==='term') setTimeout(loadOut, 250); }
   }catch(e){
     d.error = 'Could not confirm sending: '+e.message+'. Your draft is kept. Check the conversation before retrying.';
   }finally{
@@ -4407,7 +4507,7 @@ $('#sendEnter').onclick = () => doSend(true);
 $('#discard').onclick   = () => { clearDraft(); msg(''); };
 
 $('#mOv').onclick   = ()=>{ if(backTo==='work') setMode('ov'); else showSection(backTo); };
-$('#mTerm').onclick = ()=> setMode('term');
+$('#mTerm').onclick = ()=>{ viewRequest++; pendingTranscript = false; setMode('term'); loadOut(); };
 $('#mTx').onclick   = ()=> setMode('tx');
 // Ramble keeps the captured blob until a confirmed save, including retries.
 let rambling = null, rambleBlob = null, rambleBusy = false, rambleOpening = false;
@@ -4512,8 +4612,8 @@ window.addEventListener('resize', fitViewport);
 // the bottom. A pane that was showing its last line keeps showing it.
 for(const el of [$('#out'), $('#tx')]){
   let bottom = true;
-  el.addEventListener('scroll', ()=>{ bottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 30; }, {passive:true});
-  new ResizeObserver(()=>{ if(bottom) el.scrollTop = el.scrollHeight; }).observe(el);
+  el.addEventListener('scroll', ()=>{ bottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 30; showLatest(); }, {passive:true});
+  new ResizeObserver(()=>{ if(bottom) el.scrollTop = el.scrollHeight; showLatest(); }).observe(el);
 }
 fitViewport();
 
@@ -4531,7 +4631,13 @@ if(location.pathname==='/message'){
   setInterval(loadPanes, 10000);
   // Only poll the pane while it is the visible view.
   pollTimer = setInterval(()=>{ if(!busy && !rec && mode==='term' && !$('#remoteArea').hidden) loadOut(); }, 2000);
-  setInterval(()=>{ if(mode!=='tx') loadSession(); }, 15000);
+  setInterval(async()=>{
+    if(mode!=='tx') return loadSession();
+    if(remoteVisible() && (!es || es.readyState===EventSource.CLOSED)){
+      await loadSession();
+      if(session) startStream();
+    }
+  }, 15000);
 }
 document.addEventListener('visibilitychange', ()=>{
   // The sessions list redraws immediately too: it is the first thing on

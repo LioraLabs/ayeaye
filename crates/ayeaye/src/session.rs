@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use axum::http::StatusCode;
 
 use ayeaye_core::session::{Kind, Session, claude, session_body};
+use ayeaye_core::tuios::{self, Agent};
 
 use crate::config::Settings;
 
@@ -65,15 +66,37 @@ impl Agents {
         }
     }
 
-    /// The claude session with this id, from its transcript, on the blocking pool.
-    pub(crate) async fn claude_session(&self, id: &str) -> Option<Session> {
+    /// Resolve only the thread TuiOS identified, even when several share a cwd.
+    pub(crate) async fn session(&self, agent: &Agent) -> Option<Session> {
+        let kind = tuios::kind(agent)?;
+        let id = agent.agent_session_id.clone()?;
         let agents = self.clone();
-        let id = id.to_string();
         tokio::task::spawn_blocking(move || {
-            Some(Session::new(Kind::Claude, &id, &agents.transcript(&id)?))
+            let path = match kind {
+                Kind::Claude => agents.transcript(&id)?,
+                Kind::Codex => agents.rollout(&id)?,
+            };
+            Some(Session::new(kind, &id, &path))
         })
         .await
         .ok()?
+    }
+
+    /// Codex files rollouts under YYYY/MM/DD by start date, even after resume.
+    fn rollout(&self, id: &str) -> Option<String> {
+        if !tuios::is_window_id(id) {
+            return None;
+        }
+        let root = self.codex_sessions.canonicalize().ok()?;
+        let suffix = format!("-{id}.jsonl");
+        let path = walk(&root, 3, &|name| {
+            name.starts_with("rollout-") && name.ends_with(&suffix)
+        })
+        .into_iter()
+        .min()?
+        .canonicalize()
+        .ok()?;
+        (path.starts_with(root) && path.is_file()).then(|| path.to_string_lossy().into_owned())
     }
 
     /// The transcript file for one claude session id.
@@ -149,12 +172,7 @@ pub async fn resolve(settings: &Settings, qualified: &str) -> Option<Session> {
     else {
         return None;
     };
-    let agent = found.ok()??;
-    // shortcut: only claude-code; codex has no by-id rollout lookup yet, add one when TuiOS codex agents matter.
-    settings
-        .agents
-        .claude_session(ayeaye_core::tuios::claude_session_id(&agent)?)
-        .await
+    settings.agents.session(&found.ok()??).await
 }
 
 /// The first non-empty value of a query parameter.
@@ -236,36 +254,33 @@ mod tests {
 
     // A session with more than one matching file resolves to the same one
     // every time: the first by path.
-    #[tokio::test]
-    async fn a_session_with_two_matching_files_resolves_the_same_way_twice() {
+    #[test]
+    fn a_session_with_two_matching_files_resolves_the_same_way_twice() {
         let home = home("two-files");
         transcript(&home, "-dev-thing", &format!("{ID}.jsonl"));
         let first = transcript(&home, "-dev-other", &format!("{ID}-1.jsonl"));
         for _ in 0..5 {
-            let session = Agents::under(&home).claude_session(ID).await;
-            assert_eq!(session.expect("a session").path, first.to_string_lossy());
+            let session = Agents::under(&home).transcript(ID);
+            assert_eq!(session.expect("a session"), first.to_string_lossy());
         }
         let _ = fs::remove_dir_all(&home);
     }
 
     // The walk is fixed-depth: a transcript loose at the top of the projects
     // directory is not the session's.
-    #[tokio::test]
-    async fn the_walk_stops_at_the_depth_the_agents_file_at() {
+    #[test]
+    fn the_walk_stops_at_the_depth_the_agents_file_at() {
         let home = home("depth");
         let projects = home.join(".claude").join("projects");
         fs::create_dir_all(&projects).expect("a projects directory");
         fs::write(projects.join(format!("{ID}.jsonl")), "{}\n").expect("a loose transcript");
-        assert_eq!(Agents::under(&home).claude_session(ID).await, None);
+        assert_eq!(Agents::under(&home).transcript(ID), None);
         let _ = fs::remove_dir_all(&home);
     }
 
     // A home that is not there answers nothing, without an error.
-    #[tokio::test]
-    async fn a_home_with_nothing_in_it_answers_rather_than_fails() {
-        assert_eq!(
-            Agents::under("/nonexistent/home").claude_session(ID).await,
-            None
-        );
+    #[test]
+    fn a_home_with_nothing_in_it_answers_rather_than_fails() {
+        assert_eq!(Agents::under("/nonexistent/home").transcript(ID), None);
     }
 }

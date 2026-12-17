@@ -754,10 +754,19 @@ pub fn needs_input(agent: &Agent) -> bool {
     state(agent) == Some(State::Blocked)
 }
 
+/// The transcript format for this harness.
+pub fn kind(agent: &Agent) -> Option<Kind> {
+    match agent.harness.as_str() {
+        "claude-code" => Some(Kind::Claude),
+        "codex" => Some(Kind::Codex),
+        _ => None,
+    }
+}
+
 /// The claude session id behind this agent, when it is a claude-code agent
 /// that TuiOS has an id for.
 pub fn claude_session_id(agent: &Agent) -> Option<&str> {
-    (agent.harness == "claude-code")
+    (kind(agent) == Some(Kind::Claude))
         .then_some(agent.agent_session_id.as_deref())
         .flatten()
         .filter(|id| !id.is_empty())
@@ -778,14 +787,9 @@ pub fn pane(host: &HostName, agent: &Agent) -> Option<Pane> {
 /// The overview card for one TuiOS agent on this host, or `None` if its window
 /// id cannot be a pane id.
 pub fn card(host: &HostName, agent: &Agent) -> Option<Card> {
-    let kind = match agent.harness.as_str() {
-        "claude-code" => Some(Kind::Claude),
-        "codex" => Some(Kind::Codex),
-        _ => None,
-    };
     Some(Card {
         pane: pane(host, agent)?,
-        kind,
+        kind: kind(agent),
         agent_id: agent.agent_session_id.clone(),
         state: state(agent),
         age: None,

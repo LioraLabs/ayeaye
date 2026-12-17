@@ -64,9 +64,13 @@ pub fn whole(lines: &[String]) -> String {
     kept.join("\n")
 }
 
+/// Number of lines in a regular terminal poll.
+pub const POLL_LINES: usize = 500;
+
 /// The body `/api/pane` answers with.
-pub fn whole_body(text: &str) -> String {
-    format!("{{\"text\":{}}}", json::string(text))
+pub fn whole_body(text: &str, more: bool) -> String {
+    let extra = if more { r#","more":true"# } else { "" };
+    format!("{{\"text\":{}{extra}}}", json::string(text))
 }
 
 /// A live pane, as the panel needs it.
@@ -200,9 +204,10 @@ mod tests {
     // end it.
     #[test]
     fn the_whole_body_carries_the_text() {
-        assert_eq!(whole_body("hi\nthere"), r#"{"text":"hi\nthere"}"#);
+        assert_eq!(whole_body("x", true), r#"{"text":"x","more":true}"#);
+        assert_eq!(whole_body("hi\nthere", false), r#"{"text":"hi\nthere"}"#);
         assert_eq!(
-            whole_body("\u{1b}[31mred\""),
+            whole_body("\u{1b}[31mred\"", false),
             r#"{"text":"\u001b[31mred\""}"#
         );
     }

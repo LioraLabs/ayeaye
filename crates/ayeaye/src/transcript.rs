@@ -10,6 +10,8 @@
 //! session, and a read that stalls under a hung mount must cost its request
 //! rather than a runtime worker.
 
+use std::collections::VecDeque;
+use std::io::BufRead;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -25,8 +27,9 @@ use ayeaye_core::transcript;
 use crate::config::Settings;
 use crate::session;
 
-/// The endpoint this module answers on the plain-JSON chain.
+/// Transcript reads on the plain-JSON chain.
 const MESSAGE: &str = "/api/message";
+const HISTORY: &str = "/api/history";
 
 /// How often the tail looks at the file — and, when nothing has landed, how
 /// often the stream says `: ping` instead. The daemon's one second.
@@ -39,7 +42,7 @@ pub const POLL: Duration = Duration::from_secs(1);
 /// transcript in this process's memory.
 const IN_FLIGHT: usize = 16;
 
-/// Answer `/api/message`, or `None` if this is not it.
+/// Answer a single message or a page of earlier rows.
 ///
 /// Joined to the server's endpoint chain rather than mounted on the router,
 /// so it inherits the Host gate, the CSRF gate and the token gate the one
@@ -49,33 +52,70 @@ pub async fn answer(
     path: &str,
     query: Option<&str>,
 ) -> Option<(StatusCode, String)> {
-    (path == MESSAGE).then_some(())?;
-    Some(message(settings, query).await)
-}
-
-/// One original, unclipped conversational transcript row.
-///
-/// Everything that can be missing — the pane, the session, the line, the item,
-/// a row that is not conversation — is the same 404 with the daemon's exact
-/// body. The panel shows the error text either way, and which link in the
-/// chain broke is not something a caller does anything differently about.
-async fn message(settings: &Settings, query: Option<&str>) -> (StatusCode, String) {
+    let history = match path {
+        HISTORY => true,
+        MESSAGE => false,
+        _ => return None,
+    };
     let found = match first(query, "pane") {
         Some(pane) => session::resolve(settings, &pane).await,
         None => None,
     };
     let Some(found) = found else {
-        return not_found();
+        return Some(not_found());
     };
-    let reference = first(query, "ref").unwrap_or_default();
-    let read = tokio::task::spawn_blocking(move || one_row(&found.path, found.kind, &reference))
-        .await
-        .ok()
-        .flatten();
-    match read {
+    let reference = first(query, if history { "before" } else { "ref" }).unwrap_or_default();
+    let read = tokio::task::spawn_blocking(move || {
+        if history {
+            earlier(&found, &reference, transcript::BACKLOG)
+        } else {
+            one_row(&found.path, found.kind, &reference)
+        }
+    })
+    .await
+    .ok()
+    .flatten();
+    Some(match read {
         Some(body) => (StatusCode::OK, body),
         None => not_found(),
+    })
+}
+
+/// Walk backwards from the first displayed row. Appends cannot shift this
+/// cursor, even when several rows came from the same Claude line.
+fn earlier(session: &ayeaye_core::session::Session, before: &str, limit: usize) -> Option<String> {
+    let (line, item) = transcript::reference(before)?;
+    let data = std::fs::read(&session.path).ok()?;
+    let lines: Vec<_> = data[..transcript::complete(&data)]
+        .split_inclusive(|b| *b == b'\n')
+        .take(line.saturating_add(1))
+        .collect();
+    lines.get(line)?;
+    let mut page = Vec::new();
+    'lines: for (index, raw) in lines.into_iter().enumerate().rev() {
+        let mut rows = transcript::rows(&String::from_utf8_lossy(raw), session.kind);
+        if index == line {
+            rows.get(item)?;
+            rows.truncate(item);
+        }
+        for (item, row) in rows.into_iter().enumerate().rev() {
+            page.push((index, item, row));
+            if page.len() == limit {
+                break 'lines;
+            }
+        }
     }
+    let mut fold = transcript::Fold::default();
+    let rows = page
+        .into_iter()
+        .rev()
+        .map(|(line, item, row)| transcript::row_body(&row, line, item, fold.push(&row).as_ref()))
+        .collect::<Vec<_>>()
+        .join(",");
+    Some(format!(
+        r#"{{"id":{},"rows":[{rows}]}}"#,
+        json::string(&session.id)
+    ))
 }
 
 /// The row a reference names, read out of the file, as the response body.
@@ -197,29 +237,43 @@ async fn tail(
     stop_after: Option<u32>,
     sender: mpsc::Sender<String>,
 ) {
-    let Ok(data) = tokio::fs::read(&path).await else {
+    // A long rollout can dwarf its visible tail. Keep just the requested
+    // rows and do the initial parse off the async worker.
+    let file = path.clone();
+    let Ok(Ok((mut offset, mut next_line, mut fold, total, rows))) =
+        tokio::task::spawn_blocking(move || {
+            let mut reader = std::io::BufReader::new(std::fs::File::open(file)?);
+            let mut raw = Vec::new();
+            let (mut offset, mut line, mut total) = (0, 0, 0);
+            let mut rows = VecDeque::new();
+            let mut fold = transcript::Fold::default();
+            loop {
+                raw.clear();
+                reader.read_until(b'\n', &mut raw)?;
+                if raw.last() != Some(&b'\n') {
+                    break;
+                }
+                for (item, row) in transcript::rows(&String::from_utf8_lossy(&raw), kind)
+                    .into_iter()
+                    .enumerate()
+                {
+                    total += 1;
+                    let folded = fold.push(&row);
+                    rows.push_back(transcript::row_event(&row, line, item, folded.as_ref()));
+                    if rows.len() > backlog {
+                        rows.pop_front();
+                    }
+                }
+                offset += raw.len();
+                line += 1;
+            }
+            std::io::Result::Ok((offset, line, fold, total, rows))
+        })
+        .await
+    else {
         return;
     };
-    let mut offset = transcript::complete(&data);
-    // Lossily, like every read of an agent's file: one odd byte must cost at
-    // most the row it is in.
-    let text = String::from_utf8_lossy(&data[..offset]);
-
-    // One fold across backlog and live rows: a run of tools that straddles
-    // the attach still sums as one.
-    let mut fold = transcript::Fold::default();
-    let mut rows = Vec::new();
-    let mut next_line = 0;
-    for (line, raw) in text.split_terminator('\n').enumerate() {
-        for (item, row) in transcript::rows(raw, kind).into_iter().enumerate() {
-            let folded = fold.push(&row);
-            rows.push(transcript::row_event(&row, line, item, folded.as_ref()));
-        }
-        next_line = line + 1;
-    }
-
-    let total = rows.len();
-    let shown = total.min(backlog);
+    let shown = rows.len();
     if sender
         .send(transcript::init_event(kind, &id, total, shown))
         .await
@@ -227,7 +281,7 @@ async fn tail(
     {
         return;
     }
-    for event in rows.into_iter().skip(total - shown) {
+    for event in rows {
         if sender.send(event).await.is_err() {
             return;
         }

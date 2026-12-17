@@ -246,10 +246,7 @@ pub async fn run(settings: &Settings, body: &[u8]) -> Answered {
             return Answered::refused(refused::NO_SUCH_PANE);
         }
     };
-    let session = match ayeaye_core::tuios::claude_session_id(&found) {
-        Some(id) => settings.agents.claude_session(id).await,
-        None => None,
-    };
+    let session = settings.agents.session(&found).await;
     let reference = request.field("ref").unwrap_or_default().to_string();
     let wanted = request.field("id").unwrap_or_default();
     let row = match session {

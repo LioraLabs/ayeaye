@@ -33,6 +33,7 @@ const dropsFixture=[
   {id:'d4',time:Math.floor(Date.now()/1000)-3600,title:'drop: clip',message:'git.gilbert.haus/cliban/cliban/pulls/61',click:null,host:'cachy-two',tuios:null,claude:null,agent:null},
   {id:'d5',time:Math.floor(Date.now()/1000)-7200,title:'drop: gone.png',message:'x',click:'javascript:alert(1)//gone.png',host:'laptop',tuios:'dead-window',claude:null,agent:null},
 ];
+let codexStreams=0;
 let ready=[], offline=false, partial=false, transcript=false, uploadFailure=true, rambleFailure=true, holdSend=false, heldSend;
 await page.route('**/*',async route=>{
   const req=route.request(), url=new URL(req.url());
@@ -41,6 +42,20 @@ await page.route('**/*',async route=>{
   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:source});
   if(url.pathname==='/common.js')return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(root+'/share/common.js','utf8')});
   if(url.pathname==='/board')return route.fulfill({contentType:'text/html',body:fs.readFileSync(root+'/share/board.html','utf8')});
+  if(transcript==='codex'){
+    const id='01abcdef';
+    const replies = (start,end)=>Array.from({length:end-start},(_,i)=>({cls:'assistant',label:'codex',ts:'now',text:'Reply '+(i+start),ref:(i+start)+':0'}));
+    const json = body=>route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
+    if(url.pathname==='/api/session') return json({kind:'codex',id});
+    if(url.pathname==='/api/pane') return json({more:!url.searchParams.has('history'),text:(url.searchParams.has('history')?'oldest line\n'.repeat(40):'')+'output\n'.repeat(500)});
+    if(url.pathname==='/api/history') return json({id,rows:replies(0,20)});
+    if(url.pathname==='/api/stream'){
+      const total=40+codexStreams++;
+      const event=(name,data)=>'event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n';
+      return route.fulfill({contentType:'text/event-stream',body:event('init',{kind:'codex',id,total,shown:20})
+        +replies(total-20,total).map(row=>event('row',row)).join('')+event('ready',{})});
+    }
+  }
   if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: row\ndata: '+JSON.stringify({cls:'result',label:'result',ts:'12:00:01',fold:'1 call',text:'{"drops":["https://paste.gilbert.haus/not-a-drop.png"]}\nhttps://paste.gilbert.haus/shot.png'})+'\n\nevent: ready\ndata: {}\n\n'});
   if(url.pathname==='/api/send' && holdSend){heldSend=route;return;}
   let body={};
@@ -237,6 +252,39 @@ try{
   await page.getByRole('link',{name:'Work',exact:true}).click();
   await page.locator('#ovlist').waitFor();
   assert.equal(await page.locator('#spaceAgents').getAttribute('aria-current'),'page');
+  // Codex history remains anchored while a page is prepended and while a
+  // returning phone receives the same tail plus a new message.
+  await page.setViewportSize({width:375,height:812});
+  transcript='codex';
+  await page.goto('http://ayeaye.test/?pane=desk%2Fone');
+  const tx = page.locator('#tx'), older = page.locator('#older'), latest = page.locator('#latest');
+  await tx.getByText('Reply 39',{exact:true}).waitFor();
+  await tx.evaluate(t=>t.scrollTop=0);
+  const anchor = tx.getByText('Reply 20',{exact:true});
+  const top = (await anchor.boundingBox()).y;
+  if(shots)await page.screenshot({path:shots+'/codex-history.png'});
+  await older.click();
+  await tx.getByText('Reply 0',{exact:true}).waitFor();
+  assert.ok(Math.abs((await anchor.boundingBox()).y-top)<2,'loading history keeps the same line under the finger');
+  assert.equal(await older.isVisible(),false);
+  assert.ok(requests.some(r=>r.path==='/api/history' && new URLSearchParams(r.query).get('before')==='20:0'));
+  await page.evaluate(()=>startStream());
+  await tx.getByText('Reply 40',{exact:true}).waitFor();
+  assert.equal(await tx.locator('.assistant').count(),41,'replayed rows only appear once');
+  assert.ok(Math.abs((await anchor.boundingBox()).y-top)<2,'reconnect keeps the reader in history');
+  await latest.click();
+  await page.waitForFunction(()=>document.querySelector('#latest').hidden);
+  await page.locator('#mTerm').click();
+  const out = page.locator('#out');
+  await out.getByRole('button',{name:'Load earlier output'}).waitFor();
+  await out.evaluate(t=>t.scrollTop=0);
+  await out.getByRole('button',{name:'Load earlier output'}).click();
+  await page.waitForFunction(()=>document.querySelector('#out').textContent.startsWith('oldest line'));
+  await page.evaluate(()=>loadOut());
+  assert.match(await out.textContent(),/^oldest line/,'a poll cannot replace older output');
+  await latest.click();
+  await page.waitForFunction(()=>!document.querySelector('#out').textContent.includes('oldest line'));
+  transcript=true;
   await page.goto('http://ayeaye.test/?car=1');
   await page.locator('#carLeave').scrollIntoViewIfNeeded();
   await page.locator('#carLeave').click();

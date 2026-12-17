@@ -116,6 +116,14 @@ The sessions view derives live state from the agents and their panes—no agent
 plugin or check-in protocol required. Tap any session to move between its real
 terminal and a readable, live transcript.
 
+On the phone, **Send** submits a Codex message in one tap, including multiple
+lines. **Insert text only** leaves it in the terminal for editing. Scroll to
+the top of **transcript** and tap **Load earlier messages** to keep reading.
+**↓ Latest** takes you back to the live conversation. If a new pane has no
+transcript yet, the terminal opens first. **Load earlier output** shows the
+scrollback TuiOS retained. Codex can run in an alternate screen with little
+terminal history, so use the transcript for earlier turns.
+
 <p align="center"><img src="assets/readme/terminal.jpg" width="380" alt="A live Claude Code terminal controlled from a phone"></p>
 <p align="center"><sub>the real terminal: inspect it, type into it, answer prompts</sub></p>
 

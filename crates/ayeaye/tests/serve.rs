@@ -2228,7 +2228,7 @@ fn tuios_ran(log: &std::path::Path, verb: &str) -> bool {
 
 #[tokio::test]
 async fn tuios_agents_are_on_the_overview_and_their_screen_reads() {
-    let (server, _) = server_on_fake_tuios("read").await;
+    let (server, log) = server_on_fake_tuios("read").await;
     let listed = server
         .request("GET", "/api/overview", &[("X-Voice-Token", TOKEN)])
         .await
@@ -2248,6 +2248,18 @@ async fn tuios_agents_are_on_the_overview_and_their_screen_reads() {
     assert!(
         screen.contains(&format!("screen of {TUIOS_PARENT}")),
         "{screen}"
+    );
+    let full = server
+        .api(&format!("/api/pane?id=desktop/{TUIOS_PARENT}&history=1"))
+        .await;
+    assert_eq!(full.status, 200);
+    let captures = tuios_verbs(&log, &["capture-pane"]);
+    assert_eq!(
+        captures
+            .iter()
+            .map(|call| call.last().unwrap().as_str())
+            .collect::<Vec<_>>(),
+        ["500", "0"]
     );
 }
 
@@ -2277,6 +2289,101 @@ async fn tuios_agents_are_listed_in_api_panes() {
     assert!(
         listed.contains(&format!(r#""id":"desktop/{TUIOS_PARENT}""#)),
         "{listed}"
+    );
+}
+
+#[tokio::test]
+async fn codex_uses_the_panes_thread_for_messages_history_and_one_submit() {
+    let id = "01abcdef-7777-7000-8888-000000000001";
+    let pane = format!("desktop/{TUIOS_PARENT}");
+    let (server, log) = server_on_fake_tuios_with("codex", |settings| {
+        let home = scratch().join("tuios-codex");
+        let day = home.join(".codex/sessions/2026/12/01");
+        std::fs::create_dir_all(&day).unwrap();
+        let rollout = day.join(format!("rollout-2026-12-01T00-00-00-{id}.jsonl"));
+        let mut lines = String::from(
+            r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"<environment_context>hidden</environment_context>"}]}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":"first question"}]}}
+{"type":"response_item","payload":{"type":"custom_tool_call","name":"patch","input":"the patch"}}
+"#,
+        );
+        for n in 0..205 {
+            lines.push_str(&format!(r#"{{"type":"response_item","payload":{{"type":"message","role":"assistant","content":[{{"type":"output_text","text":"reply {n}"}}]}}}}
+"#));
+        }
+        std::fs::write(rollout, lines).unwrap();
+        std::fs::write(day.join("rollout-2026-12-01T00-00-00-01abcdef-7777-7000-8888-000000000000.jsonl"), "{}\n").unwrap();
+        settings.agents = ayeaye::session::Agents::under(&home);
+        let agents = serde_json::json!({"agents":[{
+            "session":"probe", "window_id": TUIOS_PARENT, "state":"idle",
+            "harness_id":"codex", "agent_session_id":id
+        }]});
+        settings.tuios = tuios_saying(&format!(
+            r#"if [ "$1" = list-agents ]; then echo '{agents}'; else exec '{}' "$@"; fi"#,
+            home.join("tuios").display()
+        ));
+    }).await;
+    let session = server.api(&format!("/api/session?pane={pane}")).await;
+    assert_eq!(session.body_text(), r#"{"kind":"codex","id":"01abcdef"}"#);
+    let message = server
+        .api(&format!("/api/message?pane={pane}&ref=3:0"))
+        .await;
+    assert!(message.body_text().contains("reply 0"));
+    let history = |before: &str| format!("/api/history?pane={pane}&before={before}");
+    assert_eq!(server.get(&history("207:0")).await.status, 401);
+    assert_eq!(server.api(&history("207:1")).await.status, 404);
+    let page = |answer: Answer| serde_json::from_slice::<serde_json::Value>(&answer.body).unwrap();
+    let recent = page(server.api(&history("207:0")).await);
+    assert_eq!(recent["rows"].as_array().unwrap().len(), 200);
+    assert_eq!(recent["rows"][199]["text"], "reply 203");
+    let first = page(
+        server
+            .api(&history(recent["rows"][0]["ref"].as_str().unwrap()))
+            .await,
+    );
+    assert_eq!(first["rows"].as_array().unwrap().len(), 6);
+    assert_eq!(first["rows"][0]["text"], "first question");
+    assert_eq!(first["rows"][1]["text"], "the patch");
+    assert_eq!(first["rows"][5]["text"], "reply 3");
+
+    for text in ["-one tap", "first\nsecond"] {
+        let body = serde_json::json!({"pane":pane,"text":text,"enter":true});
+        assert_eq!(
+            server
+                .post_as_us("/api/send", &body.to_string())
+                .await
+                .status,
+            200
+        );
+    }
+    let insert = serde_json::json!({"pane":pane,"text":"draft","enter":false});
+    assert_eq!(
+        server
+            .post_as_us("/api/send", &insert.to_string())
+            .await
+            .status,
+        200
+    );
+    let calls = tuios_verbs(&log, &["call", "send-text", "send-keys", "paste-buffer"]);
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    for (call, text) in calls.iter().zip(["-one tap", "first\nsecond"]) {
+        assert_eq!(call[..2], ["call", "send-text"]);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&call[2]).unwrap(),
+            serde_json::json!({"session":"probe","window":TUIOS_PARENT,"text":text,"submit":true})
+        );
+    }
+    assert_eq!(
+        calls[2],
+        [
+            "send-text",
+            "-s",
+            "probe",
+            "-w",
+            TUIOS_PARENT,
+            "--",
+            "draft"
+        ]
     );
 }
 

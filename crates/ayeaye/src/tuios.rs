@@ -250,8 +250,13 @@ impl Tuios {
     }
 
     /// What the terminal view shows: the screen and the scrollback above it, in colour.
-    // shortcut: resends all 500 lines (~36 KB) every poll; bring back a diff if the phone's data use matters.
-    pub async fn view(&self, agent: &Agent) -> Result<String, Trouble> {
+    /// Keep polls small. Only an explicit history request reads all retained lines.
+    pub async fn view(&self, agent: &Agent, history: bool) -> Result<String, Trouble> {
+        let lines = if history {
+            0
+        } else {
+            ayeaye_core::pane::POLL_LINES
+        };
         self.ask(&[
             "capture-pane",
             "-s",
@@ -261,7 +266,7 @@ impl Tuios {
             "--ansi",
             "--scrollback",
             "--lines",
-            "500",
+            &lines.to_string(),
         ])
         .await
     }
@@ -310,6 +315,17 @@ impl Tuios {
             let _ = self.ask(&["delete-buffer", "-b", &buffer]).await;
         }
         pasted.map(drop)
+    }
+
+    /// Codex treats an immediate Enter as part of a typing burst. Let TuiOS
+    /// bracket the paste, wait for the pane and submit with its harness key.
+    pub async fn send_prompt(&self, agent: &Agent, text: &str) -> Result<(), Trouble> {
+        let params = serde_json::json!({
+            "session": agent.session, "window": agent.window, "text": text, "submit": true,
+        });
+        self.ask(&["call", "send-text", &params.to_string()])
+            .await
+            .map(drop)
     }
 
     /// Press Enter in the agent's window.
@@ -408,7 +424,7 @@ exit $status";
     /// The questions of an AskUserQuestion the agent's claude transcript has
     /// not answered, read from the transcript's tail.
     async fn pending_questions(&self, agent: &Agent) -> Option<ayeaye_core::json::Value> {
-        let id = agent.agent_session_id.clone()?;
+        let id = core::claude_session_id(agent)?.to_owned();
         let transcripts = self.transcripts.clone();
         tokio::task::spawn_blocking(move || {
             use std::io::{Read, Seek, SeekFrom};

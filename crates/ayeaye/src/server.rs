@@ -272,7 +272,7 @@ async fn handle(
         (Route::Api, &Method::GET)
             if matches!(
                 uri.path(),
-                "/api/session" | "/api/message" | "/api/crew" | "/api/diff"
+                "/api/session" | "/api/message" | "/api/history" | "/api/crew" | "/api/diff"
             ) =>
         {
             query.pane.as_deref()
@@ -1048,7 +1048,7 @@ async fn terminal(settings: &Settings, query: &Query) -> Response {
     if let Some(found) = tuios_agent(settings, asked).await {
         // Watching the pane is what keeps the phone's fit.
         settings.tuios.fits.touch(asked);
-        return tuios_terminal(settings, found).await;
+        return tuios_terminal(settings, query.history, found).await;
     }
     json(StatusCode::NOT_FOUND, r#"{"error":"no such pane"}"#)
 }
@@ -1068,6 +1068,7 @@ async fn tuios_agent(
 /// A TuiOS agent's screen and scrollback, in colour, in the whole-text shape.
 async fn tuios_terminal(
     settings: &Settings,
+    history: bool,
     found: Result<Option<ayeaye_core::tuios::Agent>, crate::tuios::Trouble>,
 ) -> Response {
     let agent = match found {
@@ -1078,8 +1079,12 @@ async fn tuios_terminal(
             return json_body(refusal(&trouble.to_string()));
         }
     };
-    match settings.tuios.view(&agent).await {
-        Ok(raw) => json_body(pane::whole_body(&pane::whole(&pane::lines(&raw)))),
+    match settings.tuios.view(&agent, history).await {
+        Ok(raw) => {
+            let lines = pane::lines(&raw);
+            let more = !history && lines.len() >= pane::POLL_LINES;
+            json_body(pane::whole_body(&pane::whole(&lines), more))
+        }
         Err(trouble) => {
             eprintln!("ayeaye: {trouble}");
             json_body(refusal(&trouble.to_string()))
@@ -1174,7 +1179,11 @@ async fn tuios_send(
             Err(trouble) => refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string()),
         };
     }
-    let typed = if pasted {
+    let enter = asked.get("enter").is_some_and(json::Value::truthy);
+    let prompt = enter && agent.harness == "codex";
+    let typed = if prompt {
+        settings.tuios.send_prompt(&agent, &text).await
+    } else if pasted {
         settings.tuios.paste_text(&agent, &text).await
     } else {
         settings.tuios.send_text(&agent, &text).await
@@ -1183,7 +1192,8 @@ async fn tuios_send(
         return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
     }
     // If this fails the text is already typed; the client sees the refusal.
-    if asked.get("enter").is_some_and(json::Value::truthy)
+    if enter
+        && !prompt
         && let Err(trouble) = settings.tuios.submit(&agent).await
     {
         return refused(StatusCode::INTERNAL_SERVER_ERROR, &trouble.to_string());
@@ -1842,6 +1852,7 @@ struct Query {
     next: Option<String>,
     /// The qualified pane id the terminal view is about.
     id: Option<String>,
+    history: bool,
     pane: Option<String>,
     /// The picker's search term.
     q: Option<String>,
@@ -1866,6 +1877,7 @@ impl Query {
             token: None,
             next: None,
             id: None,
+            history: false,
             pane: None,
             q: None,
             host: None,
@@ -1884,6 +1896,7 @@ impl Query {
                 "token" if query.token.is_none() => query.token = Some(value.into_owned()),
                 "next" if query.next.is_none() => query.next = Some(value.into_owned()),
                 "id" if query.id.is_none() => query.id = Some(value.into_owned()),
+                "history" => query.history = value == "1",
                 "pane" if query.pane.is_none() => query.pane = Some(value.into_owned()),
                 "q" if query.q.is_none() => query.q = Some(value.into_owned()),
                 "host" if query.host.is_none() => query.host = Some(value.into_owned()),
@@ -2012,7 +2025,7 @@ if (JSON.stringify(groups) !== JSON.stringify([['Å/00000001-0000-0000-0000-0000
             &common[start..start + end]
         };
         let harness = format!(
-            r#"let overviewHost='', overviewHosts=[], overviewRequest=0, overviewApplied=0, pqSeq=0, agent='codex', sel=null, appSection='work', overviewCards=new Map(), paneStates=new Map();
+            r#"let overviewHost='', overviewHosts=[], overviewRequest=0, overviewApplied=0, pqSeq=0, agent='codex', sel=null, mode='ov', appSection='work', overviewCards=new Map(), paneStates=new Map();
 let panes=[], buttons=[];
 const elements={{
   phost: {{value:'', replaceChildren(...children){{this.children=children; this.value=children[0]?.value||'';}}}},

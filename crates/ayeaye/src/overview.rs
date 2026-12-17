@@ -592,13 +592,12 @@ pub async fn conversation_prs(settings: &Settings, agent: &ayeaye_core::tuios::A
     } else {
         hierarchy::github_repo(&remotes).map(|repo| (true, repo))
     };
-    let (agents, id) = (settings.agents.clone(), agent.agent_session_id.clone());
-    let transcript =
-        tokio::task::spawn_blocking(move || std::fs::read_to_string(agents.transcript(&id?)?).ok())
+    let transcript = match settings.agents.session(agent).await {
+        Some(session) => tokio::fs::read_to_string(session.path)
             .await
-            .ok()
-            .flatten()
-            .unwrap_or_default();
+            .unwrap_or_default(),
+        None => String::new(),
+    };
     let listed_here = match &here {
         Some((github, repo)) => list_prs(*github, repo).await,
         None => None,

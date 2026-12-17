@@ -220,7 +220,11 @@ fn rows_codex(line: &Value) -> Vec<Row> {
                 }
                 Some("user") => {
                     let text = joined(content, |block| {
-                        Some(block.get("text").and_then(Value::text).unwrap_or(""))
+                        let text = block.get("text").and_then(Value::text)?;
+                        // Codex injects workspace context as user-role input.
+                        (!text.starts_with("# AGENTS.md instructions for ")
+                            && !text.starts_with("<environment_context>"))
+                        .then_some(text)
                     });
                     if text.trim().is_empty() {
                         return Vec::new();
@@ -236,7 +240,7 @@ fn rows_codex(line: &Value) -> Vec<Row> {
                 cls: "tool",
                 ts,
                 label: label.to_string(),
-                text: coerced(payload.get(ARGUMENTS)),
+                text: coerced(payload.get(ARGUMENTS).or_else(|| payload.get("input"))),
             }]
         }
         Some("function_call_output" | "custom_tool_call_output") => {
@@ -374,6 +378,14 @@ pub fn clip(text: &str) -> (String, bool) {
 /// Tool traffic also carries what [`Fold::push`] made of it, as `call` and
 /// `fold`; conversation frames are unchanged.
 pub fn row_event(row: &Row, line: usize, item: usize, folded: Option<&Folded>) -> String {
+    format!(
+        "event: row\ndata: {}\n\n",
+        row_body(row, line, item, folded)
+    )
+}
+
+/// The same row and stable reference for live events and older pages.
+pub fn row_body(row: &Row, line: usize, item: usize, folded: Option<&Folded>) -> String {
     let (text, clipped) = clip(&row.text);
     let fold = folded.map_or(String::new(), |folded| {
         format!(
@@ -403,7 +415,7 @@ pub fn row_event(row: &Row, line: usize, item: usize, folded: Option<&Folded>) -
         format!(",\"commands\":[{}]", listed.join(","))
     };
     format!(
-        "event: row\ndata: {{\"cls\":{},\"ts\":{},\"label\":{},\"text\":{},\"ref\":{},\"clipped\":{}{fold}{commands}}}\n\n",
+        "{{\"cls\":{},\"ts\":{},\"label\":{},\"text\":{},\"ref\":{},\"clipped\":{}{fold}{commands}}}",
         json::string(row.cls),
         json::string(&row.ts),
         json::string(&row.label),
