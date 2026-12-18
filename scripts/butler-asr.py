@@ -16,7 +16,8 @@ import random
 import urllib.request
 import uuid
 
-MODELS = "/home/alex/nvme2/srv/kokoro"  # Kokoro weights (README there)
+# Kokoro weights: kokoro-v1.0.onnx and voices-v1.0.bin.
+MODELS = os.environ.get("KOKORO_MODELS", os.path.expanduser("~/kokoro"))
 
 
 def transcribe(url, model, wav, key):
@@ -40,7 +41,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("todo")
     ap.add_argument("out")
-    ap.add_argument("--url", default=os.environ.get("AYEAYE_LLAMA_SWAP", "http://100.107.204.86:8913"))
+    ap.add_argument("--url", default=os.environ.get("AYEAYE_LLAMA_SWAP", "http://127.0.0.1:8080"))
     ap.add_argument("--model", default="parakeet")
     ap.add_argument("--seed", default="1")
     a = ap.parse_args()

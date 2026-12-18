@@ -4644,7 +4644,7 @@
    "text": "Whoops. I meant use the drop skill to send it to my phone.",
    "context": [
     "user: Use the drop tool to share exactly this text: 'butler drop tool works'. Then output only the URL it returned.",
-    "butler: Done. The link is paste.gilbert.haus slash abc."
+    "butler: Done. The link is paste.example.com slash abc."
    ],
    "kinds": null,
    "k": 5,
@@ -7128,7 +7128,7 @@
    ]
   },
   {
-   "text": "Run python3 /home/alex/dev/ayeaye/dist/deploy-archbtw.py",
+   "text": "Run python3 /home/user/dev/ayeaye/dist/deploy-archbtw.py",
    "context": [],
    "kinds": null,
    "k": 5,

@@ -310,12 +310,12 @@ mod tests {
     // all along.
     #[test]
     fn a_project_is_named_the_way_the_daemon_names_it() {
-        assert_eq!(session_name("/home/alex/dev/ayeaye"), "ayeaye");
+        assert_eq!(session_name("/home/user/dev/ayeaye"), "ayeaye");
         // Trailing slashes are stripped first, however many there are.
-        assert_eq!(session_name("/home/alex/dev/ayeaye/"), "ayeaye");
-        assert_eq!(session_name("/home/alex/dev/ayeaye///"), "ayeaye");
+        assert_eq!(session_name("/home/user/dev/ayeaye/"), "ayeaye");
+        assert_eq!(session_name("/home/user/dev/ayeaye///"), "ayeaye");
         // A dot is not kept in a session name.
-        assert_eq!(session_name("/home/alex/.config/nvim.d"), "nvim_d");
+        assert_eq!(session_name("/home/user/.config/nvim.d"), "nvim_d");
         // The root directory has no last component, and a session still needs
         // a name.
         assert_eq!(session_name("/"), "root");

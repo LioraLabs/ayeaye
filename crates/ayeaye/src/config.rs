@@ -75,8 +75,8 @@ pub struct Settings {
     pub push: Option<Arc<Mutex<crate::push::Store>>>,
     /// Where a spoken ramble is kept and which model drafts it.
     pub ramble: crate::ramble::Settings,
-    /// Server-side credential for the household paste service.
-    pub paste_token_file: Option<PathBuf>,
+    /// The paste server and drops topic, with their token files.
+    pub drops: crate::drops::Drops,
     /// Where the drops store lives; a field so test servers never read the real one.
     pub drops_dir: Option<PathBuf>,
     /// Each announceable pane's cached spoken summary. One cache per process:
@@ -276,7 +276,7 @@ impl Settings {
                 .map(Mutex::new)
                 .map(Arc::new),
             ramble: crate::ramble::Settings::resolve(&env),
-            paste_token_file: crate::drops::token_file(&env),
+            drops: crate::drops::Drops::resolve(&env),
             drops_dir: state.clone(),
             summaries: Arc::new(Mutex::new(SummaryCache::new())),
             notify_states,

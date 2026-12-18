@@ -266,7 +266,7 @@ fn settings_with(port: u16, cliban: &str) -> Settings {
         store: None,
         push: None,
         ramble: Default::default(),
-        paste_token_file: None,
+        drops: Default::default(),
         drops_dir: None,
         summaries: Arc::new(Mutex::new(ayeaye::overview::SummaryCache::new())),
         // The default a fresh sweep fires on with nothing configured — the
@@ -2112,7 +2112,7 @@ async fn drop_route_requires_auth_origin_safe_name_and_bounded_body() {
     assert!(
         unavailable
             .body_text()
-            .contains("Paste token file is unavailable")
+            .contains("The paste server is not configured")
     );
     assert!(!unavailable.body_text().contains("/nonexistent/"));
 }

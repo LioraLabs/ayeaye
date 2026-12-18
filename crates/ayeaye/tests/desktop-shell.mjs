@@ -81,6 +81,7 @@ async function open({init, status=200, tauri=false, views={}, stream={}, api={},
         : route.fulfill({status,contentType:'application/json',body:'{"error":"unauthorized"}'});
     if(url.pathname==='/api/stream')
       return route.fulfill({contentType:'text/event-stream',body:(s=>typeof s==='function'?s():s)(stream[url.searchParams.get('pane')]) ?? sse([])});
+    if(url.pathname==='/api/drops' && !(url.pathname in api)) return route.fulfill({contentType:'application/json',body:JSON.stringify({paste:'https://paste.example.com/',drops:[]})});
     if(url.pathname in api){ const r=api[url.pathname](route.request()); return route.fulfill({status:r.status||200,contentType:'application/json',body:JSON.stringify(r.body)}); }
     if(url.pathname==='/api/cliban/projects')return route.fulfill({contentType:'application/json',body:JSON.stringify({keys:['AYEAYE','COOK']})});
     if(url.pathname==='/api/cliban/board')
@@ -293,7 +294,7 @@ try{
       {cls:'user',label:'You',ts:'12:00',text:'please **fix** it <script>window.pwned=1</script>'},
       {cls:'tool',label:'tool',ts:'12:01',fold:'2 calls',call:'Read src/a.rs',text:'{"file":"src/a.rs"}'},
       {cls:'result',label:'result',ts:'12:01',fold:'2 calls',text:'fn main(){}'},
-      {cls:'assistant',label:'Claude',ts:'12:02',text:'Done, see `src/a.rs` and\nhttps://img.example/shot.png\nhttps://paste.gilbert.haus/abc'},
+      {cls:'assistant',label:'Claude',ts:'12:02',text:'Done, see `src/a.rs` and\nhttps://img.example/shot.png\nhttps://paste.example.com/abc'},
       {cls:'assistant',label:'Claude',ts:'12:03',text:'a long report, clipped',clipped:true,ref:'r 7'},
     ];
     const {page, errors} = await open({stream:{'desk/one':sse(rows,{shown:4,total:9})}});
@@ -313,7 +314,7 @@ try{
     assert.equal(await t.locator('.fold .call').count(), 1, 'the result joins its call');
     assert.equal(await t.locator('.fold .call > summary').textContent(), 'Read src/a.rs');
     assert.deepEqual(await t.locator('.tx-images img').evaluateAll(i=>i.map(x=>[x.getAttribute('src'),x.loading])),
-      [['https://img.example/shot.png','lazy'],['https://paste.gilbert.haus/abc','lazy']], 'image URLs render as images');
+      [['https://img.example/shot.png','lazy'],['https://paste.example.com/abc','lazy']], 'image URLs render as images');
     assert.deepEqual(await t.locator('button.full-message').allTextContents(), ['view full message'], 'a clipped row offers its full message');
     await t.locator('details.fold > summary').click();
     const call = t.locator('.fold .call');

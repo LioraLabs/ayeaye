@@ -46,10 +46,11 @@ async function open({dropsStatus=200, list=drops}={}){
         ? ';(()=>{const v=views.get("drops"),m=v.mount;v.mount=(s,c)=>{window.deskCtx=c;return m(s,c);};})();' : '')});
     const json=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
     if(url.pathname==='/api/overview') return json({host:'desk',hosts:[{host:'desk'}],panes});
+    if(url.pathname==='/api/drops' && url.searchParams.get('limit')==='0') return json({paste:'https://paste.example.com/',drops:[]});
     if(url.pathname==='/api/drops'){
       net.drops++;
       assert.equal(url.searchParams.get('limit'), '200');
-      return net.dropsStatus===200 ? json({drops:list}) : json({error:'boom'}, net.dropsStatus);
+      return net.dropsStatus===200 ? json({paste:'https://paste.example.com/',drops:list}) : json({error:'boom'}, net.dropsStatus);
     }
     if(url.pathname==='/api/thumb'){
       // Every thumb fails, so the image falls back to its link and the clip to a dark tile.

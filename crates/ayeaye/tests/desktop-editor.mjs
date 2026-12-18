@@ -33,9 +33,10 @@ async function open(tauri){
     const json=body=>route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
     if(url.pathname==='/api/overview') return json({host:'desk',hosts:[{host:'desk'}],panes});
     if(url.pathname==='/api/crew') return json({children:[]});
+    if(url.pathname==='/api/drops') return json({paste:'https://paste.example.com/',drops:[]});
     if(url.pathname==='/api/prs') return json({prs:[]});
     if(url.pathname==='/api/cliban/keys')return json({keys:[]});
-    if(url.pathname==='/api/drop') return json({url:'https://paste.gilbert.haus/'+url.searchParams.get('name')});
+    if(url.pathname==='/api/drop') return json({url:'https://paste.example.com/'+url.searchParams.get('name')});
     if(url.pathname==='/api/send'){ sends.push(req.postDataJSON()); return json({ok:true}); }
     return route.fulfill({status:404,body:''});
   });

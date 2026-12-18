@@ -31,7 +31,7 @@ const dropsFixture=[
   {id:'d1',time:Math.floor(Date.now()/1000)-60,title:'drop: tui-badge.png',message:'https://paste.example/tui-badge.png',click:'https://paste.example/tui-badge.png',host:'other-uname',tuios:U,claude:null,agent:'claude'},
   {id:'d2',time:Math.floor(Date.now()/1000)-240,title:'drop: badge-scroll.mp4',message:'https://paste.example/badge-scroll.mp4',click:'https://paste.example/badge-scroll.mp4',host:'other-uname',tuios:U,claude:null,agent:'claude'},
   {id:'d3',time:Math.floor(Date.now()/1000)-360,title:'drop: clip',message:'41/41 forge tests pass.',click:null,host:'other-uname',tuios:'',claude:'abcd1234-aaaa-bbbb',agent:'claude'},
-  {id:'d4',time:Math.floor(Date.now()/1000)-3600,title:'drop: clip',message:'git.gilbert.haus/cliban/cliban/pulls/61',click:null,host:'cachy-two',tuios:null,claude:null,agent:null},
+  {id:'d4',time:Math.floor(Date.now()/1000)-3600,title:'drop: clip',message:'git.example.com/cliban/cliban/pulls/61',click:null,host:'cachy-two',tuios:null,claude:null,agent:null},
   {id:'d5',time:Math.floor(Date.now()/1000)-7200,title:'drop: gone.png',message:'x',click:'javascript:alert(1)//gone.png',host:'laptop',tuios:'dead-window',claude:null,agent:null},
 ];
 const oldThread='01abcdef-7777-7000-8888-000000000001', newThread='01abcdef-7777-7000-8888-000000000002';
@@ -69,7 +69,7 @@ await page.route('**/*',async route=>{
     }
     if(url.pathname==='/api/stream') return route.continue();
   }
-  if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: row\ndata: '+JSON.stringify({cls:'result',label:'result',ts:'12:00:01',fold:'1 call',text:'{"drops":["https://paste.gilbert.haus/not-a-drop.png"]}\nhttps://paste.gilbert.haus/shot.png'})+'\n\nevent: ready\ndata: {}\n\n'});
+  if(url.pathname==='/api/stream')return route.fulfill({contentType:'text/event-stream',body:'event: row\ndata: '+JSON.stringify({cls:'assistant',label:'Claude',ts:'now',text:'Transcript from this exact conversation.'})+'\n\nevent: row\ndata: '+JSON.stringify({cls:'result',label:'result',ts:'12:00:01',fold:'1 call',text:'{"drops":["https://paste.example.com/not-a-drop.png"]}\nhttps://paste.example.com/shot.png'})+'\n\nevent: ready\ndata: {}\n\n'});
   if(url.pathname==='/api/send' && holdSend){heldSend=route;return;}
   let body={};
   if(url.pathname==='/api/overview'){
@@ -85,10 +85,10 @@ await page.route('**/*',async route=>{
   else if(url.pathname==='/api/session')body=transcript?{kind:'claude'}:{};
   else if(url.pathname==='/api/pane')body={text:'Actual terminal output'};
   else if(url.pathname==='/api/butler/chat')body={version:1,generation:0,connected:false,phase:'closed',model:'local',provider:'llama-swap',messages:[],confirmations:[],submissions:[]};
-  else if(url.pathname==='/api/drop')body=uploadFailure?{error:'upload unavailable'}:{url:'https://paste.gilbert.haus/'+(url.searchParams.get('name')==='ayeaye-draft.txt'?'draft.txt':'photo.png')};
+  else if(url.pathname==='/api/drop')body=uploadFailure?{error:'upload unavailable'}:{url:'https://paste.example.com/'+(url.searchParams.get('name')==='ayeaye-draft.txt'?'draft.txt':'photo.png')};
   else if(url.pathname==='/api/ramble')body=rambleFailure?{error:'disk full'}:{saved:'ideas/ramble.md'};
   else if(url.pathname==='/api/dictate')body={raw:'spoken addition',final:'spoken addition'};
-  else if(url.pathname==='/api/drops')body={drops:dropsFixture};
+  else if(url.pathname==='/api/drops')body={paste:'https://paste.example.com/',drops:dropsFixture};
   else if(url.pathname==='/api/cliban/keys')body={keys:[]};
   else if(url.pathname==='/api/send')body={ok:true};
   else if(/^\/icon-\d+\.png$/.test(url.pathname))return route.fulfill({contentType:'image/png',body:fs.readFileSync(root+'/share'+url.pathname)});
@@ -301,16 +301,16 @@ try{
   assert.equal(await page.locator('#dropsList a[href^="https://paste"]').count(),0,'failure must not invent a result link');
   uploadFailure=false;
   await page.locator('#dropsList').getByRole('button',{name:'Retry upload'}).click();
-  await page.locator('#dropsList a[href="https://paste.gilbert.haus/photo.png"]').waitFor();
+  await page.locator('#dropsList a[href="https://paste.example.com/photo.png"]').waitFor();
   assert.equal(requests.filter(r=>r.path==='/api/send').length,keySends,'upload must not send the draft');
   await page.getByRole('button',{name:'Share draft',exact:true}).click();
-  await page.locator('#dropsList a[href="https://paste.gilbert.haus/draft.txt"]').waitFor();
-  assert.ok(requests.some(r=>r.path==='/api/drop' && r.body==='first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png'),'sharing sends the exact preserved draft');
+  await page.locator('#dropsList a[href="https://paste.example.com/draft.txt"]').waitFor();
+  assert.ok(requests.some(r=>r.path==='/api/drop' && r.body==='first line\n\nsecond line\nhttps://paste.example.com/photo.png'),'sharing sends the exact preserved draft');
   assert.equal(requests.filter(r=>r.path==='/api/send').length,keySends,'sharing must not send the draft');
   await page.locator('#spacesOpen').click();await page.locator('#spaceAgents').click();
   // Work from another section returns to the conversation; ‹ leads back to the Inbox it was opened from.
   assert.equal(await page.locator('#mOv').textContent(),'‹ inbox');
-  assert.equal(await page.locator('#draft').inputValue(),'first line\n\nsecond line\nhttps://paste.gilbert.haus/photo.png');
+  assert.equal(await page.locator('#draft').inputValue(),'first line\n\nsecond line\nhttps://paste.example.com/photo.png');
   await page.locator('#talk').click();
   await page.locator('#talklbl').filter({hasText:'Stop dictation'}).waitFor();
   // Work again, from inside Work, is the sessions list.
@@ -439,8 +439,8 @@ try{
   await txTile.waitFor();
   assert.equal(await txTile.count(),1,'only a line that is a paste URL is a drop');
   // The tile asks for the small thumbnail; this fake answers no image, so it falls back to the full one.
-  assert.ok(requests.some(r=>r.path==='/api/thumb' && new URLSearchParams(r.query).get('url')==='https://paste.gilbert.haus/shot.png'),'the tile asks for a thumbnail');
-  await page.waitForFunction(()=>document.querySelector('#txrows .txdrops img')?.getAttribute('src')==='https://paste.gilbert.haus/shot.png');
+  assert.ok(requests.some(r=>r.path==='/api/thumb' && new URLSearchParams(r.query).get('url')==='https://paste.example.com/shot.png'),'the tile asks for a thumbnail');
+  await page.waitForFunction(()=>document.querySelector('#txrows .txdrops img')?.getAttribute('src')==='https://paste.example.com/shot.png');
   await txTile.click();
   await page.locator('#dropViewer[open]').waitFor();
   await page.locator('#dropViewer [data-act=close]').click();

@@ -602,7 +602,7 @@ pub(super) mod tests {
         ] {
             assert_eq!(folder_reply(text), None, "{text}");
         }
-        for path in ["~/dev/ppu-toys", "/home/alex/dev/claude", "dev/claude"] {
+        for path in ["~/dev/ppu-toys", "/home/user/dev/claude", "dev/claude"] {
             assert_eq!(folder_reply(path), Some((path, true)));
         }
         assert_eq!(

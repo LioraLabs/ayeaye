@@ -4,7 +4,6 @@
 //! model only says where in the transcript the message starts.
 
 use std::future::Future;
-use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -23,8 +22,6 @@ pub const WRITER: Writer = Writer {
 /// Longest text sent as a plain notification; more goes up as a note.
 const NOTIFY_MAX: usize = 512;
 const CLIP: usize = 60;
-const NTFY_TOKEN: &str = ".cache/homelab/ntfy-token";
-const DROPS_TOPIC: &str = "https://ntfy.gilbert.haus/drops";
 const NOTE: &str = "note.md";
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
@@ -51,17 +48,22 @@ fn propose<'a>(
                 full,
             });
         }
-        let paste = ctx
-            .devices
-            .paste_token
-            .as_ref()
-            .ok_or("pushing to your devices isn't set up")?;
-        let home = std::env::var_os("HOME").ok_or("pushing to your devices isn't set up")?;
+        let drops = &ctx.devices.drops;
+        let (Some(paste), Some(paste_token), Some(topic), Some(ntfy_token)) = (
+            &drops.paste,
+            &drops.paste_token,
+            &drops.topic,
+            &drops.ntfy_token,
+        ) else {
+            return Err("pushing to your devices isn't set up".into());
+        };
         Ok(Write::Push {
             text,
             full,
-            paste_token: paste.display().to_string(),
-            ntfy_token: Path::new(&home).join(NTFY_TOKEN).display().to_string(),
+            paste: paste.clone(),
+            paste_token: paste_token.display().to_string(),
+            topic: topic.clone(),
+            ntfy_token: ntfy_token.display().to_string(),
         })
     })
 }
@@ -173,15 +175,12 @@ pub async fn notify(curl: &str, url: &str, text: &str) -> String {
     }
 }
 
-pub async fn push(curl: &str, text: &str, paste_token: &str, ntfy_token: &str) -> String {
-    let link =
-        match crate::drops::upload_with(curl, Some(Path::new(paste_token)), NOTE, text.as_bytes())
-            .await
-        {
-            Ok(link) => link,
-            Err(why) => return format!("I couldn't push it: {}.", reason(why)),
-        };
-    match announce(curl, &link, ntfy_token).await {
+pub async fn push(curl: &str, text: &str, drops: &crate::drops::Drops) -> String {
+    let link = match crate::drops::upload_with(curl, drops, NOTE, text.as_bytes()).await {
+        Ok(link) => link,
+        Err(why) => return format!("I couldn't push it: {}.", reason(why)),
+    };
+    match announce(curl, &link, drops).await {
         Ok(()) => format!("Pushed to your devices: {link}."),
         Err(()) => format!("Uploaded to {link}, but I couldn't push it to your devices."),
     }
@@ -189,7 +188,10 @@ pub async fn push(curl: &str, text: &str, paste_token: &str, ntfy_token: &str) -
 
 /// Post `link` to the drops topic; the token goes through a private curl
 /// config so it never reaches argv.
-async fn announce(curl: &str, link: &str, ntfy_token: &str) -> Result<(), ()> {
+async fn announce(curl: &str, link: &str, drops: &crate::drops::Drops) -> Result<(), ()> {
+    let (Some(topic), Some(ntfy_token)) = (&drops.topic, &drops.ntfy_token) else {
+        return Err(());
+    };
     let token = std::fs::read_to_string(ntfy_token).map_err(|_| ())?;
     let token = token.trim_end_matches(['\r', '\n']);
     if token.is_empty()
@@ -230,7 +232,7 @@ async fn announce(curl: &str, link: &str, ntfy_token: &str) -> Result<(), ()> {
         "-d",
         link,
         "--",
-        DROPS_TOPIC,
+        topic,
     ];
     match crate::command::run(&argv, Duration::from_secs(15)).await {
         Ok(ran) if ran.ok => Ok(()),
@@ -241,8 +243,10 @@ async fn announce(curl: &str, link: &str, ntfy_token: &str) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drops::Drops;
     use crate::verbs::{Devices, fakes, perform_in, readback as readback_of};
     use ayeaye_core::confirm::{Pending, Slot};
+    use std::path::Path;
 
     fn turns() -> Vec<String> {
         vec![
@@ -302,7 +306,12 @@ mod tests {
         );
         ctx.devices = Devices {
             ntfy: ntfy.map(Into::into),
-            paste_token: paste.map(Into::into),
+            drops: Drops {
+                paste: Some("https://paste.example.com/".into()),
+                paste_token: paste.map(Into::into),
+                topic: Some("https://ntfy.example.com/drops".into()),
+                ntfy_token: Some("/n".into()),
+            },
             ..Devices::default()
         };
         propose(&ctx, None).await
@@ -334,8 +343,7 @@ mod tests {
             else {
                 panic!("{said} should push")
             };
-            assert_eq!(paste_token, "/p");
-            assert!(ntfy_token.ends_with(".cache/homelab/ntfy-token"));
+            assert_eq!((paste_token.as_str(), ntfy_token.as_str()), ("/p", "/n"));
         }
         assert_eq!(
             run("buzz me: hi", None, None).await.unwrap_err(),
@@ -517,10 +525,10 @@ mod tests {
     fn fake_curl(name: &str, ntfy: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         let body = format!(
             r#"case "$*" in
-*ntfy.gilbert.haus*)
+*ntfy.example.com*)
   while [ $# -gt 0 ]; do [ "$1" = "-K" ] && echo "$2" > "$(dirname "$0")/config-path" && cp "$2" "$(dirname "$0")/config-copy"; shift; done
   {ntfy} ;;
-*) cat >/dev/null; printf 'https://paste.gilbert.haus/abc.md\n200' ;;
+*) cat >/dev/null; printf 'https://paste.example.com/abc.md\n200' ;;
 esac"#
         );
         fakes::script(name, "curl", &body)
@@ -535,7 +543,9 @@ esac"#
             Write::Push {
                 text: "a long note".into(),
                 full: false,
+                paste: "https://paste.example.com/".into(),
                 paste_token,
+                topic: "https://ntfy.example.com/drops".into(),
                 ntfy_token,
             },
             &bin,
@@ -543,18 +553,18 @@ esac"#
         .await;
         assert_eq!(
             said,
-            "Pushed to your devices: https://paste.gilbert.haus/abc.md."
+            "Pushed to your devices: https://paste.example.com/abc.md."
         );
         let argv = std::fs::read_to_string(&log).unwrap();
         let ntfy = argv
             .lines()
-            .find(|l| l.contains("ntfy.gilbert.haus"))
+            .find(|l| l.contains("ntfy.example.com"))
             .unwrap();
         for want in [
             "-H Title: drop: note.md",
-            "-H Click: https://paste.gilbert.haus/abc.md",
-            "-d https://paste.gilbert.haus/abc.md",
-            "https://ntfy.gilbert.haus/drops",
+            "-H Click: https://paste.example.com/abc.md",
+            "-d https://paste.example.com/abc.md",
+            "https://ntfy.example.com/drops",
         ] {
             assert!(ntfy.contains(want), "{ntfy}");
         }
@@ -577,7 +587,9 @@ esac"#
             Write::Push {
                 text: "note".into(),
                 full: false,
+                paste: "https://paste.example.com/".into(),
                 paste_token: paste_token.clone(),
+                topic: "https://ntfy.example.com/drops".into(),
                 ntfy_token,
             },
             &bin,
@@ -585,7 +597,7 @@ esac"#
         .await;
         assert_eq!(
             said,
-            "Uploaded to https://paste.gilbert.haus/abc.md, but I couldn't push it to your devices."
+            "Uploaded to https://paste.example.com/abc.md, but I couldn't push it to your devices."
         );
         // An upload that fails is reported with drops' reason, and no token.
         let (curl, _) = fakes::script("push-upload-down", "curl", "cat >/dev/null; exit 22");
@@ -593,7 +605,9 @@ esac"#
             Write::Push {
                 text: "note".into(),
                 full: false,
+                paste: "https://paste.example.com/".into(),
                 paste_token,
+                topic: "https://ntfy.example.com/drops".into(),
                 ntfy_token: "/nonexistent".into(),
             },
             curl.parent().unwrap(),

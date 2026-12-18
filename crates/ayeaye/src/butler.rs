@@ -1,6 +1,6 @@
 //! Butler's settings: where its router, phraser and homelab checkout live.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use ayeaye_core::model::settings::{DEFAULT_BACKEND, LLAMA_SWAP};
 
@@ -21,8 +21,8 @@ pub struct Settings {
     pub ideas: Option<String>,
     /// The ntfy topic URL notifications are pushed to.
     pub ntfy: Option<String>,
-    /// The file holding the paste service's token.
-    pub paste_token: Option<PathBuf>,
+    /// The paste server and drops topic, with their token files.
+    pub drops: crate::drops::Drops,
 }
 
 impl Settings {
@@ -48,7 +48,7 @@ impl Settings {
                 .unwrap_or_default(),
             ideas: value("BUTLER_IDEAS"),
             ntfy: value("BUTLER_NTFY"),
-            paste_token: crate::drops::token_file(value),
+            drops: crate::drops::Drops::resolve(value),
         }
     }
 
@@ -101,14 +101,14 @@ mod tests {
                 "BUTLER_HOMELAB" => Some("/srv/lab".to_string()),
                 _ => None,
             },
-            "/home/alex",
+            "/home/user",
         );
         assert_eq!(configured.backend, "https://llama.example");
         assert_eq!(configured.router, "http://kev.example");
         assert_eq!(configured.homelab, "/srv/lab");
 
-        let home_derived = Settings::resolve(|_| None, "/home/alex");
-        assert_eq!(home_derived.homelab, "/home/alex/dev/nas-management");
+        let home_derived = Settings::resolve(|_| None, "/home/user");
+        assert_eq!(home_derived.homelab, "/home/user/dev/nas-management");
     }
 
     // The regression: the butler dialled the 127.0.0.1:8080 default and
@@ -117,11 +117,11 @@ mod tests {
     // which every other path honours -- was invisible to it.
     #[test]
     fn the_settings_file_supplies_the_backend() {
-        let file = "AYEAYE_LLAMA_SWAP=http://100.107.204.86:8913\n";
+        let file = "AYEAYE_LLAMA_SWAP=http://192.0.2.10:8913\n";
         let settings = Settings::resolve(
             |name| crate::config::layered(name, |_| None, file),
-            "/home/alex",
+            "/home/user",
         );
-        assert_eq!(settings.backend, "http://100.107.204.86:8913");
+        assert_eq!(settings.backend, "http://192.0.2.10:8913");
     }
 }

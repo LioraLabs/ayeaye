@@ -105,8 +105,8 @@ pub fn recent_candidates<'a>(
 
 /// The path as the picker shows it: `~` for home.
 ///
-/// A *path* prefix, not a string prefix — `/home/alexander` is not inside
-/// `/home/alex`, and a picker that says it is shows a path that reads as
+/// A *path* prefix, not a string prefix — `/home/username` is not inside
+/// `/home/user`, and a picker that says it is shows a path that reads as
 /// somewhere else entirely. An empty home, or `HOME=/`, shortens nothing:
 /// `~etc` helps nobody read where they are.
 pub fn shorten(path: &str, home: &str) -> String {
@@ -425,23 +425,23 @@ mod tests {
         );
     }
 
-    // AYEAYE-50 — a path prefix, not a string prefix: `/home/alexander` is not
-    // inside `/home/alex`, and a picker that says it is shows a path that
+    // AYEAYE-50 — a path prefix, not a string prefix: `/home/username` is not
+    // inside `/home/user`, and a picker that says it is shows a path that
     // reads as somewhere else entirely.
     #[test]
     fn shortening_is_a_path_prefix_and_not_a_string_one() {
         assert_eq!(
-            shorten("/home/alex/src/ayeaye", "/home/alex"),
+            shorten("/home/user/src/ayeaye", "/home/user"),
             "~/src/ayeaye"
         );
-        assert_eq!(shorten("/home/alex", "/home/alex"), "~");
+        assert_eq!(shorten("/home/user", "/home/user"), "~");
         assert_eq!(
-            shorten("/home/alexander/src", "/home/alex"),
-            "/home/alexander/src"
+            shorten("/home/username/src", "/home/user"),
+            "/home/username/src"
         );
-        assert_eq!(shorten("/opt/thing", "/home/alex"), "/opt/thing");
+        assert_eq!(shorten("/opt/thing", "/home/user"), "/opt/thing");
         // A trailing slash on home is not part of the prefix.
-        assert_eq!(shorten("/home/alex/src", "/home/alex/"), "~/src");
+        assert_eq!(shorten("/home/user/src", "/home/user/"), "~/src");
         // HOME=/ shortens nothing: "~etc" helps nobody read where they are.
         assert_eq!(shorten("/etc", "/"), "/etc");
         assert_eq!(shorten("/etc", ""), "/etc");

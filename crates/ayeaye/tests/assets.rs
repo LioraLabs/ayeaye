@@ -482,20 +482,20 @@ const pending=uploadDrop('one',file); await new Promise(resolve=>setImmediate(re
 await uploadDrop('one',file); assert.equal(calls,1,'double tap cannot duplicate upload');
 $('#draft').value='edited during upload'; rememberDraft();
 sel='two'; renderComposer(); $('#draft').value='other pane'; rememberDraft();
-finish({ok:true,json:async()=>({url:'https://paste.gilbert.haus/photo.png'})}); await pending;
+finish({ok:true,json:async()=>({url:'https://paste.example.com/photo.png'})}); await pending;
 assert.equal($('#draft').value,'other pane');
-sel='one'; renderComposer(); assert.equal($('#draft').value,'edited during upload\nhttps://paste.gilbert.haus/photo.png');
+sel='one'; renderComposer(); assert.equal($('#draft').value,'edited during upload\nhttps://paste.example.com/photo.png');
 $('#draft').value='share this\n\nparagraph'; rememberDraft();
 const sharing=uploadDrop('one',{kind:'share',name:'ayeaye-draft.txt',bytes:new Blob([rememberDraft().text])}); await new Promise(resolve=>setImmediate(resolve));
 assert.equal(sent.body,'share this\n\nparagraph');
 $('#draft').value+=' and continue'; rememberDraft();
-finish({ok:true,json:async()=>({url:'https://paste.gilbert.haus/draft.txt'})}); await new Promise(resolve=>setImmediate(resolve));
+finish({ok:true,json:async()=>({url:'https://paste.example.com/draft.txt'})}); await new Promise(resolve=>setImmediate(resolve));
 assert.equal($('#draft').value,'share this\n\nparagraph and continue');
 globalThis.fetch=async()=>({ok:false,json:async()=>({error:'offline'})});
 const retry={kind:'attach',name:'retry.txt',bytes:new Blob(['retry'])}; await uploadDrop('one',retry);
 assert.equal(drops.get('one').error,'offline'); assert.equal(await retry.bytes.text(),'retry');
-globalThis.fetch=async()=>({ok:true,json:async()=>({url:'https://paste.gilbert.haus/retry.txt'})}); await uploadDrop('one',retry);
-assert.ok($('#draft').value.endsWith('\nhttps://paste.gilbert.haus/retry.txt')); assert.equal(retry.bytes,null);
+globalThis.fetch=async()=>({ok:true,json:async()=>({url:'https://paste.example.com/retry.txt'})}); await uploadDrop('one',retry);
+assert.ok($('#draft').value.endsWith('\nhttps://paste.example.com/retry.txt')); assert.equal(retry.bytes,null);
 "#,
     );
 }
@@ -724,8 +724,8 @@ fn on_android_a_gitea_pr_opens_in_gitnex_and_a_github_pr_stays_https() {
 const navigator = {{userAgent: 'Mozilla/5.0 (Linux; Android 15)'}};
 {pr_href}
 assert.equal(prHref('https://github.com/acme/api/pull/7'), 'https://github.com/acme/api/pull/7');
-assert.equal(prHref('https://git.gilbert.haus/o/r/pulls/3'),
-  'intent://git.gilbert.haus/o/r/pulls/3#Intent;scheme=gitnex;S.browser_fallback_url=https%3A%2F%2Fgit.gilbert.haus%2Fo%2Fr%2Fpulls%2F3;end');
+assert.equal(prHref('https://git.example.com/o/r/pulls/3'),
+  'intent://git.example.com/o/r/pulls/3#Intent;scheme=gitnex;S.browser_fallback_url=https%3A%2F%2Fgit.example.com%2Fo%2Fr%2Fpulls%2F3;end');
 "#
     );
     let result = Command::new("node").args(["-e", &script]).output().unwrap();

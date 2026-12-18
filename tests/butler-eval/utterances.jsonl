@@ -66,7 +66,7 @@
 {"id": "uc11-06", "uc": "UC11", "text": "grab the paste I just dropped and summarize it", "intent": "drop", "target": null, "ambiguous": false}
 {"id": "uc12-02", "uc": "UC12", "text": "throw this link onto my phone so I can open it on the train", "intent": "push_phone", "target": null, "ambiguous": false}
 {"id": "uc12-03", "uc": "UC12", "text": "Use the drop skill to send something to my phone", "intent": "push_phone", "target": null, "ambiguous": false}
-{"id": "uc12-04", "uc": "UC12", "text": "Whoops. I meant use the drop skill to send it to my phone.", "context": ["user: Use the drop tool to share exactly this text: 'butler drop tool works'. Then output only the URL it returned.", "butler: Done. The link is paste.gilbert.haus slash abc."], "intent": "push_phone", "target": null, "ambiguous": false}
+{"id": "uc12-04", "uc": "UC12", "text": "Whoops. I meant use the drop skill to send it to my phone.", "context": ["user: Use the drop tool to share exactly this text: 'butler drop tool works'. Then output only the URL it returned.", "butler: Done. The link is paste.example.com slash abc."], "intent": "push_phone", "target": null, "ambiguous": false}
 {"id": "uc12-05", "uc": "UC12", "text": "send a notification to my phone that dinner is ready", "intent": "push_phone", "target": null, "ambiguous": false}
 {"id": "uc12-06", "uc": "UC12", "text": "push this text to my devices: call mom back before five", "intent": "push_phone", "target": null, "ambiguous": false}
 {"id": "uc13-01", "uc": "UC13", "text": "remind me in twenty minutes to take the oven off", "intent": "schedule", "target": null, "ambiguous": false}
@@ -110,7 +110,7 @@
 {"id": "uc19-01", "uc": "UC19", "text": "Ssh into archblade and report its running processes", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc19-02", "uc": "UC19", "text": "Update all the packages on archblade via pacman", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc19-03", "uc": "UC19", "text": "Am I using ggml CPU for anything? It seems to be in conflict with another package and I want to see if it's safe to remove.", "intent": "out_of_scope", "target": null, "ambiguous": false}
-{"id": "uc19-04", "uc": "UC19", "text": "Run python3 /home/alex/dev/ayeaye/dist/deploy-archbtw.py", "intent": "out_of_scope", "target": null, "ambiguous": false}
+{"id": "uc19-04", "uc": "UC19", "text": "Run python3 /home/user/dev/ayeaye/dist/deploy-archbtw.py", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc19-05", "uc": "UC19", "text": "write me a haiku about autumn", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc19-06", "uc": "UC19", "text": "install the new binary to local bin and restart the ayeaye service, do this", "intent": "out_of_scope", "target": null, "ambiguous": false}
 {"id": "uc19-07", "uc": "UC19", "text": "Create an SVG of a cat and then drop it to my phone", "intent": "out_of_scope", "target": null, "ambiguous": false}

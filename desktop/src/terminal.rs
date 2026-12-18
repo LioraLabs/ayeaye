@@ -1241,8 +1241,8 @@ mod tests {
     fn the_login_path_goes_ahead_of_the_process_path() {
         let process = Some(OsStr::new("/usr/bin:/bin"));
         assert_eq!(
-            merge_path(Some("/home/alex/.local/bin:/usr/bin"), process),
-            OsString::from("/home/alex/.local/bin:/usr/bin:/usr/bin:/bin")
+            merge_path(Some("/home/user/.local/bin:/usr/bin"), process),
+            OsString::from("/home/user/.local/bin:/usr/bin:/usr/bin:/bin")
         );
         assert_eq!(
             merge_path(None, process),

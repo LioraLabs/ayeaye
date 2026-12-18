@@ -65,7 +65,11 @@
   // shortcut: only URLs ending in an image extension (or paste drops) count, so an
   // image served from an extensionless URL stays a plain link.
   const IMAGE_RE = /^https?:\/\/[^\s<>"']+\.(?:png|jpe?g|gif|webp)(?:\?[^\s<>"']*)?$/i;
-  const DROP_RE = /^https:\/\/paste\.gilbert\.haus\/[\w.~\/-]+$/;
+  // The paste server drops live on, as /api/drops names it (AYEAYE_PASTE_URL); null until known or unset.
+  let pasteUrl = null;
+  const pasteKnown = fetch('/api/drops?limit=0').then(r => r.ok ? r.json() : null)
+    .then(d => { if(typeof d?.paste === 'string') pasteUrl = d.paste; }, () => {});
+  const isDropLink = l => !!pasteUrl && l.startsWith(pasteUrl) && /^[\w.~\/-]+$/.test(l.slice(pasteUrl.length));
   const decorators = [];
   const SPAWNABLE = ['claude', 'codex', 'pi'];
 
@@ -181,7 +185,7 @@
   }
 
   function images(row){
-    const urls = [...new Set(String(row.text || '').split('\n').map(l => l.trim()).filter(l => IMAGE_RE.test(l) || DROP_RE.test(l)))];
+    const urls = [...new Set(String(row.text || '').split('\n').map(l => l.trim()).filter(l => IMAGE_RE.test(l) || isDropLink(l)))];
     if(!urls.length) return null;
     const strip = document.createElement('div'); strip.className = 'tx-images';
     for(const u of urls){
@@ -433,8 +437,9 @@
       item.error = '';
       item.upload = ask('/api/drop?name=' + encodeURIComponent(dropFilename(item.file.name)),
         {method: 'POST', body: item.file, signal: AbortSignal.timeout(120000)})
-        .then(d => {
-          if(typeof d.url !== 'string' || !DROP_RE.test(d.url)) throw new Error('the upload answered with an invalid link: ' + JSON.stringify(d.url));
+        .then(async d => {
+          await pasteKnown;
+          if(typeof d.url !== 'string' || !isDropLink(d.url)) throw new Error('the upload answered with an invalid link: ' + JSON.stringify(d.url));
           item.url = d.url;
         })
         .catch(e => { item.error = e.message; })

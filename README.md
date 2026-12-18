@@ -426,14 +426,28 @@ The real-browser shell and chat checks use Chromium and boundary stubs:
 Playwright module and `AYEAYE_CHROMIUM` to the browser executable if needed;
 `AYEAYE_SCREENSHOTS` writes the rendered test views to a local directory.
 
+Drops need two services of your own, both optional: a
+[rustypaste](https://github.com/orhun/rustypaste) server and an
+[ntfy](https://ntfy.sh) topic that drop links are announced on. Point ayeaye at
+them in `~/.config/ayeaye/env`:
+
+```sh
+AYEAYE_PASTE_URL=https://paste.example.com        # unset: no uploads
+AYEAYE_PASTE_TOKEN_FILE=~/.cache/homelab/rustypaste-token   # the default
+AYEAYE_DROPS_TOPIC=https://ntfy.example.com/drops # unset: no Drops feed or pushes
+AYEAYE_NTFY_TOKEN_FILE=~/.cache/homelab/ntfy-token          # the default
+```
+
+Both URLs must be plain `https://`; anything else is ignored with a warning.
+With a topic set, the daemon follows it and files each drop for the Drops page.
+
 The composer's **+** button opens the file picker straight away. The chosen file
-(up to 10 MiB) uploads to `https://paste.gilbert.haus` and its link is added to
+(up to 10 MiB) uploads to the paste server and its link is added to
 that pane's draft; it does not send the message. **Share draft** on Drops
 uploads a snapshot and offers Open/Copy link while keeping your draft. Upload
 failures keep a Retry action, and switching panes preserves each upload's state.
 The authenticated, same-origin `POST /api/drop?name=...` endpoint keeps the
-paste credential on the server, reading `~/.cache/homelab/rustypaste-token`
-(or `AYEAYE_PASTE_TOKEN_FILE`, also supported in the environment file). The
+paste credential on the server, reading `AYEAYE_PASTE_TOKEN_FILE`. The
 credential is a raw Authorization token, not a Bearer token. Uploads do not
 broadcast notifications. Upload filenames are normalized to letters, numbers,
 spaces, dots, dashes and underscores while preserving normal extensions; the
@@ -455,7 +469,7 @@ default `~/dev/nas-management`), fleet or per-service status is free to read and
 a request to change a service or host is offered to an agent in that checkout
 under one confirmation (see below); Butler itself never runs a state-changing
 `cook` command. Butler can push a note to the phone over ntfy (`AYEAYE_BUTLER_NTFY`) or
-drop longer text to paste.gilbert.haus.
+drop longer text on the paste server and announce it on the drops topic.
 
 Out-of-scope requests get a composed prompt and an offer to type it into the
 agent already running in the related TuiOS session or to start a new one there,

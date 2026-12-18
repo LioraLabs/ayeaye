@@ -1111,7 +1111,7 @@ mod tests {
         assert!(field(&o[1], "label").contains("for-the-prompt-width/probe"));
         assert_eq!(
             field(&o[1], "scope"),
-            "/home/alex/dev/probe/a-long-folder-name-that-wraps-over-the-line-for-the-prompt-width/probe"
+            "/home/user/dev/probe/a-long-folder-name-that-wraps-over-the-line-for-the-prompt-width/probe"
         );
         assert_eq!(field(&o[2], "effect"), "");
         assert_eq!(field(&o[3], "effect"), "deny");

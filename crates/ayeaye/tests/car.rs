@@ -2222,7 +2222,7 @@ fn a_dictated_brief_resolves_and_spawns_with_the_right_dir_agent_and_prompt() {
         storage_js(None),
         timer_stub_js(),
         spawn_fetch_js(
-            r#"{projects: [{dir: '/home/alex/dev/ayeaye', short: '~/dev/ayeaye', session: null, exists: true}]}"#,
+            r#"{projects: [{dir: '/home/user/dev/ayeaye', short: '~/dev/ayeaye', session: null, exists: true}]}"#,
             r#"{ ok: true, status: 200, json: async () => ({pane: 'p1', session: 's1', created: 'window', agent: 'claude'}) }"#,
         )
     );
@@ -2235,7 +2235,7 @@ await carDictated('yes');
 const spawnCalls = fetchCalls.filter(c => c.url === '/api/spawn');
 if(spawnCalls.length !== 1) throw new Error('expected exactly one spawn POST, got ' + spawnCalls.length);
 const body = JSON.parse(spawnCalls[0].opts.body);
-if(body.dir !== '/home/alex/dev/ayeaye') throw new Error('wrong dir: ' + JSON.stringify(body));
+if(body.dir !== '/home/user/dev/ayeaye') throw new Error('wrong dir: ' + JSON.stringify(body));
 if(body.agent !== 'claude') throw new Error('wrong agent: ' + JSON.stringify(body));
 if(body.prompt !== 'have it look into the notification buffering')
   throw new Error('wrong prompt: ' + JSON.stringify(body));

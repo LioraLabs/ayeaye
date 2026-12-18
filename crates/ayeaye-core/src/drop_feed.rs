@@ -8,6 +8,17 @@
 use crate::json::{self, Value};
 use crate::peer::{HostName, PaneId};
 
+/// A URL a drops setting may name: plain `https://host/path`, with no query,
+/// fragment, userinfo or whitespace, because tokens are sent to it and a
+/// link is trusted by starting with it.
+pub fn plain_https(url: &str) -> bool {
+    url.strip_prefix("https://").is_some_and(|rest| {
+        !rest.split('/').next().unwrap_or_default().is_empty()
+            && !rest.contains(['?', '#', '@', '\\'])
+            && !rest.contains(char::is_whitespace)
+    })
+}
+
 /// How many drops the store keeps.
 pub const CAP: usize = 500;
 
@@ -214,7 +225,7 @@ pub fn capped(lines: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const FULL: &str = r#"{"id":"abc123","time":1700000000,"event":"message","topic":"drops","title":"drop: note.md","message":"hi\nthere","click":"https://paste.gilbert.haus/x.md","tags":["host:desk","tuios:u-1","claude:s-9"]}"#;
+    const FULL: &str = r#"{"id":"abc123","time":1700000000,"event":"message","topic":"drops","title":"drop: note.md","message":"hi\nthere","click":"https://paste.example.com/x.md","tags":["host:desk","tuios:u-1","claude:s-9"]}"#;
 
     #[test]
     fn a_message_with_all_its_tags() {
@@ -229,7 +240,7 @@ mod tests {
 
     #[test]
     fn a_real_line_from_the_topic() {
-        let line = r#"{"id":"zezu5k3TRLHV","time":1794951114,"expires":1795123914,"event":"message","topic":"drops","title":"drop: clip","message":"test, ignore","tags":["host:cachy-two","claude:789adf50-479a-4340-9bc3-b3cb229072ee"],"click":"https://paste.gilbert.haus/L4NNGZ8CYs.txt"}"#;
+        let line = r#"{"id":"zezu5k3TRLHV","time":1794951114,"expires":1795123914,"event":"message","topic":"drops","title":"drop: clip","message":"test, ignore","tags":["host:cachy-two","claude:789adf50-479a-4340-9bc3-b3cb229072ee"],"click":"https://paste.example.com/L4NNGZ8CYs.txt"}"#;
         let drop = from_ntfy(line).unwrap();
         // No TuiOS tag is no agent; the Claude session still files it.
         assert_eq!(drop.agent(), None);

@@ -398,7 +398,7 @@ the work in flight.
 ### drop
 
 Heard: "what did I copy last" got "You copied a link to a video file from
-your desktop clipboard. The link is https://paste.gilbert.haus/...mp4."
+your desktop clipboard. The link is https://paste.example.com/...mp4."
 "look at the thing I just pasted" got "I cannot view or access external
 links, videos, or content from the clipboard." "read my clipboard" got "I
 cannot access your clipboard or view external links. I do not have the

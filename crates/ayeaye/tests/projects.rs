@@ -166,7 +166,7 @@ async fn the_picker_answers_over_a_socket() {
         store: None,
         push: None,
         ramble: Default::default(),
-        paste_token_file: None,
+        drops: Default::default(),
         drops_dir: None,
         notify_states: ayeaye_core::notify::wanted(ayeaye_core::notify::DEFAULT_STATES),
         pr_watch: None,

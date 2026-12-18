@@ -632,7 +632,7 @@ mod tests {
             "http://other:1234/",
             "https://cachy:8765/desktop", // another scheme is another origin
             "http://cachy:9999/",
-            "https://git.gilbert.haus/lioralabs/ayeaye/pulls/12",
+            "https://git.example.com/lioralabs/ayeaye/pulls/12",
         ] {
             assert_eq!(at(raw, daemon), Route::External, "{raw}");
         }

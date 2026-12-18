@@ -1,4 +1,5 @@
-//! Upload a selected file to the household paste server without exposing its key.
+//! Upload a selected file to the household paste server without exposing its key,
+//! and follow the ntfy topic drops are announced on.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,14 +11,53 @@ use ayeaye_core::drop_feed::{self, Drop, Filter};
 use crate::{command, config::Settings, health::SecretConfig};
 
 pub const MAX_BYTES: usize = 10 * 1024 * 1024;
-const SERVER: &str = "https://paste.gilbert.haus/";
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 
-pub fn token_file(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    env("PASTE_TOKEN_FILE").map(PathBuf::from).or_else(|| {
-        std::env::var_os("HOME")
-            .map(|home| PathBuf::from(home).join(".cache/homelab/rustypaste-token"))
-    })
+/// Where drops go: a rustypaste server and the ntfy topic its links are
+/// announced on. An unset URL turns its half off.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Drops {
+    /// `PASTE_URL`, always ending in `/`.
+    pub paste: Option<String>,
+    /// `PASTE_TOKEN_FILE`: the paste server's auth token.
+    pub paste_token: Option<PathBuf>,
+    /// `DROPS_TOPIC`: the ntfy topic URL, e.g. `https://ntfy.example.com/drops`.
+    pub topic: Option<String>,
+    /// `NTFY_TOKEN_FILE`: the bearer token for that topic.
+    pub ntfy_token: Option<PathBuf>,
+}
+
+impl Drops {
+    /// From bare names (the caller adds the `AYEAYE_` prefix and the settings file).
+    pub fn resolve(env: impl Fn(&str) -> Option<String>) -> Drops {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let file = |name: &str, default: &str| {
+            env(name)
+                .filter(|v| !v.trim().is_empty())
+                .map(PathBuf::from)
+                .or_else(|| home.as_ref().map(|h| h.join(default)))
+        };
+        Drops {
+            paste: https(env("PASTE_URL")).map(|url| format!("{}/", url.trim_end_matches('/'))),
+            paste_token: file("PASTE_TOKEN_FILE", ".cache/homelab/rustypaste-token"),
+            topic: https(env("DROPS_TOPIC")).map(|url| url.trim_end_matches('/').to_string()),
+            ntfy_token: file("NTFY_TOKEN_FILE", ".cache/homelab/ntfy-token"),
+        }
+    }
+}
+
+/// Only an `https://` URL with a host and no query, fragment or userinfo:
+/// tokens go to it, and a link is trusted by its prefix. Anything else is unset.
+fn https(url: Option<String>) -> Option<String> {
+    let url = url?.trim().to_string();
+    if url.is_empty() {
+        return None;
+    }
+    let ok = drop_feed::plain_https(&url);
+    if !ok {
+        eprintln!("ayeaye: ignoring {url:?}: drops URLs must be plain https://host/path");
+    }
+    ok.then_some(url)
 }
 
 pub fn valid_name(name: &str) -> bool {
@@ -30,8 +70,9 @@ pub fn valid_name(name: &str) -> bool {
         && name.bytes().any(|c| c.is_ascii_alphanumeric())
 }
 
-pub(crate) fn valid_link(link: &str) -> bool {
-    link.strip_prefix(SERVER).is_some_and(|path| {
+/// A link straight to a file on the paste server `paste` (a `PASTE_URL`).
+pub(crate) fn valid_link(paste: &str, link: &str) -> bool {
+    link.strip_prefix(paste).is_some_and(|path| {
         !path.is_empty()
             && path.len() <= 1024
             && path
@@ -43,20 +84,21 @@ pub(crate) fn valid_link(link: &str) -> bool {
     })
 }
 
-pub async fn upload(
-    token_file: Option<&Path>,
-    name: &str,
-    bytes: &[u8],
-) -> Result<String, &'static str> {
-    upload_with("curl", token_file, name, bytes).await
+pub async fn upload(drops: &Drops, name: &str, bytes: &[u8]) -> Result<String, &'static str> {
+    upload_with("curl", drops, name, bytes).await
 }
 
 pub(crate) async fn upload_with(
     curl: &str,
-    token_file: Option<&Path>,
+    drops: &Drops,
     name: &str,
     bytes: &[u8],
 ) -> Result<String, &'static str> {
+    let server = drops
+        .paste
+        .as_deref()
+        .ok_or("The paste server is not configured (AYEAYE_PASTE_URL)")?;
+    let token_file = drops.paste_token.as_deref();
     if !valid_name(name) {
         return Err("Use a filename with letters, numbers, spaces, dots, dashes or underscores");
     }
@@ -109,7 +151,7 @@ pub(crate) async fn upload_with(
         "--write-out",
         "\n%{http_code}",
         "--",
-        SERVER,
+        server,
     ];
     let ran = command::run_with_input(&args, bytes, Duration::from_secs(50))
         .await
@@ -124,13 +166,12 @@ pub(crate) async fn upload_with(
         .rsplit_once('\n')
         .ok_or("Paste server returned an invalid response")?;
     let link = link.trim();
-    if !matches!(status, "200" | "201") || !valid_link(link) || link.contains(token) {
+    if !matches!(status, "200" | "201") || !valid_link(server, link) || link.contains(token) {
         return Err("Paste server returned an invalid link or redirect");
     }
     Ok(link.to_string())
 }
 
-const TOPIC_STREAM: &str = "https://ntfy.gilbert.haus/drops/json";
 const STORE: &str = "drops.jsonl";
 const DEFAULT_LIMIT: usize = 100;
 
@@ -194,14 +235,25 @@ pub(crate) fn feed(dir: Option<&Path>, query: Option<&str>) -> String {
     drop_feed::newest_first(&lines, &filter, limit)
 }
 
-/// `GET /api/drops`, newest first, optionally `agent=<id>|none` and `limit=`.
+/// `GET /api/drops`, newest first, optionally `agent=<id>|none` and `limit=`,
+/// with the paste server's URL so a page can tell a drop link from any other.
 pub async fn answer(
     settings: &Settings,
     path: &str,
     query: Option<&str>,
 ) -> Option<(StatusCode, String)> {
     (path == "/api/drops").then_some(())?;
-    Some((StatusCode::OK, feed(settings.drops_dir.as_deref(), query)))
+    let feed = feed(settings.drops_dir.as_deref(), query);
+    let paste = settings
+        .drops
+        .paste
+        .as_deref()
+        .map_or("null".to_string(), ayeaye_core::json::string);
+    // `feed` is always `{"drops":[...]}`: open it to put `paste` first.
+    Some((
+        StatusCode::OK,
+        format!(r#"{{"paste":{paste},{}"#, &feed[1..]),
+    ))
 }
 
 /// How many thumbnails are kept; the oldest go first.
@@ -213,13 +265,14 @@ static THUMBING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 /// A small WebP of the image (or a clip's first frame) at a paste link, made
 /// once with ffmpeg and kept in `<dir>/thumbs`. `None` for a link that is not
 /// on the paste server, or that ffmpeg cannot read.
-pub async fn thumb(dir: &Path, link: &str) -> Option<Vec<u8>> {
-    if !valid_link(link) {
+pub async fn thumb(dir: &Path, paste: Option<&str>, link: &str) -> Option<Vec<u8>> {
+    let paste = paste?;
+    if !valid_link(paste, link) {
         return None;
     }
     let thumbs = dir.join("thumbs");
     // `valid_link` allows only [A-Za-z0-9-_.~/] and no `.`/`..` parts: with `/` swapped, one safe name.
-    let file = thumbs.join(format!("{}.webp", link[SERVER.len()..].replace('/', "_")));
+    let file = thumbs.join(format!("{}.webp", link[paste.len()..].replace('/', "_")));
     if let Ok(bytes) = tokio::fs::read(&file).await {
         return Some(bytes);
     }
@@ -300,13 +353,15 @@ fn read_token(file: &Path) -> Option<String> {
 
 /// Follow the drops topic for as long as the process lives, filing each drop.
 /// Reconnects with backoff; with no token file it says so once and keeps retrying.
+/// No `DROPS_TOPIC`, no following.
 pub fn follow(settings: std::sync::Arc<Settings>) {
     let Some(dir) = settings.drops_dir.clone() else {
         return;
     };
-    let Some(token_file) =
-        std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache/homelab/ntfy-token"))
-    else {
+    let (Some(topic), Some(token_file)) = (
+        settings.drops.topic.clone(),
+        settings.drops.ntfy_token.clone(),
+    ) else {
         return;
     };
     tokio::spawn(async move {
@@ -315,7 +370,7 @@ pub fn follow(settings: std::sync::Arc<Settings>) {
         loop {
             if let Some(token) = read_token(&token_file) {
                 said = false;
-                if stream_once(&settings, &dir, &token).await {
+                if stream_once(&settings, &topic, &dir, &token).await {
                     wait = 5;
                 }
             } else if !std::mem::replace(&mut said, true) {
@@ -331,7 +386,7 @@ pub fn follow(settings: std::sync::Arc<Settings>) {
 }
 
 /// One connection. True when it delivered at least one line.
-async fn stream_once(settings: &Settings, dir: &Path, token: &str) -> bool {
+async fn stream_once(settings: &Settings, topic: &str, dir: &Path, token: &str) -> bool {
     use tokio::io::{AsyncBufReadExt, BufReader};
     let path = std::env::temp_dir().join(format!(
         "ayeaye-follow-{}-{}",
@@ -343,7 +398,7 @@ async fn stream_once(settings: &Settings, dir: &Path, token: &str) -> bool {
         return false;
     };
     let url = format!(
-        "{TOPIC_STREAM}?since={}",
+        "{topic}/json?since={}",
         last_id(dir).unwrap_or_else(|| "12h".to_string())
     );
     let Ok(mut child) = tokio::process::Command::new("curl")
@@ -470,23 +525,60 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    const PASTE: &str = "https://paste.example.com/";
+
+    #[test]
+    fn drops_urls_are_settings_and_only_plain_https() {
+        fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+            let pairs: Vec<(String, String)> = pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            move |name| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| k == name)
+                    .map(|(_, v)| v.clone())
+            }
+        }
+        let set = Drops::resolve(env(&[
+            ("PASTE_URL", "https://paste.example.com"),
+            ("DROPS_TOPIC", "https://ntfy.example.com/drops/"),
+            ("NTFY_TOKEN_FILE", "/run/ntfy"),
+        ]));
+        assert_eq!(set.paste.as_deref(), Some(PASTE));
+        assert_eq!(set.topic.as_deref(), Some("https://ntfy.example.com/drops"));
+        assert_eq!(set.ntfy_token, Some(PathBuf::from("/run/ntfy")));
+        assert_eq!(Drops::resolve(env(&[])).paste, None, "unset is off");
+        for bad in [
+            "http://paste.example.com",
+            "https://",
+            "https://u@paste.example.com",
+            "https://paste.example.com/?x",
+            "paste.example.com",
+        ] {
+            let got = Drops::resolve(env(&[("PASTE_URL", bad), ("DROPS_TOPIC", bad)]));
+            assert_eq!((got.paste, got.topic), (None, None), "{bad}");
+        }
+    }
+
     #[tokio::test]
     async fn a_thumbnail_is_only_for_the_paste_server_and_is_made_once() {
         let dir = std::env::temp_dir().join(format!("ayeaye-thumb-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for link in [
             "https://elsewhere.test/a.png",
-            "https://paste.gilbert.haus/../etc.png",
+            "https://paste.example.com/../etc.png",
             "file:///etc/passwd",
             "",
         ] {
-            assert_eq!(thumb(&dir, link).await, None, "{link}");
+            assert_eq!(thumb(&dir, Some(PASTE), link).await, None, "{link}");
         }
         // Already made: served from the cache, with no ffmpeg run and no network.
         std::fs::create_dir_all(dir.join("thumbs")).unwrap();
         std::fs::write(dir.join("thumbs/abc.png.webp"), b"webp").unwrap();
         assert_eq!(
-            thumb(&dir, "https://paste.gilbert.haus/abc.png")
+            thumb(&dir, Some(PASTE), "https://paste.example.com/abc.png")
                 .await
                 .as_deref(),
             Some(&b"webp"[..])
@@ -501,6 +593,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let token = dir.join("token");
         std::fs::write(&token, "mock-paste-secret\n").unwrap();
+        let drops = Drops {
+            paste: Some(PASTE.into()),
+            paste_token: Some(token.clone()),
+            ..Drops::default()
+        };
         let curl = dir.join("curl");
         std::fs::write(
             &curl,
@@ -510,7 +607,7 @@ args=sys.argv[1:]
 assert args[0]=='-q'
 assert '-L' not in args and '--location' not in args
 assert 'mock-paste-secret' not in ' '.join(args)
-assert args[-1]=='https://paste.gilbert.haus/'
+assert args[-1]=='https://paste.example.com/'
 assert args[args.index('-F')+1]=='file=@-;filename=photo.png'
 assert args[args.index('--max-filesize')+1]=='2048'
 config=args[args.index('-K')+1]
@@ -518,31 +615,26 @@ assert stat.S_IMODE(os.stat(config).st_mode)==0o600
 assert open(config).read()=='header = "Authorization: mock-paste-secret"\n'
 assert sys.stdin.buffer.read()==b'photo\x00bytes'
 open(os.path.join(os.path.dirname(__file__),'config-path'),'w').write(config)
-print('https://paste.gilbert.haus/abc.png\n200')
+print('https://paste.example.com/abc.png\n200')
 "#,
         )
         .unwrap();
         std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(
-            upload_with(
-                curl.to_str().unwrap(),
-                Some(&token),
-                "photo.png",
-                b"photo\0bytes"
-            )
-            .await
-            .unwrap(),
-            "https://paste.gilbert.haus/abc.png"
+            upload_with(curl.to_str().unwrap(), &drops, "photo.png", b"photo\0bytes")
+                .await
+                .unwrap(),
+            "https://paste.example.com/abc.png"
         );
         let config = std::fs::read_to_string(dir.join("config-path")).unwrap();
         assert!(!Path::new(&config).exists(), "secret is cleaned up");
         for (reply, status) in [
             ("https://evil.example/photo.png", "200"),
-            ("https://paste.gilbert.haus/mock-paste-secret", "200"),
-            ("https://paste.gilbert.haus@evil/photo", "200"),
-            ("https://paste.gilbert.haus/photo.png", "302"),
+            ("https://paste.example.com/mock-paste-secret", "200"),
+            ("https://paste.example.com@evil/photo", "200"),
+            ("https://paste.example.com/photo.png", "302"),
             (
-                "https://paste.gilbert.haus/photo?token=mock-paste-secret",
+                "https://paste.example.com/photo?token=mock-paste-secret",
                 "200",
             ),
         ] {
@@ -551,7 +643,7 @@ print('https://paste.gilbert.haus/abc.png\n200')
                 format!("#!/bin/sh\ncat >/dev/null\nprintf '%s\\n%s' '{reply}' '{status}'\n"),
             )
             .unwrap();
-            let error = upload_with(curl.to_str().unwrap(), Some(&token), "photo.png", b"image")
+            let error = upload_with(curl.to_str().unwrap(), &drops, "photo.png", b"image")
                 .await
                 .unwrap_err();
             assert!(!error.contains("mock-paste-secret"));
@@ -559,7 +651,7 @@ print('https://paste.gilbert.haus/abc.png\n200')
         for value in ["bad\nheader", "bad\"quote", "bad\\escape", ""] {
             std::fs::write(&token, value).unwrap();
             assert!(
-                upload_with(curl.to_str().unwrap(), Some(&token), "photo.png", b"image")
+                upload_with(curl.to_str().unwrap(), &drops, "photo.png", b"image")
                     .await
                     .unwrap_err()
                     .contains("invalid token")

@@ -12,7 +12,7 @@ const panes=[
   {id:'desk/w1',session:'ayeaye',name:'alpha',kind:'claude',state:'working',age:3},
   {id:'desk/w2',session:'cook',name:'beta',kind:'claude',state:'waiting',age:3},
 ];
-const LINK = 'https://paste.gilbert.haus/';
+const LINK = 'https://paste.example.com/';
 
 // server.drop: 'ok' (links to the uploaded name) or 'bad' (a link off the paste server); names in server.fail get the daemon's 413.
 async function open(){
@@ -30,6 +30,7 @@ async function open(){
     const json=(body,status=200)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});
     if(url.pathname==='/api/overview') return json({host:'desk',hosts:[{host:'desk'}],panes});
     if(url.pathname==='/api/crew') return json({children:[]});
+    if(url.pathname==='/api/drops') return json({paste:'https://paste.example.com/',drops:[]});
     if(url.pathname==='/api/prs') return json({prs:[]});
     if(url.pathname==='/api/cliban/keys')return json({keys:[]});
     if(url.pathname==='/api/drop'){

@@ -1,8 +1,8 @@
 {
   "agent": "claude-code",
-  "command": "/home/alex/.local/bin/claude",
+  "command": "/home/user/.local/bin/claude",
   "created_session": true,
-  "cwd": "/home/alex/dev/ayeaye",
+  "cwd": "/home/user/dev/ayeaye",
   "message": "command executed",
   "name": "probe",
   "outcome": "ready",

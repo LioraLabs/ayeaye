@@ -62,6 +62,8 @@ import time
 import urllib.error
 import urllib.request
 
+# The llama-swap the eval routers ask by default (the daemon's own setting and default).
+SWAP = os.environ.get("AYEAYE_LLAMA_SWAP", "http://127.0.0.1:8080").rstrip("/")
 KINDS = {"none", "project", "milestone", "issue", "pane", "checkout", "service", "host"}
 EXAMPLES = False  # --intent-examples: ask with each intent's examples, as the zero-shot router did
 KEYS = ("intent", "target", "agent", "intent_p", "target_p", "shortlist")
@@ -1001,7 +1003,7 @@ def main(argv=None):
         die("fixture error: " + "; ".join(errs[:10]))
     route = None
     try:
-        kev_url = a.url or os.environ.get("BUTLER_EVAL_KEV_URL", "http://100.107.204.86:8913/upstream/kev")
+        kev_url = a.url or os.environ.get("BUTLER_EVAL_KEV_URL", SWAP + "/upstream/kev")
         if a.router == "kev":
             route = kev_router(cands, kev_url, a.model or "kev-latest")
         elif a.router == "kev-shortlist":
@@ -1010,7 +1012,7 @@ def main(argv=None):
             print("ORACLE-INTENT DIAGNOSTIC: true intent, top-1 shortlist as target; not a candidate router")
             route = oracle_shortlist_router(cands, rows, a.k)
         elif a.router == "embed":
-            url = a.url or os.environ.get("BUTLER_EVAL_EMBED_URL", "http://100.107.204.86:8913")
+            url = a.url or os.environ.get("BUTLER_EVAL_EMBED_URL", SWAP)
             route = embed_router(cands, url, a.model or "qwen3-embedding")
         else:
             route = exec_router(cpath, a.cmd, a.exec_timeout)

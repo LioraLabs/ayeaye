@@ -117,7 +117,7 @@ impl App {
 pub struct Devices {
     pub ideas: Option<PathBuf>, // BUTLER_IDEAS
     pub ntfy: Option<String>,   // BUTLER_NTFY
-    pub paste_token: Option<PathBuf>,
+    pub drops: crate::drops::Drops,
     /// The Butler backend, for image reads.
     pub vision: Option<Swap>,
     /// Tests only: look external programs up here; `None` means `PATH`.
@@ -144,10 +144,20 @@ pub(crate) async fn perform_in(confirmed: &Confirmed, bin: Option<&Path>) -> Str
         Write::Notify { url, text, .. } => push::notify(&program_in(bin, "curl"), url, text).await,
         Write::Push {
             text,
+            paste,
             paste_token,
+            topic,
             ntfy_token,
             ..
-        } => push::push(&program_in(bin, "curl"), text, paste_token, ntfy_token).await,
+        } => {
+            let drops = crate::drops::Drops {
+                paste: Some(paste.clone()),
+                paste_token: Some(paste_token.into()),
+                topic: Some(topic.clone()),
+                ntfy_token: Some(ntfy_token.into()),
+            };
+            push::push(&program_in(bin, "curl"), text, &drops).await
+        }
         // butler_rpc executes these itself, with the pipeline's app and board.
         Write::Tell { .. }
         | Write::Move { .. }
@@ -1069,7 +1079,7 @@ impl Pipeline {
             devices: Devices {
                 ideas: settings.ideas.as_ref().map(PathBuf::from),
                 ntfy: settings.ntfy.clone(),
-                paste_token: settings.paste_token.clone(),
+                drops: settings.drops.clone(),
                 vision: Swap::at(&settings.backend).ok(),
                 bin: None,
                 tuios: crate::tuios::Tuios::new(),

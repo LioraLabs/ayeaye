@@ -658,7 +658,7 @@ async fn drop_upload(settings: &Settings, uri: &Uri, body: Body) -> Response {
     if bytes.is_empty() {
         return refused(StatusCode::BAD_REQUEST, "Choose a nonempty file");
     }
-    match crate::drops::upload(settings.paste_token_file.as_deref(), &name, &bytes).await {
+    match crate::drops::upload(&settings.drops, &name, &bytes).await {
         Ok(url) => json_body(format!(r#"{{"url":{}}}"#, json::string(&url))),
         Err(why) => refused(StatusCode::BAD_GATEWAY, why),
     }
@@ -787,7 +787,7 @@ async fn thumb(settings: &Settings, query: Option<&str>) -> Response {
         .map(|(_, value)| value.into_owned())
         .unwrap_or_default();
     let made = match settings.drops_dir.as_deref() {
-        Some(dir) => crate::drops::thumb(dir, &link).await,
+        Some(dir) => crate::drops::thumb(dir, settings.drops.paste.as_deref(), &link).await,
         None => None,
     };
     match made {

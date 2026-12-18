@@ -2307,7 +2307,8 @@ async function uploadDrop(pane, drop){
     const r = await fetch('/api/drop?name='+encodeURIComponent(dropFilename(drop.name)), {method:'POST',body:drop.bytes});
     const result = await r.json();
     if(!r.ok || result.error) throw new Error(result.error || 'Upload failed');
-    if(typeof result.url!=='string' || !/^https:\/\/paste\.gilbert\.haus\/[A-Za-z0-9_~./-]+$/.test(result.url)) throw new Error('Upload returned an invalid link');
+    // The server checked the link is on its paste server; this only keeps a stray answer out of the draft.
+    if(typeof result.url!=='string' || !/^https:\/\/[^\s/?#@]+\/[\w.~\/-]+$/.test(result.url)) throw new Error('Upload returned an invalid link');
     drop.url=result.url;
     if(drop.kind==='attach') appendToDraft(pane, result.url);
     // Retain file bytes only while retry is possible.
@@ -2530,7 +2531,7 @@ async function runSuggested(ref, id, button){
 // line of its own, so the tile needs no fetch. The feed, when it has it, names it.
 function txDrops(row, rows){
   if(row.cls!=='result' || !row.text) return;
-  const urls = [...new Set(String(row.text).split('\n').map(l=>l.trim()).filter(l=>/^https:\/\/paste\.gilbert\.haus\/[\w.~\/-]+$/.test(l)))];
+  const urls = [...new Set(String(row.text).split('\n').map(l=>l.trim()).filter(isDropLink))];
   if(!urls.length) return;
   const list = urls.map(u=>dropFeed.find(d=>d.click===u) || {click:u, title:'drop: '+u.split('/').pop(), message:u, tuios:String(sel||'').split('/').pop()});
   const strip = document.createElement('div'); strip.className = 'txdrops';
@@ -3083,6 +3084,9 @@ function renderDropsFeed(){
   $('#dropsFilters').querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{ dropFilter = b.dataset.f; dropsFeedKey = ''; renderDropsFeed(); });
   list.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>openDropViewer(shown, +b.dataset.i));
 }
+// The paste server drops live on, as /api/drops names it (AYEAYE_PASTE_URL); null until known or unset.
+let pasteUrl = null;
+const isDropLink = l => !!pasteUrl && l.startsWith(pasteUrl) && /^[\w.~\/-]+$/.test(l.slice(pasteUrl.length));
 async function loadDropsFeed(){
   const status = $('#dropsFeedStatus');
   try{
@@ -3090,6 +3094,7 @@ async function loadDropsFeed(){
     if(!r.ok) throw new Error('Server returned '+r.status+'.');
     const d = await r.json();
     if(!d || !Array.isArray(d.drops)) throw new Error('Server returned an invalid drop list.');
+    pasteUrl = typeof d.paste==='string' ? d.paste : null;
     const text = v => typeof v==='string' ? v : '';
     dropFeed = d.drops.filter(x=>x && typeof x==='object').map(x=>({id:String(x.id), time:x.time, title:text(x.title), message:text(x.message), click:text(x.click)||null, host:text(x.host), tuios:text(x.tuios), claude:text(x.claude)}));
     status.hidden = true;
@@ -3098,6 +3103,7 @@ async function loadDropsFeed(){
   }
   renderDropsFeed(); if(sheetId && $('#ancestorSheet').open) renderSheet(sheetId);
 }
+loadDropsFeed();
 setInterval(()=>{ if(!document.hidden && (appSection==='drops' || $('#ancestorSheet').open)) loadDropsFeed(); }, 15000);
 
 function openDropViewer(list, i){

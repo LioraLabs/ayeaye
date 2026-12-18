@@ -1,7 +1,7 @@
 {
   "agent": "claude-code",
   "blocked_by": "approval",
-  "command": "/home/alex/.local/bin/claude",
+  "command": "/home/user/.local/bin/claude",
   "created_session": false,
   "cwd": "/tmp/ay187-trust-x1",
   "message": "command executed",

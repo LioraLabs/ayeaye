@@ -889,13 +889,13 @@ cook done in 1.2s
     }
 
     const BACKUPS: &str = "-- last backup-cachy run --
-Oct 06 02:39:53 cachy-two backup-cachy.sh[3]: error: open /home/alex/nvme2/srv/authentik/redis/dump.rdb: permission denied
-Oct 06 02:39:55 cachy-two backup-cachy.sh[3]: error: open /home/alex/nvme2/srv/paperless/redisdata/dump.rdb: permission denied
+Oct 06 02:39:53 cachy-two backup-cachy.sh[3]: error: open /home/user/nvme2/srv/authentik/redis/dump.rdb: permission denied
+Oct 06 02:39:55 cachy-two backup-cachy.sh[3]: error: open /home/user/nvme2/srv/paperless/redisdata/dump.rdb: permission denied
 Oct 06 02:40:22 cachy-two systemd[1280]: Finished nightly restic backup of cachy to the NAS.
 
 -- last backup-offsite run --
-Oct 06 04:10:16 cachy-two backup-offsite.sh[4]: error: open /home/alex/nvme2/srv/authentik/redis/dump.rdb: permission denied
-Oct 06 04:10:19 cachy-two backup-offsite.sh[4]: error: open /home/alex/nvme2/srv/paperless/redisdata/dump.rdb: permission denied
+Oct 06 04:10:16 cachy-two backup-offsite.sh[4]: error: open /home/user/nvme2/srv/authentik/redis/dump.rdb: permission denied
+Oct 06 04:10:19 cachy-two backup-offsite.sh[4]: error: open /home/user/nvme2/srv/paperless/redisdata/dump.rdb: permission denied
 Oct 06 04:12:40 cachy-two systemd[1280]: Finished nightly off-site restic backup (S3 off-site).
 ";
 

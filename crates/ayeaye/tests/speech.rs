@@ -35,7 +35,7 @@ fn settings() -> Settings {
         store: None,
         push: None,
         ramble: Default::default(),
-        paste_token_file: None,
+        drops: Default::default(),
         drops_dir: None,
         summaries: Arc::new(Mutex::new(ayeaye::overview::SummaryCache::new())),
         notify_states: ayeaye_core::notify::wanted(ayeaye_core::notify::DEFAULT_STATES),

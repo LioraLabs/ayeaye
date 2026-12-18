@@ -499,7 +499,7 @@ mod tests {
     #[test]
     fn repos_a_transcript_links_prs_of() {
         // As a JSONL transcript stores them: escaped newlines and OSC 8 links.
-        let transcript = r#"opened https://git.gilbert.haus/lioralabs/cliban/pulls/7\n again \u001b]8;;https://git.gilbert.haus/lioralabs/cliban/pulls/7\u001b\\ and https://github.com/o/r/pull/12/files, not https://github.com/o/r/issues/3 nor https://g/o/r/pulls/ or https://g/o"#;
+        let transcript = r#"opened https://git.example.com/lioralabs/cliban/pulls/7\n again \u001b]8;;https://git.example.com/lioralabs/cliban/pulls/7\u001b\\ and https://github.com/o/r/pull/12/files, not https://github.com/o/r/issues/3 nor https://g/o/r/pulls/ or https://g/o"#;
         assert_eq!(
             linked_pr_repos(transcript),
             [(false, "lioralabs/cliban".to_string()), (true, "o/r".to_string())]
@@ -685,7 +685,7 @@ mod tests {
     #[test]
     fn pull_request_links() {
         let gitea = pr(
-            "https://git.gilbert.haus/alex/ayeaye/pulls/12",
+            "https://git.example.com/alex/ayeaye/pulls/12",
             Some("open"),
         )
         .unwrap();
@@ -764,11 +764,11 @@ mod tests {
                        origin\thttps://github.com/LioraLabs/ayeaye.git (fetch)\n";
         assert_eq!(gitea_repo(remotes).as_deref(), Some("lioralabs/ayeaye"));
         assert_eq!(
-            gitea_repo("o\tgit@git.gilbert.haus:ppu.toys/ppu.toys.git (fetch)\n").as_deref(),
+            gitea_repo("o\tgit@git.example.com:ppu.toys/ppu.toys.git (fetch)\n").as_deref(),
             Some("ppu.toys/ppu.toys")
         );
         assert_eq!(
-            gitea_repo("o\thttps://git.gilbert.haus/sandbox/brocard/ (fetch)\n").as_deref(),
+            gitea_repo("o\thttps://git.example.com/sandbox/brocard/ (fetch)\n").as_deref(),
             Some("sandbox/brocard")
         );
         assert_eq!(

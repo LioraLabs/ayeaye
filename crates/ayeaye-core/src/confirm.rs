@@ -161,12 +161,14 @@ pub enum Write {
         text: String,
         full: bool,
     },
-    /// Upload `text` as a note and push its link to the user's devices; the
-    /// fields are the token files.
+    /// Upload `text` as a note to the paste server `paste` and push its link
+    /// to the ntfy `topic`; the `_token` fields are the token files.
     Push {
         text: String,
         full: bool,
+        paste: String,
         paste_token: String,
+        topic: String,
         ntfy_token: String,
     },
     /// Move the issue `key` (titled `title`, now at status `from`) to status
